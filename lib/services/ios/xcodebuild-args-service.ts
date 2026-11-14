@@ -67,6 +67,42 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 		return args;
 	}
 
+	/**
+	 * A plain build, not an archive: the app runs from Xcode's products folder
+	 * the way it does when you pick "My Mac (Designed for iPad)" in Xcode.
+	 * Naming the Mac as the destination is what lets automatic signing
+	 * register it and add it to the development profile.
+	 */
+	public async getBuildForMacArgs(
+		platformData: IPlatformData,
+		projectData: IProjectData,
+		buildConfig: IBuildConfig,
+	): Promise<string[]> {
+		const destination = [
+			"platform=macOS",
+			"arch=arm64",
+			"variant=Designed for iPad",
+			...(buildConfig._device
+				? [`id=${buildConfig._device.deviceInfo.identifier}`]
+				: []),
+		].join(",");
+
+		return [
+			"-destination",
+			destination,
+			"build",
+			"-configuration",
+			buildConfig.release ? Configurations.Release : Configurations.Debug,
+			"-allowProvisioningUpdates",
+			"-allowProvisioningDeviceRegistration",
+		]
+			.concat(this.getXcodeProjectArgs(platformData, projectData))
+			.concat([
+				`BUILD_DIR=${path.dirname(platformData.getBuildOutputPath(buildConfig))}`,
+			])
+			.concat(this.getBuildLoggingArgs());
+	}
+
 	public async getBuildForDeviceArgs(
 		platformData: IPlatformData,
 		projectData: IProjectData,
