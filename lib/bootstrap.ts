@@ -1,6 +1,7 @@
 import { provideLazy } from "./common/di";
 import { injector } from "./common/yok";
 import { registerBuiltInCommand } from "./common/services/command-definition-adapter";
+import { IOSDeviceTunnelService } from "./contracts/ios-device-tunnel-service";
 import type { fontsCommandDefinition } from "./commands/fonts";
 import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
 import { NativeFileHashesMemo } from "./contracts/internal/native-file-hashes-memo";
@@ -694,9 +695,13 @@ injector.require(
 	"viteHmrPortService",
 	"./services/bundler/vite-hmr-port-service",
 );
-injector.require(
-	"iOSDeviceTunnelService",
-	"./services/ios/ios-device-tunnel-service",
+injector.register(
+	provideLazy(
+		IOSDeviceTunnelService,
+		(): typeof import("./services/ios/ios-device-tunnel-service").IOSDeviceTunnelServiceImpl =>
+			require("./services/ios/ios-device-tunnel-service")
+				.IOSDeviceTunnelServiceImpl,
+	),
 );
 
 injector.require(
