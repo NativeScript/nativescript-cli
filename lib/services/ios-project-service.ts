@@ -471,6 +471,11 @@ export class IOSProjectService
 
 		if (buildData.buildForMac) {
 			this.warnIfRuntimeCannotRunOnMac(projectData);
+			if (buildData.iCloudContainerEnvironment) {
+				this.$logger.warn(
+					"--i-cloud-container-environment has no effect when building for the Mac: it is applied when exporting an archive, and Mac builds aren't archived.",
+				);
+			}
 			await this.$iOSSigningService.setupSigningForDevice(
 				projectRoot,
 				projectData,

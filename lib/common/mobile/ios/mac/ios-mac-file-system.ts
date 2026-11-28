@@ -1,4 +1,4 @@
-import * as fs from "fs";
+import { EOL } from "os";
 import { IOSSimulatorFileSystem } from "../simulator/ios-simulator-file-system";
 import { IFileSystem } from "../../../declarations";
 
@@ -11,7 +11,8 @@ export class IOSMacFileSystem extends IOSSimulatorFileSystem {
 		super(null, $fs, $logger);
 	}
 
-	public async listFiles(devicePath: string): Promise<any> {
-		return fs.readdirSync(devicePath);
+	public async listFiles(devicePath: string): Promise<void> {
+		this.$logger.info("Listing %s", devicePath);
+		this.$logger.info(this.$fs.readDirectory(devicePath).join(EOL));
 	}
 }

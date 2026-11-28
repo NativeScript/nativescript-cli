@@ -49,7 +49,7 @@ export class IOSMacDeviceDiscovery extends DeviceDiscovery {
 			return;
 		}
 
-		const requested = this.$options.device;
+		const requested = options?.deviceId ?? this.$options.device;
 		const isRequested =
 			requested === IOS_MAC_DEVICE_ALIAS ||
 			requested === hardware.provisioningUDID;

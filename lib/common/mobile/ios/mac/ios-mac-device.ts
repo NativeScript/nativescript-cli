@@ -1,6 +1,7 @@
 import { ChildProcess } from "child_process";
 import * as net from "net";
 import * as path from "path";
+import * as readline from "readline";
 import { IOSDeviceBase } from "../ios-device-base";
 import { IOSMacApplicationManager } from "./ios-mac-application-manager";
 import { IOSMacFileSystem } from "./ios-mac-file-system";
@@ -129,15 +130,20 @@ export class IOSMacDevice extends IOSDeviceBase {
 			predicate ? `${processPredicate} AND ${predicate}` : processPredicate,
 		]);
 
-		const action = (data: Buffer | string) => {
-			this.$deviceLogProvider.logData(
-				data.toString(),
-				this.$devicePlatformsConstants.iOS,
-				this.deviceInfo.identifier,
-			);
-		};
-		this.logProcess.stdout?.on("data", action);
-		this.logProcess.stderr?.on("data", action);
+		// The debugger port is parsed from a single log line, so chunks must be
+		// reassembled into lines first. IOSLogFilter holds back text without a
+		// trailing newline as a partial line, so the newline is put back.
+		for (const stream of [this.logProcess.stdout, this.logProcess.stderr]) {
+			if (stream) {
+				readline.createInterface({ input: stream }).on("line", (line) =>
+					this.$deviceLogProvider.logData(
+						`${line}\n`,
+						this.$devicePlatformsConstants.iOS,
+						this.deviceInfo.identifier,
+					),
+				);
+			}
+		}
 		this.logProcess.once("error", (err) =>
 			this.$logger.trace(`Unable to stream the Mac log: ${err.message}`),
 		);

@@ -944,6 +944,7 @@ export class DevicesService
 			shouldReturnImmediateResult: deviceInitOpts.shouldReturnImmediateResult,
 			detectionInterval: deviceInitOpts.detectionInterval,
 			fullDiscovery: deviceInitOpts.fullDiscovery,
+			deviceId: deviceOption,
 			isRequestedDeviceFound: deviceInitOpts.isRequestedDeviceFound,
 		};
 
@@ -1221,6 +1222,7 @@ export class DevicesService
 			shouldReturnImmediateResult: !!shouldReturnImmediateResult,
 			emulator: !!emulator,
 			fullDiscovery: deviceInitOpts.fullDiscovery,
+			deviceId: deviceInitOpts.deviceId,
 			isRequestedDeviceFound: deviceInitOpts.isRequestedDeviceFound,
 		};
 	}

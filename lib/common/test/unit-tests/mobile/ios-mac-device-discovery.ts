@@ -27,6 +27,7 @@ function createTestInjector(opts: {
 	injector.register("injector", injector);
 	injector.register("fs", FileSystemStub);
 	injector.register("plistParser", {});
+	injector.register("tempService", {});
 	injector.register("errors", ErrorsStub);
 	injector.register("logger", CommonLoggerStub);
 	injector.register("hooksService", HooksServiceStub);
@@ -97,6 +98,14 @@ describe("iOSMacDeviceDiscovery", () => {
 			);
 			assert.lengthOf(found, 1, deviceOption);
 		}
+	});
+
+	it("adds the Mac when the lookup's deviceId names it", async () => {
+		const found = await discover(createTestInjector({}), {
+			platform: "ios",
+			deviceId: "mac",
+		});
+		assert.lengthOf(found, 1);
 	});
 
 	it("leaves the Mac out of a run that doesn't name it", async () => {
