@@ -28,13 +28,12 @@ import {
 	IDictionary,
 	IStringDictionary,
 } from "../common/declarations";
-import {
-	IFilesHashService,
-	INativeFileHashesMemo,
-} from "../definitions/files-hash-service";
+import { IFilesHashService } from "../definitions/files-hash-service";
 import * as _ from "lodash";
 import { IInjector } from "../common/definitions/yok";
+import { inject } from "../common/di";
 import { injector } from "../common/yok";
+import { NativeFileHashesMemo } from "../contracts/internal/native-file-hashes-memo";
 import {
 	resolvePackagePath,
 	resolvePackageJSONPath,
@@ -54,6 +53,8 @@ export class PluginsService implements IPluginsService {
 		"yarn.lock",
 		"pnpm-lock.yaml",
 	];
+
+	private nativeFileHashesMemo = inject(NativeFileHashesMemo);
 
 	private get $platformsDataService(): IPlatformsDataService {
 		return this.$injector.resolve("platformsDataService");
@@ -84,7 +85,6 @@ export class PluginsService implements IPluginsService {
 		private $injector: IInjector,
 		private $mobileHelper: Mobile.IMobileHelper,
 		private $nodeModulesDependenciesBuilder: INodeModulesDependenciesBuilder,
-		private $nativeFileHashesMemo: INativeFileHashesMemo,
 	) {}
 
 	public async add(plugin: string, projectData: IProjectData): Promise<void> {
@@ -903,7 +903,7 @@ This framework comes from ${dependencyName} plugin, which is installed multiple 
 		const data: IStringDictionary = {};
 		const unknownFiles: string[] = [];
 		for (const file of pluginNativeDataFiles) {
-			const sha1 = this.$nativeFileHashesMemo.take(file);
+			const sha1 = this.nativeFileHashesMemo.take(file);
 			if (sha1 === undefined) {
 				unknownFiles.push(file);
 			} else {

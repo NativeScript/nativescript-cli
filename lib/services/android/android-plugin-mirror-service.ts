@@ -1,13 +1,12 @@
 import * as path from "path";
 import { createHash } from "crypto";
-import { IFileSystem } from "../../common/declarations";
-import { injector } from "../../common/yok";
-import {
-	IAndroidPluginMirror,
-	IAndroidPluginMirrorService,
-} from "../../definitions/android-plugin-migrator";
+import { inject } from "../../common/di";
+import { FileSystem } from "../../contracts/file-system";
+import { AndroidPluginMirrorService } from "../../contracts/internal/android-plugin-mirror-service";
+import { NativeFileHashesMemo } from "../../contracts/internal/native-file-hashes-memo";
+import { Logger } from "../../contracts/logger";
+import { IAndroidPluginMirror } from "../../definitions/android-plugin-migrator";
 import { PACKAGE_JSON_FILE_NAME, PLATFORMS_DIR_NAME } from "../../constants";
-import { INativeFileHashesMemo } from "../../definitions/files-hash-service";
 
 interface IMirroredFile {
 	sha1: string;
@@ -36,12 +35,10 @@ const NATIVE_DIR = `${PLATFORMS_DIR_NAME}/android`;
  * unchanged are never rewritten, so Gradle's path and mtime based inputs stay
  * up to date across syncs.
  */
-export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
-	constructor(
-		private $fs: IFileSystem,
-		private $logger: ILogger,
-		private $nativeFileHashesMemo: INativeFileHashesMemo,
-	) {}
+export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorService {
+	private fs = inject(FileSystem);
+	private logger = inject(Logger);
+	private nativeFileHashesMemo = inject(NativeFileHashesMemo);
 
 	public syncMirrors(
 		mirrorsRoot: string,
@@ -58,18 +55,18 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 		mirrorsRoot: string,
 		mirrors: IAndroidPluginMirror[],
 	): void {
-		if (!this.$fs.exists(mirrorsRoot)) {
+		if (!this.fs.exists(mirrorsRoot)) {
 			return;
 		}
 
 		const knownDirs = new Set(
 			mirrors.map((mirror) => path.resolve(mirror.mirrorDir)),
 		);
-		for (const entry of this.$fs.readDirectory(mirrorsRoot)) {
+		for (const entry of this.fs.readDirectory(mirrorsRoot)) {
 			const entryPath = path.join(mirrorsRoot, entry);
 			if (!knownDirs.has(path.resolve(entryPath))) {
-				this.$logger.trace(`Removing unused plugin mirror ${entryPath}`);
-				this.$fs.deleteDirectory(entryPath);
+				this.logger.trace(`Removing unused plugin mirror ${entryPath}`);
+				this.fs.deleteDirectory(entryPath);
 			}
 		}
 	}
@@ -82,12 +79,12 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 		// mirror taken over by another package would keep them.
 		if (
 			previous.pluginName !== mirror.pluginName &&
-			this.$fs.exists(mirror.mirrorDir)
+			this.fs.exists(mirror.mirrorDir)
 		) {
-			this.$logger.trace(
+			this.logger.trace(
 				`Resetting plugin mirror ${mirror.mirrorDir} for ${mirror.pluginName}.`,
 			);
-			this.$fs.deleteDirectory(mirror.mirrorDir);
+			this.fs.deleteDirectory(mirror.mirrorDir);
 			previous = { files: {} };
 			changed = true;
 		}
@@ -123,17 +120,17 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 			// same-size edit (a version bump in include.gradle) would look unchanged.
 			const sha1 = this.getSha1(source);
 			if (relativePath !== PACKAGE_JSON_FILE_NAME) {
-				this.$nativeFileHashesMemo.remember(source, sha1);
+				this.nativeFileHashesMemo.remember(source, sha1);
 			}
 
-			if (!known || known.sha1 !== sha1 || !this.$fs.exists(destination)) {
-				const stat = this.$fs.getFsStats(source);
-				this.$fs.deleteFile(destination);
-				this.$fs.copyFile(source, destination);
+			if (!known || known.sha1 !== sha1 || !this.fs.exists(destination)) {
+				const stat = this.fs.getFsStats(source);
+				this.fs.deleteFile(destination);
+				this.fs.copyFile(source, destination);
 				// Read-only stores (pnpm, Nix, Bazel) ship 0444 files; the CLI rewrites
 				// some mirrored files and replaces others on the next sync.
-				this.$fs.chmod(destination, stat.mode | 0o200);
-				this.$fs.utimes(destination, stat.atime, stat.mtime);
+				this.fs.chmod(destination, stat.mode | 0o200);
+				this.fs.utimes(destination, stat.atime, stat.mtime);
 				changed = true;
 			}
 
@@ -142,10 +139,10 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 
 		const manifestContent = JSON.stringify(next, null, "\t");
 		if (
-			!this.$fs.exists(manifestPath) ||
-			this.$fs.readText(manifestPath) !== manifestContent
+			!this.fs.exists(manifestPath) ||
+			this.fs.readText(manifestPath) !== manifestContent
 		) {
-			this.$fs.writeFile(manifestPath, manifestContent);
+			this.fs.writeFile(manifestPath, manifestContent);
 		}
 
 		return changed;
@@ -153,13 +150,13 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 
 	private getUpstreamFiles(packageDir: string): string[] {
 		const files: string[] = [];
-		if (this.$fs.exists(path.join(packageDir, PACKAGE_JSON_FILE_NAME))) {
+		if (this.fs.exists(path.join(packageDir, PACKAGE_JSON_FILE_NAME))) {
 			files.push(PACKAGE_JSON_FILE_NAME);
 		}
 
 		const nativeDir = path.join(packageDir, NATIVE_DIR);
-		if (this.$fs.exists(nativeDir)) {
-			for (const file of this.$fs.enumerateFilesInDirectorySync(nativeDir)) {
+		if (this.fs.exists(nativeDir)) {
+			for (const file of this.fs.enumerateFilesInDirectorySync(nativeDir)) {
 				files.push(toPosix(path.relative(packageDir, file)));
 			}
 		}
@@ -169,31 +166,31 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 
 	private deleteMirroredFile(mirrorDir: string, relativePath: string): void {
 		const filePath = path.join(mirrorDir, relativePath);
-		this.$fs.deleteFile(filePath);
+		this.fs.deleteFile(filePath);
 
 		const root = path.resolve(mirrorDir);
 		let dir = path.dirname(path.resolve(filePath));
 		while (
 			dir !== root &&
 			dir.startsWith(root) &&
-			this.$fs.exists(dir) &&
-			this.$fs.isEmptyDir(dir)
+			this.fs.exists(dir) &&
+			this.fs.isEmptyDir(dir)
 		) {
-			this.$fs.deleteDirectory(dir);
+			this.fs.deleteDirectory(dir);
 			dir = path.dirname(dir);
 		}
 	}
 
 	private readManifest(manifestPath: string): IMirrorManifest {
 		try {
-			if (this.$fs.exists(manifestPath)) {
-				const manifest = this.$fs.readJson(manifestPath);
+			if (this.fs.exists(manifestPath)) {
+				const manifest = this.fs.readJson(manifestPath);
 				if (manifest && manifest.files) {
 					return manifest;
 				}
 			}
 		} catch (err) {
-			this.$logger.trace(
+			this.logger.trace(
 				`Ignoring unreadable plugin mirror manifest ${manifestPath}: ${err}`,
 			);
 		}
@@ -202,12 +199,10 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 	}
 
 	private getSha1(filePath: string): string {
-		return createHash("sha1").update(this.$fs.readFile(filePath)).digest("hex");
+		return createHash("sha1").update(this.fs.readFile(filePath)).digest("hex");
 	}
 }
 
 function toPosix(filePath: string): string {
 	return filePath.split(path.sep).join("/");
 }
-
-injector.register("androidPluginMirrorService", AndroidPluginMirrorService);

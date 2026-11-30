@@ -7,9 +7,12 @@ import Ajv2020, { ValidateFunction } from "ajv/dist/2020";
 import { Yok } from "../../lib/common/yok";
 import { FileSystem } from "../../lib/common/file-system";
 import { AndroidProjectService } from "../../lib/services/android-project-service";
-import { AndroidPluginMirrorService } from "../../lib/services/android/android-plugin-mirror-service";
+import { provide } from "../../lib/common/di";
+import { AndroidPluginMirrorService } from "../../lib/contracts/internal/android-plugin-mirror-service";
+import { AndroidPluginMirrorServiceImpl } from "../../lib/services/android/android-plugin-mirror-service";
 import { AndroidPluginBuildService } from "../../lib/services/android-plugin-build-service";
-import { NativeFileHashesMemo } from "../../lib/services/native-file-hashes-memo";
+import { NativeFileHashesMemo } from "../../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../../lib/services/native-file-hashes-memo";
 import { IFileSystem } from "../../lib/common/declarations";
 import { IDependencyData } from "../../lib/declarations";
 import { IPluginData } from "../../lib/definitions/plugins";
@@ -18,7 +21,6 @@ import {
 	IAndroidPluginBuildService,
 	IPluginBuildOptions,
 } from "../../lib/definitions/android-plugin-migrator";
-import { INativeFileHashesMemo } from "../../lib/definitions/files-hash-service";
 import { INativeScriptGradleFacts } from "../../lib/definitions/gradle-facts";
 import { toFactsPath } from "../../lib/services/android/gradle-facts";
 import * as stubs from "../stubs";
@@ -45,7 +47,7 @@ describe("android plugin layout and Gradle facts", () => {
 	let migrateIncludeGradleCalls: IPluginBuildOptions[];
 	let outdatedAar: boolean;
 	let buildAarError: Error;
-	let memo: INativeFileHashesMemo;
+	let memo: NativeFileHashesMemo;
 	let logger: stubs.LoggerStub;
 
 	const validateFacts = (() => {
@@ -202,8 +204,10 @@ describe("android plugin layout and Gradle facts", () => {
 			"realAndroidPluginBuildService",
 			AndroidPluginBuildService,
 		);
-		injector.register("nativeFileHashesMemo", NativeFileHashesMemo);
-		injector.register("androidPluginMirrorService", AndroidPluginMirrorService);
+		injector.register([
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+			provide(AndroidPluginMirrorService, AndroidPluginMirrorServiceImpl),
+		]);
 		for (const unused of [
 			"childProcess",
 			"hostInfo",
@@ -225,7 +229,7 @@ describe("android plugin layout and Gradle facts", () => {
 		injector.register("androidProjectService", AndroidProjectService);
 
 		fs = injector.resolve("fs");
-		memo = injector.resolve("nativeFileHashesMemo");
+		memo = injector.get(NativeFileHashesMemo);
 		logger = injector.resolve("logger");
 		service = injector.resolve("androidProjectService");
 	});

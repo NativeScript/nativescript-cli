@@ -4,8 +4,11 @@ import { mkdtempSync, statSync, utimesSync } from "fs";
 import { tmpdir } from "os";
 import { Yok } from "../../../lib/common/yok";
 import { FileSystem } from "../../../lib/common/file-system";
-import { AndroidPluginMirrorService } from "../../../lib/services/android/android-plugin-mirror-service";
-import { NativeFileHashesMemo } from "../../../lib/services/native-file-hashes-memo";
+import { provide } from "../../../lib/common/di";
+import { AndroidPluginMirrorService } from "../../../lib/contracts/internal/android-plugin-mirror-service";
+import { AndroidPluginMirrorServiceImpl } from "../../../lib/services/android/android-plugin-mirror-service";
+import { NativeFileHashesMemo } from "../../../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../../../lib/services/native-file-hashes-memo";
 import { IFileSystem } from "../../../lib/common/declarations";
 import { IAndroidPluginMirror } from "../../../lib/definitions/android-plugin-migrator";
 import * as stubs from "../../stubs";
@@ -29,10 +32,12 @@ describe("androidPluginMirrorService", () => {
 		injector.register("injector", injector);
 		injector.register("fs", FileSystem);
 		injector.register("logger", stubs.LoggerStub);
-		injector.register("nativeFileHashesMemo", NativeFileHashesMemo);
-		injector.register("androidPluginMirrorService", AndroidPluginMirrorService);
+		injector.register([
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+			provide(AndroidPluginMirrorService, AndroidPluginMirrorServiceImpl),
+		]);
 		fs = injector.resolve("fs");
-		mirrorService = injector.resolve("androidPluginMirrorService");
+		mirrorService = injector.get(AndroidPluginMirrorService);
 
 		const root = mkdtempSync(path.join(tmpdir(), "plugin-mirror-"));
 		packageDir = path.join(root, "node_modules", "@foo", "plugin-x");

@@ -28,7 +28,6 @@ function createTestInjector(): IInjector {
 	});
 	injector.register("hooksService", stubs.HooksServiceStub);
 	injector.register("fs", { exists: () => false });
-	injector.register("options", {});
 	injector.register("gradleBuildArgsService", GradleBuildArgsService);
 	injector.register("analyticsService", stubs.AnalyticsService);
 	injector.register("staticConfig", {
@@ -223,17 +222,16 @@ describe("GradleBuildArgsService", () => {
 			"/path/to/projectDir/platforms/android/nativescript-gradle.json",
 		);
 
-		const getArgs = async (existing: string[], options: object = {}) => {
+		const getArgs = async (existing: string[], buildData: object = {}) => {
 			const injector = createTestInjector();
 			injector.resolve("logger").getLevel = (): string => "INFO";
 			injector.register("fs", {
 				exists: (file: string) => existing.includes(file),
 			});
-			injector.register("options", options);
 			const service: IGradleBuildArgsService = injector.resolve(
 				"gradleBuildArgsService",
 			);
-			return service.getBuildTaskArgs(<any>{ release: false });
+			return service.getBuildTaskArgs(<any>{ release: false, ...buildData });
 		};
 
 		it("passes the facts file when it exists", async () => {

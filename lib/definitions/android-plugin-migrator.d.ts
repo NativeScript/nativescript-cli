@@ -78,15 +78,6 @@ interface IAndroidPluginMirror {
 	excludedNativeFiles?: string[];
 }
 
-interface IAndroidPluginMirrorService {
-	/**
-	 * Brings `<mirrorsRoot>/<dir>` in line with each plugin's package.json and
-	 * platforms/android, and removes mirrors of plugins not in `mirrors`.
-	 * @returns The names of the plugins whose mirror changed.
-	 */
-	syncMirrors(mirrorsRoot: string, mirrors: IAndroidPluginMirror[]): string[];
-}
-
 /**
  * Describes data required for building plugin for Android.
  * The data can be consumed in the buildAndroidPlugin hook.

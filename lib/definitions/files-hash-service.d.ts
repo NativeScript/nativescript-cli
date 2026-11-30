@@ -33,14 +33,3 @@ interface IFilesHashService {
 		newHashes: IStringDictionary,
 	): boolean;
 }
-
-/**
- * sha1 hashes of plugins' native files computed earlier in the same prepare,
- * so a later step does not read the same files again. Cleared when a prepare
- * starts; each hash is served once.
- */
-interface INativeFileHashesMemo {
-	clear(): void;
-	remember(filePath: string, sha1: string): void;
-	take(filePath: string): string | undefined;
-}

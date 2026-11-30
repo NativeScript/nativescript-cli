@@ -1,8 +1,7 @@
 import * as path from "path";
-import { injector } from "../common/yok";
-import { INativeFileHashesMemo } from "../definitions/files-hash-service";
+import { NativeFileHashesMemo } from "../contracts/internal/native-file-hashes-memo";
 
-export class NativeFileHashesMemo implements INativeFileHashesMemo {
+export class NativeFileHashesMemoImpl implements NativeFileHashesMemo {
 	private hashes = new Map<string, string>();
 
 	public clear(): void {
@@ -20,5 +19,3 @@ export class NativeFileHashesMemo implements INativeFileHashesMemo {
 		return sha1;
 	}
 }
-
-injector.register("nativeFileHashesMemo", NativeFileHashesMemo);

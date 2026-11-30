@@ -39,7 +39,6 @@ import {
 } from "../common/declarations";
 import {
 	IAndroidPluginBuildService,
-	IAndroidPluginMirrorService,
 	IPluginBuildOptions,
 } from "../definitions/android-plugin-migrator";
 import {
@@ -47,16 +46,16 @@ import {
 	getGradleFactsFilePath,
 	serializeGradleFacts,
 } from "./android/gradle-facts";
-import {
-	IFilesHashService,
-	INativeFileHashesMemo,
-} from "../definitions/files-hash-service";
+import { IFilesHashService } from "../definitions/files-hash-service";
 import {
 	IGradleCommandService,
 	IGradleBuildService,
 } from "../definitions/gradle";
 import { IInjector } from "../common/definitions/yok";
+import { inject } from "../common/di";
 import { injector } from "../common/yok";
+import { AndroidPluginMirrorService } from "../contracts/internal/android-plugin-mirror-service";
+import { NativeFileHashesMemo } from "../contracts/internal/native-file-hashes-memo";
 import { INotConfiguredEnvOptions } from "../common/definitions/commands";
 
 interface NativeDependency {
@@ -203,6 +202,9 @@ export class AndroidProjectService
 	private static ANDROID_PLATFORM_NAME = "android";
 	private static MIN_RUNTIME_VERSION_WITH_GRADLE = "1.5.0";
 
+	private androidPluginMirrorService = inject(AndroidPluginMirrorService);
+	private nativeFileHashesMemo = inject(NativeFileHashesMemo);
+
 	constructor(
 		private $androidToolsInfo: IAndroidToolsInfo,
 		private $errors: IErrors,
@@ -220,9 +222,7 @@ export class AndroidProjectService
 		private $gradleBuildService: IGradleBuildService,
 		private $analyticsService: IAnalyticsService,
 		private $nodeModulesDependenciesBuilder: INodeModulesDependenciesBuilder,
-		private $androidPluginMirrorService: IAndroidPluginMirrorService,
 		private $staticConfig: Config.IStaticConfig,
-		private $nativeFileHashesMemo: INativeFileHashesMemo,
 	) {
 		super($fs, $projectDataService);
 	}
@@ -929,7 +929,7 @@ export class AndroidProjectService
 		projectData: IProjectData,
 		nativeDependencyData: IDependencyData[],
 	): IAndroidPluginLayout {
-		this.$nativeFileHashesMemo.clear();
+		this.nativeFileHashesMemo.clear();
 		const platformDir = this.getAndroidPlatformDir(projectData);
 		const pluginBuildLocation = this.getPluginBuildLocation(projectData);
 		const mirrorsRoot = path.join(
@@ -982,7 +982,7 @@ export class AndroidProjectService
 			}
 
 			const tempPluginDirPath = this.getTempPluginDirPath(projectData);
-			const synced = this.$androidPluginMirrorService.syncMirrors(
+			const synced = this.androidPluginMirrorService.syncMirrors(
 				mirrorsRoot,
 				nativeDependencyData.map((dep) => {
 					const upstreamNativeDir = path.join(

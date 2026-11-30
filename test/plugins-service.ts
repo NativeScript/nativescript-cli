@@ -19,7 +19,10 @@ import { ProjectDataService } from "../lib/services/project-data-service";
 import { ProjectFilesManager } from "../lib/common/services/project-files-manager";
 import { ResourceLoader } from "../lib/common/resource-loader";
 import { PluginsService } from "../lib/services/plugins-service";
-import { NativeFileHashesMemo } from "../lib/services/native-file-hashes-memo";
+import { provide } from "../lib/common/di";
+import { NativeFileHashesMemo } from "../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../lib/services/native-file-hashes-memo";
+import { AndroidPluginMirrorService } from "../lib/contracts/internal/android-plugin-mirror-service";
 import { addPluginCommandDefinition } from "../lib/commands/plugin/add-plugin";
 import { registerCommand } from "../lib/common/services/command-definition-adapter";
 import { MessagesService } from "../lib/common/services/messages-service";
@@ -181,8 +184,10 @@ function createTestInjector() {
 		"androidPluginBuildService",
 		stubs.AndroidPluginBuildServiceStub,
 	);
-	testInjector.register("androidPluginMirrorService", {});
-	testInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
+	testInjector.register({ provide: AndroidPluginMirrorService, useValue: {} });
+	testInjector.register(
+		provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+	);
 	testInjector.register("analyticsSettingsService", {});
 	testInjector.register(
 		"androidResourcesMigrationService",
@@ -779,12 +784,14 @@ describe("Plugins service", () => {
 			);
 			unitTestsInjector.register("nodeModulesDependenciesBuilder", {});
 			unitTestsInjector.register("tempService", stubs.TempServiceStub);
-			unitTestsInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
+			unitTestsInjector.register(
+				provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+			);
 
 			const pluginsService: PluginsService =
 				unitTestsInjector.resolve(PluginsService);
 			testData.pluginsService = pluginsService;
-			testData.memo = unitTestsInjector.resolve("nativeFileHashesMemo");
+			testData.memo = unitTestsInjector.get(NativeFileHashesMemo);
 			testData.pluginData = samplePluginData;
 			return testData;
 		};
@@ -889,7 +896,9 @@ describe("Plugins service", () => {
 		);
 		unitTestsInjector.register("nodeModulesDependenciesBuilder", {});
 		unitTestsInjector.register("tempService", stubs.TempServiceStub);
-		unitTestsInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
+		unitTestsInjector.register(
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+		);
 		return unitTestsInjector;
 	};
 

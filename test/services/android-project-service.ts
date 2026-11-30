@@ -1,5 +1,8 @@
 import { AndroidProjectService } from "../../lib/services/android-project-service";
-import { NativeFileHashesMemo } from "../../lib/services/native-file-hashes-memo";
+import { provide } from "../../lib/common/di";
+import { NativeFileHashesMemo } from "../../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../../lib/services/native-file-hashes-memo";
+import { AndroidPluginMirrorService } from "../../lib/contracts/internal/android-plugin-mirror-service";
 import { Yok } from "../../lib/common/yok";
 import * as stubs from "../stubs";
 import { assert } from "chai";
@@ -70,8 +73,10 @@ const createTestInjector = (): IInjector => {
 	testInjector.register("staticConfig", {
 		TRACK_FEATURE_USAGE_SETTING_NAME: "TrackFeatureUsage",
 	});
-	testInjector.register("androidPluginMirrorService", {});
-	testInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
+	testInjector.register({ provide: AndroidPluginMirrorService, useValue: {} });
+	testInjector.register(
+		provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+	);
 	return testInjector;
 };
 
@@ -495,7 +500,9 @@ describe("androidProjectService plugin aar names", () => {
 			getRuntimePackage: (): null => null,
 		});
 		testInjector.register("staticConfig", { version: "9.9.9" });
-		testInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
+		testInjector.register(
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+		);
 		testInjector.register("nodeModulesDependenciesBuilder", {
 			getProductionDependencies: () => dependencies,
 		});
@@ -519,10 +526,13 @@ describe("androidProjectService plugin aar names", () => {
 			"gradleCommandService",
 			"gradleBuildService",
 			"analyticsService",
-			"androidPluginMirrorService",
 		]) {
 			testInjector.register(unused, {});
 		}
+		testInjector.register({
+			provide: AndroidPluginMirrorService,
+			useValue: {},
+		});
 		testInjector.register("androidProjectService", AndroidProjectService);
 
 		fs = testInjector.resolve("fs");
