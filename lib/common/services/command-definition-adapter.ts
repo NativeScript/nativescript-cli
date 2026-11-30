@@ -535,6 +535,7 @@ export function createCommandFromDefinition<
 	return {
 		allowedParameters: [],
 		dashedOptions,
+		optionGroups: parts.filter(isOptionsGroup),
 		...(definition.disableAnalytics === undefined
 			? {}
 			: { disableAnalytics: definition.disableAnalytics }),

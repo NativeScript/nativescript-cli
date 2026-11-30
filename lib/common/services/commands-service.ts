@@ -263,11 +263,45 @@ export class CommandsService
 			this.$options.validateOptions(
 				dashedOptions,
 				command && allowsUnknownOptions(command),
-				!this.isExecutingInProcess,
+				this.isExecutingInProcess
+					? undefined
+					: (command && command.optionGroups) || [],
 			);
+		} else if (!this.isExecutingInProcess) {
+			this.recordSubcommandOptions(commandName, commandArguments);
 		}
 
 		return this.canExecuteResolvedCommand(commandName, commandArguments);
+	}
+
+	/**
+	 * A parent's hooks run before the subcommand is dispatched and its options
+	 * are validated, and may reach a service that reads an option group. The
+	 * parser is put back: what the subcommand declares is not in force yet.
+	 */
+	private recordSubcommandOptions(
+		parentName: string,
+		commandArguments: string[],
+	): void {
+		const subcommand = this.$injector.buildHierarchicalCommand(
+			parentName,
+			commandArguments,
+		);
+		const command =
+			subcommand && this.$injector.resolveCommand(subcommand.commandName);
+		if (!command || command.isHierarchicalCommand) {
+			return;
+		}
+
+		const restoreOptions = this.saveOptions();
+		try {
+			this.$options.recordCommandLine(
+				command.dashedOptions,
+				command.optionGroups || [],
+			);
+		} finally {
+			restoreOptions();
+		}
 	}
 
 	public async tryExecuteCommand(
@@ -542,6 +576,16 @@ export class CommandsService
 		};
 	}
 
+	/** Returns a function that puts the parser back to its state now. */
+	private saveOptions(): () => void {
+		const declaredOptions = { ...this.$options.options };
+		const parsedArgv = this.$options.argv;
+		return (): void => {
+			this.$options.options = declaredOptions;
+			this.$options.argv = parsedArgv;
+		};
+	}
+
 	/**
 	 * Merging a command's options into the parser rewrites the values the host
 	 * process is still running on: a declared default replaces the CLI-wide one
@@ -549,12 +593,7 @@ export class CommandsService
 	 * done. An in-process dispatch has to put the parser back where it found it.
 	 */
 	private primeOptions(command: ICommand): () => void {
-		const declaredOptions = { ...this.$options.options };
-		const parsedArgv = this.$options.argv;
-		const restore = (): void => {
-			this.$options.options = declaredOptions;
-			this.$options.argv = parsedArgv;
-		};
+		const restore = this.saveOptions();
 
 		// validateOptions merges the command's declarations into the live table
 		// before it can throw, so a failed priming has to be undone here.

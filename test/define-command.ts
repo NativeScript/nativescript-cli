@@ -698,6 +698,7 @@ describe("defineCommand", () => {
 			testInjector.register("optionsTracker", {});
 			testInjector.register("options", {
 				validateOptions: (): void => undefined,
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			const keyShortcutService = keyShortcutServiceStub();
@@ -1352,6 +1353,7 @@ describe("defineCommand", () => {
 				validateOptions: (dashedOptions: any) => {
 					validatedOptions = dashedOptions;
 				},
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			return testInjector;
@@ -1514,6 +1516,7 @@ describe("defineCommand", () => {
 			testInjector.register("optionsTracker", {});
 			testInjector.register("options", {
 				validateOptions: (): void => undefined,
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			return testInjector;
@@ -3547,7 +3550,8 @@ describe("defineCommand", () => {
 
 		describe("injected values", () => {
 			const reader = (values: any) => ({
-				readGroupOption: (optionName: string): any => values[optionName],
+				readGroupOption: (_group: any, optionName: string): any =>
+					values[optionName],
 			});
 
 			it("need no registration and are shared by the whole injector tree", () => {
@@ -3632,6 +3636,22 @@ describe("defineCommand", () => {
 				});
 			});
 
+			it("reports the listed groups, and not the inline or spread schemas", () => {
+				const Listed = runOptions();
+				const Spread = defineOptions({ spread: booleanOption() });
+				const command = createCommandFromDefinition(
+					defineCommand({
+						name: "dctest-grp-listed",
+						options: [Listed, { ...Spread.schema, extra: booleanOption() }],
+						run: (): void => undefined,
+					}),
+					createTestInjector(),
+				);
+
+				assert.lengthOf(command.optionGroups, 1);
+				assert.strictEqual(command.optionGroups[0], Listed);
+			});
+
 			it("compiles every part into dashedOptions", () => {
 				const RunOptions = runOptions();
 				const command = createCommandFromDefinition(
@@ -3656,9 +3676,6 @@ describe("defineCommand", () => {
 				const Shared = defineOptions({
 					watch: booleanOption({ default: true }),
 				});
-				const Other = defineOptions({
-					watch: booleanOption(),
-				});
 
 				assert.throws(
 					() =>
@@ -3669,15 +3686,28 @@ describe("defineCommand", () => {
 						}),
 					/^Invalid command definition for 'dctest-grp-clash-inline': option '--watch' is declared by option group \(--watch\) and by the command's own options with different specs/,
 				);
-				assert.throws(
-					() =>
-						defineCommand({
-							name: "dctest-grp-clash-groups",
-							options: [Shared, Other],
-							run: (): void => undefined,
-						}),
-					/option '--watch' is declared by option group \(--watch\) and by option group \(--watch\) with different specs/,
-				);
+			});
+
+			it("rejects two groups that share a spelling, whatever their specs", () => {
+				const Simulator = defineOptions({ sdk: stringOption() });
+				const Target = defineOptions({ sdk: stringOption() });
+				const OtherSpec = defineOptions({ sdk: stringOption({ alias: "S" }) });
+				const listing = (options: any) => () =>
+					defineCommand({
+						name: "dctest-grp-two",
+						options,
+						run: (): void => undefined,
+					});
+				const inline = { sdk: stringOption() };
+				const message =
+					/option '--sdk' is declared by two option groups, option group \(--sdk\) and option group \(--sdk\)/;
+
+				assert.throws(listing([Simulator, Target]), message);
+				assert.throws(listing([Simulator, OtherSpec]), message);
+				assert.throws(listing([Simulator, inline, Target]), message);
+				assert.throws(listing([inline, Simulator, Target]), message);
+				assert.doesNotThrow(listing([Simulator, Simulator]));
+				assert.doesNotThrow(listing([Simulator, inline]));
 			});
 
 			it("treats a different alias, default or sensitivity as a different spec", () => {

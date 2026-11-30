@@ -99,11 +99,9 @@ describe("options", () => {
 				() => injected.release,
 				/The option 'release' was read before the command line was parsed/,
 			);
-			options.validateOptions(
-				{ device: { type: OptionType.String } },
-				false,
-				true,
-			);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
 			assert.isTrue(injected.release);
 			assert.strictEqual(injected.device, "any");
 		});
@@ -113,7 +111,7 @@ describe("options", () => {
 			options.validateOptions(
 				{ device: { type: OptionType.String, default: "typed" } },
 				false,
-				true,
+				[Group],
 			);
 			options.validateOptions({
 				device: { type: OptionType.String, default: "nested" },
@@ -125,11 +123,9 @@ describe("options", () => {
 
 		it("do not see later writes to the options service", () => {
 			const { injected, options } = setup([], true);
-			options.validateOptions(
-				{ device: { type: OptionType.String } },
-				false,
-				true,
-			);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
 			options.device = "written";
 
 			assert.strictEqual(injected.device, "any");
@@ -148,17 +144,41 @@ describe("options", () => {
 			options.validateOptions(
 				{ device: { type: OptionType.String, default: "typed" } },
 				false,
-				true,
+				[Group],
 			);
 			assert.strictEqual(injected.device, "typed");
 		});
 
-		it("read the live values in a process without a command line", () => {
-			const { injected, options } = setup(["--release"], false);
+		it("read as defaults when the typed command does not list them", () => {
+			const Other = defineOptions({
+				device: stringOption({ default: "other" }),
+			});
+			const OtherType = defineOptions({
+				release: stringOption({ default: "text" }),
+			});
+			const { injected, options } = setup(["--device", "a", "--release"], true);
+			const sameSchema = testInjector.get(defineOptions(Group.schema));
+			const other = testInjector.get(Other);
+			const otherType = testInjector.get(OtherType);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
 
-			assert.isTrue(injected.release);
-			options.release = false;
-			assert.isFalse(injected.release);
+			assert.strictEqual(injected.device, "a");
+			assert.strictEqual(other.device, "other");
+			assert.strictEqual(sameSchema.device, "any");
+			assert.strictEqual(otherType.release, "text");
+		});
+
+		it("read as defaults in a process without a command line", () => {
+			const { injected, options } = setup(
+				["--release", "--device", "a"],
+				false,
+			);
+			options.validateOptions({ device: { type: OptionType.String } });
+
+			assert.isUndefined(injected.release);
+			assert.strictEqual(injected.device, "any");
 		});
 
 		it("make CliOptions readable from startup", () => {

@@ -4,6 +4,7 @@ import {
 	booleanOption,
 	CommandContext,
 	CommandName,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	defineCommand,
 	stringOption,
@@ -38,22 +39,24 @@ import { ProjectData } from "../contracts/project-data";
 /** Which `$devicePlatformsConstants` entry a command debugs. */
 type DebugPlatform = "iOS" | "Android" | "visionOS";
 
-const debugCommandOptions = {
-	...platformSigningOptions,
-	force: booleanOption(),
-	release: booleanOption(),
-	...AndroidBundleOptions.schema,
-	start: booleanOption(),
-	emulator: booleanOption(),
-	forDevice: booleanOption(),
-	inspector: booleanOption(),
-	device: stringOption(),
-	timeout: stringOption(),
-	keyStorePath: stringOption(),
-	keyStorePassword: stringOption(),
-	keyStoreAlias: stringOption(),
-	keyStoreAliasPassword: stringOption(),
-} satisfies CommandOptionsSchema;
+const debugCommandOptions = [
+	AndroidBundleOptions,
+	{
+		...platformSigningOptions,
+		force: booleanOption(),
+		release: booleanOption(),
+		start: booleanOption(),
+		emulator: booleanOption(),
+		forDevice: booleanOption(),
+		inspector: booleanOption(),
+		device: stringOption(),
+		timeout: stringOption(),
+		keyStorePath: stringOption(),
+		keyStorePassword: stringOption(),
+		keyStoreAlias: stringOption(),
+		keyStoreAliasPassword: stringOption(),
+	} satisfies CommandOptionsSchema,
+] satisfies CommandOptionsInput;
 
 type DebugCommandContext = CommandContext<typeof debugCommandOptions>;
 

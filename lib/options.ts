@@ -16,6 +16,7 @@ import { CliOptions } from "./common/contracts/cli-options";
 import { COMMAND_LINE_EXPECTED } from "./common/contracts/command-line-expected";
 import {
 	compileOptionsSchema,
+	OptionsGroup,
 	OptionsGroupSource,
 	OptionValueReader,
 } from "./common/define-command";
@@ -33,6 +34,7 @@ export class Options implements OptionValueReader {
 	private initialArgv: yargs.Arguments;
 	private startupArgv: yargs.Arguments;
 	private commandLineArgv: yargs.Arguments;
+	private commandLineGroups: ReadonlySet<object>;
 	private commandLineExpected = inject(COMMAND_LINE_EXPECTED);
 	public argv: yargs.Arguments;
 	public options: IDictionary<IDashedOption>;
@@ -266,7 +268,7 @@ export class Options implements OptionValueReader {
 	public validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
 		allowUnknownOptions?: boolean,
-		isCommandLine?: boolean,
+		commandLineGroups?: readonly object[],
 	): void {
 		this.setupOptions(commandSpecificDashedOptions);
 
@@ -326,22 +328,42 @@ export class Options implements OptionValueReader {
 			}
 		}
 
-		if (isCommandLine && !this.commandLineArgv) {
+		if (commandLineGroups) {
+			this.fixCommandLine(commandLineGroups);
+		}
+	}
+
+	public recordCommandLine(
+		commandSpecificDashedOptions: IDictionary<IDashedOption>,
+		commandLineGroups: readonly object[],
+	): void {
+		this.setupOptions(commandSpecificDashedOptions);
+		this.fixCommandLine(commandLineGroups);
+	}
+
+	private fixCommandLine(groups: readonly object[]): void {
+		if (!this.commandLineArgv) {
 			this.commandLineArgv = _.cloneDeep(this.argv);
+			this.commandLineGroups = new Set(groups);
 		}
 	}
 
 	/**
-	 * The value an option group reads. A process that runs a command line gets
-	 * the values of the command the user typed, fixed from the moment they are
-	 * parsed; a library process never parses one and reads the live table.
+	 * The value an option group reads: that of the command the user typed, fixed
+	 * when it was parsed. Undefined, so that the group reads its default, when
+	 * that command does not list the group, and in a process that uses the CLI
+	 * as a library and has no typed command.
 	 */
-	public readGroupOption(optionName: string, source: OptionsGroupSource): any {
+	public readGroupOption(
+		group: OptionsGroup<any>,
+		optionName: string,
+		source: OptionsGroupSource,
+	): any {
 		if (source === "startup") {
 			return this.startupArgv[optionName];
 		}
 		if (!this.commandLineExpected) {
-			return this.getOptionValue(optionName);
+			return undefined;
 		}
 		if (!this.commandLineArgv) {
 			throw new Error(
@@ -349,7 +371,9 @@ export class Options implements OptionValueReader {
 					`Inject the option group and read it when it is needed.`,
 			);
 		}
-		return this.commandLineArgv[optionName];
+		return this.commandLineGroups.has(group)
+			? this.commandLineArgv[optionName]
+			: undefined;
 	}
 
 	// The name every spelling of an option collapses to. Unknown options keep

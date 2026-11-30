@@ -204,8 +204,9 @@ export default defineCommand({
 ```
 
 `ctx.options` is typed as the merged values of every part. The class form
-takes the same list, and types `this.options` the same way. A command that
-keeps a single schema object can spread a group's: `...WidgetOptions.schema`.
+takes the same list, and types `this.options` the same way. List
+the group itself: spreading `...WidgetOptions.schema` declares the options, but the
+command does not list the group, so services reading it get the defaults.
 
 A group has no name: the exported object is the token, so declare it once and
 import it wherever it is listed or injected.
@@ -235,16 +236,20 @@ class WidgetRenderer {
   fine; reading a property that early throws `The option 'compact' was read
   before the command line was parsed`. So keep the object and read it in the
   method that needs it. Do not destructure it in a field or a constructor.
+- **Only a command that lists the group gives it values.** When the typed command
+  does not list it, every option reads as the group's `default`. Two groups may
+  therefore use one spelling for different things: each gets a value only from the
+  commands that list it.
 - **The values never change.** They are fixed when the typed command is parsed,
-  are read-only, and are the same in every later callback. Assigning to the
-  options service does not change them.
+  are read-only, and are the same in every later callback. Nothing that assigns to
+  the options service changes them, hooks included; a hook changes an operation
+  through its payload.
 - **A command run in process does not change them.** Its own `ctx.options`
   holds its own values and defaults; a service still reads the typed command's.
   A command that needs a service to act on other values passes them to it.
-- **An option that was not given** reads as the group's `default`. When the
-  typed command declares the option, its declaration decides.
+- **An option that was not given** reads as the group's `default`.
 - **A process that uses the CLI as a library** has no typed command, so reading
-  never throws and returns the options service's current value.
+  never throws and returns the defaults.
 
 Prefer a parameter when the method already receives a data object that can
 carry the value; inject a group where passing it would mean threading it
@@ -260,6 +265,10 @@ appear in several parts of `options` only when every part declares it with an
 identical spec: the same type, `default`, `alias` and `hasSensitiveValue`.
 `description` is not compared. An alias may not equal another option's name
 or alias.
+
+Two groups listed by one command may not share a spelling at all, whatever their
+specs: both would read the same value. Put an option several groups need into a
+group of its own.
 
 `defineCommand` and `Command()` check this when they are called, and
 `defineOptions` checks it within its own schema. The message names both

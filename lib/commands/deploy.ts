@@ -13,6 +13,7 @@ import { hasValidAndroidSigning } from "../common/helpers";
 import { IMigrateController } from "../definitions/migrate";
 import {
 	booleanOption,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	defineCommand,
 	stringOption,
@@ -21,18 +22,20 @@ import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { ProjectData } from "../contracts/project-data";
 
-const deployCommandOptions = {
-	...platformSigningOptions,
-	watch: booleanOption({ default: false }),
-	hmr: booleanOption({ default: false }),
-	force: booleanOption(),
-	release: booleanOption(),
-	...AndroidBundleOptions.schema,
-	keyStorePath: stringOption(),
-	keyStorePassword: stringOption(),
-	keyStoreAlias: stringOption(),
-	keyStoreAliasPassword: stringOption(),
-} satisfies CommandOptionsSchema;
+const deployCommandOptions = [
+	AndroidBundleOptions,
+	{
+		...platformSigningOptions,
+		watch: booleanOption({ default: false }),
+		hmr: booleanOption({ default: false }),
+		force: booleanOption(),
+		release: booleanOption(),
+		keyStorePath: stringOption(),
+		keyStorePassword: stringOption(),
+		keyStoreAlias: stringOption(),
+		keyStoreAliasPassword: stringOption(),
+	} satisfies CommandOptionsSchema,
+] satisfies CommandOptionsInput;
 
 export const deployCommandDefinition = defineCommand({
 	name: "deploy",

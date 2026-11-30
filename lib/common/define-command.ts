@@ -103,7 +103,11 @@ export type OptionsGroupSource = "commandLine" | "startup";
 
 /** What a group reads its values from; the options service implements it. */
 export interface OptionValueReader {
-	readGroupOption(optionName: string, source: OptionsGroupSource): any;
+	readGroupOption(
+		group: OptionsGroup<any>,
+		optionName: string,
+		source: OptionsGroupSource,
+	): any;
 }
 
 const spellingOf = (optionName: string): string =>
@@ -114,7 +118,9 @@ const spellingOf = (optionName: string): string =>
  * group under `options` and the parser fills it; a service injects the group
  * and reads the parsed values, typed from the same declaration. The group is
  * its own token and provides itself at the root, so it can be injected at any
- * time; its values can be read once the command line is parsed.
+ * time; its values can be read once the command line is parsed. Only a command
+ * that lists the group gives it values: two groups may use one spelling, so a
+ * group the typed command does not list reads as its defaults.
  */
 export class OptionsGroup<
 	TSchema extends CommandOptionsSchema = CommandOptionsSchema,
@@ -125,7 +131,10 @@ export class OptionsGroup<
 		public readonly schema: TSchema,
 		source: OptionsGroupSource = "commandLine",
 	) {
-		super({ factory: () => createGroupValues(schema, source) });
+		// `this` does not exist until super() returns; the factory runs later.
+		let group: OptionsGroup<TSchema>;
+		super({ factory: () => createGroupValues(group, source) });
+		group = this;
 	}
 
 	public toString(): string {
@@ -136,9 +145,10 @@ export class OptionsGroup<
 // Getters rather than values: a service built before the command line is
 // parsed may hold the group, and reads it afterwards.
 function createGroupValues<TSchema extends CommandOptionsSchema>(
-	schema: TSchema,
+	group: OptionsGroup<TSchema>,
 	source: OptionsGroupSource,
 ): Readonly<CommandOptionValues<TSchema>> {
+	const { schema } = group;
 	const injector = <Injector>getCurrentInjector();
 	const values: any = {};
 	for (const optionName of Object.keys(schema)) {
@@ -147,7 +157,7 @@ function createGroupValues<TSchema extends CommandOptionsSchema>(
 			get: () => {
 				const value = injector
 					.get<OptionValueReader>("options")
-					.readGroupOption(optionName, source);
+					.readGroupOption(group, optionName, source);
 				return value === undefined ? schema[optionName].default : value;
 			},
 		});
@@ -217,14 +227,19 @@ const sameOptionSpec = (a: CommandOptionSpec, b: CommandOptionSpec): boolean =>
  * Merges what `options` declares into one schema. A spelling — a name or an
  * alias — may be declared once, or again with the same spec; two specs for one
  * spelling would leave the parser with one meaning and the other declaration
- * silently wrong, so that is reported instead.
+ * silently wrong, so that is reported instead. So are two groups that share a
+ * spelling, even with the same spec: they would both read one value.
  */
 export function resolveCommandOptions(
 	options: CommandOptionsInput | undefined,
 	report: (problem: string) => never,
 	inlineSource: string = "the command's own options",
 ): ResolvedCommandOptions {
-	const parts: { source: string; schema: CommandOptionsSchema }[] = [];
+	const parts: {
+		source: string;
+		schema: CommandOptionsSchema;
+		isGroup?: boolean;
+	}[] = [];
 	const groups = new Set<OptionsGroup<any>>();
 	const list: ReadonlyArray<OptionsGroup<any> | CommandOptionsSchema> =
 		options === undefined
@@ -240,6 +255,7 @@ export function resolveCommandOptions(
 				parts.push({
 					source: String(part),
 					schema: part.schema,
+					isGroup: true,
 				});
 			}
 		} else {
@@ -251,10 +267,19 @@ export function resolveCommandOptions(
 	const schema: CommandOptionsSchema = Object.create(null);
 	const owners: IDictionary<{ optionName: string; source: string }> =
 		Object.create(null);
-	for (const { source, schema: partSchema } of parts) {
+	const groupOwners = new Map<string, string>();
+	for (const { source, schema: partSchema, isGroup } of parts) {
 		for (const optionName of Object.keys(partSchema)) {
 			const spec = partSchema[optionName];
 			const existing = schema[optionName];
+			if (isGroup && groupOwners.has(optionName)) {
+				report(
+					`option '--${optionName}' is declared by two option groups, ${groupOwners.get(optionName)} and ${source}; a command gives one spelling to one group`,
+				);
+			}
+			if (isGroup) {
+				groupOwners.set(optionName, source);
+			}
 			if (existing && !sameOptionSpec(existing, spec)) {
 				report(
 					`option '--${optionName}' is declared by ${owners[optionName].source} and by ${source} with different specs`,
