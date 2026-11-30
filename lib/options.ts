@@ -15,8 +15,8 @@ import { inject } from "./common/di";
 import { CliOptions } from "./common/contracts/cli-options";
 import { COMMAND_LINE_EXPECTED } from "./common/contracts/command-line-expected";
 import {
-	CommandOptionsSchema,
 	compileOptionsSchema,
+	OptionsGroup,
 	OptionsGroupSource,
 	OptionValueReader,
 } from "./common/define-command";
@@ -34,7 +34,7 @@ export class Options implements OptionValueReader {
 	private initialArgv: yargs.Arguments;
 	private startupArgv: yargs.Arguments;
 	private commandLineArgv: yargs.Arguments;
-	private commandLineSchemas: ReadonlySet<object>;
+	private commandLineGroups: ReadonlySet<object>;
 	private commandLineExpected = inject(COMMAND_LINE_EXPECTED);
 	public argv: yargs.Arguments;
 	public options: IDictionary<IDashedOption>;
@@ -268,7 +268,7 @@ export class Options implements OptionValueReader {
 	public validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
 		allowUnknownOptions?: boolean,
-		commandLineSchemas?: readonly object[],
+		commandLineGroups?: readonly object[],
 	): void {
 		this.setupOptions(commandSpecificDashedOptions);
 
@@ -328,9 +328,9 @@ export class Options implements OptionValueReader {
 			}
 		}
 
-		if (commandLineSchemas && !this.commandLineArgv) {
+		if (commandLineGroups && !this.commandLineArgv) {
 			this.commandLineArgv = _.cloneDeep(this.argv);
-			this.commandLineSchemas = new Set(commandLineSchemas);
+			this.commandLineGroups = new Set(commandLineGroups);
 		}
 	}
 
@@ -341,7 +341,7 @@ export class Options implements OptionValueReader {
 	 * as a library and has no typed command.
 	 */
 	public readGroupOption(
-		schema: CommandOptionsSchema,
+		group: OptionsGroup<any>,
 		optionName: string,
 		source: OptionsGroupSource,
 	): any {
@@ -357,7 +357,7 @@ export class Options implements OptionValueReader {
 					`Inject the option group and read it when it is needed.`,
 			);
 		}
-		return this.commandLineSchemas.has(schema)
+		return this.commandLineGroups.has(group)
 			? this.commandLineArgv[optionName]
 			: undefined;
 	}

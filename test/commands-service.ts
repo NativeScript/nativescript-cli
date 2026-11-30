@@ -9,7 +9,7 @@ interface ITestSetup {
 	validatedWith: {
 		called: boolean;
 		allowUnknown?: boolean;
-		commandLineSchemas?: readonly object[];
+		commandLineGroups?: readonly object[];
 	};
 }
 
@@ -18,7 +18,7 @@ function createTestInjector(command: ICommand): ITestSetup {
 	const validatedWith: {
 		called: boolean;
 		allowUnknown?: boolean;
-		commandLineSchemas?: readonly object[];
+		commandLineGroups?: readonly object[];
 	} = {
 		called: false,
 	};
@@ -37,11 +37,11 @@ function createTestInjector(command: ICommand): ITestSetup {
 		validateOptions: (
 			dashedOptions: any,
 			allowUnknown?: boolean,
-			commandLineSchemas?: readonly object[],
+			commandLineGroups?: readonly object[],
 		): void => {
 			validatedWith.called = true;
 			validatedWith.allowUnknown = allowUnknown;
-			validatedWith.commandLineSchemas = commandLineSchemas;
+			validatedWith.commandLineGroups = commandLineGroups;
 		},
 	});
 	injector.register("staticConfig", {});
@@ -92,9 +92,9 @@ function createDispatchInjector(command: ICommand): {
 		validateOptions(
 			dashedOptions: any,
 			allowUnknown?: boolean,
-			commandLineSchemas?: readonly object[],
+			commandLineGroups?: readonly object[],
 		): void {
-			record.commandLineParses += commandLineSchemas ? 1 : 0;
+			record.commandLineParses += commandLineGroups ? 1 : 0;
 			record.primedWith.push({ dashedOptions, allowUnknown });
 			// The real parser merges the command's declarations into the shared
 			// table and re-parses, replacing both.
@@ -193,20 +193,20 @@ describe("commands-service", () => {
 			await (<any>service).tryExecuteCommandAction("info", []);
 
 			assert.isTrue(validatedWith.called);
-			assert.deepEqual(validatedWith.commandLineSchemas, []);
+			assert.deepEqual(validatedWith.commandLineGroups, []);
 		});
 
 		it("passes the option groups the typed command lists", async () => {
-			const schema = {};
+			const group = {};
 			const { injector, validatedWith } = createTestInjector({
 				...baseCommand,
-				optionGroupSchemas: [schema],
+				optionGroups: [group],
 			});
 			const commandsService: any = injector.resolve(CommandsService);
 
 			await commandsService.tryExecuteCommandAction("command", []);
 
-			assert.strictEqual(validatedWith.commandLineSchemas[0], schema);
+			assert.strictEqual(validatedWith.commandLineGroups[0], group);
 		});
 
 		it("tolerates unknown options for a command that forwards them", async () => {

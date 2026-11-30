@@ -265,7 +265,7 @@ export class CommandsService
 				command && allowsUnknownOptions(command),
 				this.isExecutingInProcess
 					? undefined
-					: (command && command.optionGroupSchemas) || [],
+					: (command && command.optionGroups) || [],
 			);
 		}
 

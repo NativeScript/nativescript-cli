@@ -3547,7 +3547,7 @@ describe("defineCommand", () => {
 
 		describe("injected values", () => {
 			const reader = (values: any) => ({
-				readGroupOption: (_schema: any, optionName: string): any =>
+				readGroupOption: (_group: any, optionName: string): any =>
 					values[optionName],
 			});
 
@@ -3645,8 +3645,8 @@ describe("defineCommand", () => {
 					createTestInjector(),
 				);
 
-				assert.deepEqual(command.optionGroupSchemas, [Listed.schema]);
-				assert.strictEqual(command.optionGroupSchemas[0], Listed.schema);
+				assert.lengthOf(command.optionGroups, 1);
+				assert.strictEqual(command.optionGroups[0], Listed);
 			});
 
 			it("compiles every part into dashedOptions", () => {

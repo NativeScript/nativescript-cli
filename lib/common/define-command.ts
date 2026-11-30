@@ -103,9 +103,8 @@ export type OptionsGroupSource = "commandLine" | "startup";
 
 /** What a group reads its values from; the options service implements it. */
 export interface OptionValueReader {
-	/** @param schema The group's schema, which identifies the group. */
 	readGroupOption(
-		schema: CommandOptionsSchema,
+		group: OptionsGroup<any>,
 		optionName: string,
 		source: OptionsGroupSource,
 	): any;
@@ -132,7 +131,10 @@ export class OptionsGroup<
 		public readonly schema: TSchema,
 		source: OptionsGroupSource = "commandLine",
 	) {
-		super({ factory: () => createGroupValues(schema, source) });
+		// `this` does not exist until super() returns; the factory runs later.
+		let group: OptionsGroup<TSchema>;
+		super({ factory: () => createGroupValues(group, source) });
+		group = this;
 	}
 
 	public toString(): string {
@@ -143,9 +145,10 @@ export class OptionsGroup<
 // Getters rather than values: a service built before the command line is
 // parsed may hold the group, and reads it afterwards.
 function createGroupValues<TSchema extends CommandOptionsSchema>(
-	schema: TSchema,
+	group: OptionsGroup<TSchema>,
 	source: OptionsGroupSource,
 ): Readonly<CommandOptionValues<TSchema>> {
+	const { schema } = group;
 	const injector = <Injector>getCurrentInjector();
 	const values: any = {};
 	for (const optionName of Object.keys(schema)) {
@@ -154,7 +157,7 @@ function createGroupValues<TSchema extends CommandOptionsSchema>(
 			get: () => {
 				const value = injector
 					.get<OptionValueReader>("options")
-					.readGroupOption(schema, optionName, source);
+					.readGroupOption(group, optionName, source);
 				return value === undefined ? schema[optionName].default : value;
 			},
 		});

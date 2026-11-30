@@ -100,7 +100,7 @@ describe("options", () => {
 				/The option 'release' was read before the command line was parsed/,
 			);
 			options.validateOptions({ device: { type: OptionType.String } }, false, [
-				Group.schema,
+				Group,
 			]);
 			assert.isTrue(injected.release);
 			assert.strictEqual(injected.device, "any");
@@ -111,7 +111,7 @@ describe("options", () => {
 			options.validateOptions(
 				{ device: { type: OptionType.String, default: "typed" } },
 				false,
-				[Group.schema],
+				[Group],
 			);
 			options.validateOptions({
 				device: { type: OptionType.String, default: "nested" },
@@ -124,7 +124,7 @@ describe("options", () => {
 		it("do not see later writes to the options service", () => {
 			const { injected, options } = setup([], true);
 			options.validateOptions({ device: { type: OptionType.String } }, false, [
-				Group.schema,
+				Group,
 			]);
 			options.device = "written";
 
@@ -144,7 +144,7 @@ describe("options", () => {
 			options.validateOptions(
 				{ device: { type: OptionType.String, default: "typed" } },
 				false,
-				[Group.schema],
+				[Group],
 			);
 			assert.strictEqual(injected.device, "typed");
 		});
@@ -157,14 +157,16 @@ describe("options", () => {
 				release: stringOption({ default: "text" }),
 			});
 			const { injected, options } = setup(["--device", "a", "--release"], true);
+			const sameSchema = testInjector.get(defineOptions(Group.schema));
 			const other = testInjector.get(Other);
 			const otherType = testInjector.get(OtherType);
 			options.validateOptions({ device: { type: OptionType.String } }, false, [
-				Group.schema,
+				Group,
 			]);
 
 			assert.strictEqual(injected.device, "a");
 			assert.strictEqual(other.device, "other");
+			assert.strictEqual(sameSchema.device, "any");
 			assert.strictEqual(otherType.release, "text");
 		});
 
