@@ -1,8 +1,9 @@
 /**
  * Contents of platforms/android/nativescript-gradle.json, read by
  * org.nativescript:gradle-api. Mirrors gradle-api/schema/nativescript-gradle.schema.json:
- * fields are only ever added, and every path is relative to the file's
- * directory with forward slashes.
+ * fields are only ever added, and every path uses forward slashes and is
+ * relative to the file's directory, or absolute when no relative path exists
+ * (another drive on Windows).
  */
 export interface INativeScriptGradleFacts {
 	schemaVersion: number;

@@ -19,7 +19,8 @@ export interface IGradleFactsPluginInput {
 
 export interface IGradleFactsInput {
 	/**
-	 * Directory of the facts file; every path in the facts is relative to it.
+	 * Directory of the facts file; paths in the facts are relative to it when
+	 * there is a relative path to them.
 	 */
 	factsDir: string;
 	cliVersion: string;
@@ -37,8 +38,20 @@ export interface IGradleFactsInput {
 	plugins: IGradleFactsPluginInput[];
 }
 
-export function toFactsPath(factsDir: string, target: string): string {
-	return path.relative(factsDir, target).split(path.sep).join("/") || ".";
+/**
+ * `target` relative to `factsDir`, or absolute when no relative path exists
+ * (another drive on Windows), with forward slashes either way.
+ */
+export function toFactsPath(
+	factsDir: string,
+	target: string,
+	pathApi: path.PlatformPath = path,
+): string {
+	const relative = pathApi.relative(factsDir, target);
+	const factsPath = pathApi.isAbsolute(relative)
+		? pathApi.resolve(target)
+		: relative;
+	return factsPath.split(pathApi.sep).join("/") || ".";
 }
 
 export function createGradleFacts(

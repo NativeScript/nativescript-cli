@@ -372,7 +372,11 @@ built. The schema is [`schema/nativescript-gradle.schema.json`](schema/nativescr
 }
 ```
 
-- Paths are relative to the file, with forward slashes, so the folder can move.
+- Paths use forward slashes and are relative to the file, so the folder can move. When there is no
+  relative path (on Windows, a project on another drive than the file) the path is absolute, e.g.
+  `D:/app/node_modules/x`. The library handles both.
+- `aar` is where the CLI puts the `.aar` it builds from the plugin's sources. A plugin without
+  sources builds nothing, but may ship a file at that path itself.
 - `minReaderSchemaVersion` is the lowest `schemaVersion` a reader must understand to use the file,
   never above the file's own `schemaVersion`.
   A library that supports only older schema versions refuses it (see [Errors](#errors)) instead of
@@ -393,7 +397,7 @@ These are what keep old plugins working on new CLIs, and new plugins working on 
 `schemaVersion` goes up when fields are added; readers accept any version and read what they know,
 as long as it isn't below the file's `minReaderSchemaVersion`. A CLI raises `minReaderSchemaVersion`
 only for a change that old readers would get wrong if they ignored it, which should be never: it is
-the one way to tell libraries already published "you can't read this". Paths are relative. Anything a newer CLI does differently is expressed as data in the file, not as a
+the one way to tell libraries already published "you can't read this". Paths are relative where possible. Anything a newer CLI does differently is expressed as data in the file, not as a
 rule readers must know. A facts file that doesn't match the `dependencies.json` next to it is an
 error, never used.
 

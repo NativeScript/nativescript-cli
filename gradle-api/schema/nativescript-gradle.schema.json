@@ -2,7 +2,7 @@
 	"$schema": "https://json-schema.org/draft/2020-12/schema",
 	"$id": "https://nativescript.org/schemas/nativescript-gradle.schema.json",
 	"title": "NativeScript Gradle facts",
-	"description": "Written by the NativeScript CLI at prepare time to platforms/android/nativescript-gradle.json and read by org.nativescript:gradle-api. Fields are only ever added: readers must ignore unknown fields, and a field never changes meaning. Every path is relative to the directory containing this file and uses forward slashes.",
+	"description": "Written by the NativeScript CLI at prepare time to platforms/android/nativescript-gradle.json and read by org.nativescript:gradle-api. Fields are only ever added: readers must ignore unknown fields, and a field never changes meaning. Every path uses forward slashes and is relative to the directory containing this file, or absolute when no relative path exists (on Windows, a target on another drive). Readers resolve relative paths against that directory and take absolute ones as they are.",
 	"type": "object",
 	"required": ["schemaVersion", "minReaderSchemaVersion", "dependenciesJson", "project", "plugins"],
 	"properties": {
@@ -67,6 +67,7 @@
 	},
 	"$defs": {
 		"path": {
+			"description": "Forward slashes only. Relative to the directory containing this file, or absolute (e.g. C:/app) when no relative path exists.",
 			"type": "string",
 			"pattern": "^[^\\\\]*$"
 		},
@@ -91,7 +92,7 @@
 					"type": "string"
 				},
 				"aar": {
-					"description": "Where the CLI puts that aar. The file only exists if the plugin has sources to build.",
+					"description": "Where the CLI puts the aar it builds from the plugin's sources. Says nothing about whether a file is there: a plugin without sources builds nothing, but may ship a file at this path itself.",
 					"$ref": "#/$defs/path"
 				},
 				"dependencies": {
