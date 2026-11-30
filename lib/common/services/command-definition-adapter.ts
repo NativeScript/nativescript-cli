@@ -1,6 +1,6 @@
 import { EOL } from "os";
-import { OptionType } from "../enums";
 import { getRootInjector } from "../yok";
+import { CliOptions } from "../contracts/cli-options";
 import { getCurrentInjector, runInInjectionContext } from "../di/inject";
 import { Injector } from "../di/injector";
 import { IDictionary, IDashedOption, IErrors } from "../declarations";
@@ -34,22 +34,20 @@ import {
 	CommandName,
 	CommandNamesOf,
 	CommandOptionSpec,
-	CommandOptionType,
+	CommandOptionsInput,
 	CommandOptionsSchema,
+	compileOptionSpec,
 	DefinedCommand,
+	isOptionsGroup,
+	OptionsGroup,
+	optionSpellingsOf,
+	readOptionValues,
 	RegisterableCommand,
+	resolveCommandOptions,
 	defineCommand,
 	toCommandDefinition,
 	isPlainObject,
 } from "../define-command";
-
-const OPTION_TYPES: IDictionary<OptionType> = {
-	boolean: OptionType.Boolean,
-	string: OptionType.String,
-	number: OptionType.Number,
-	array: OptionType.Array,
-	object: OptionType.Object,
-};
 
 const compileOptions = (
 	schema: CommandOptionsSchema,
@@ -59,34 +57,21 @@ const compileOptions = (
 
 	for (const optionName of Object.keys(schema)) {
 		const spec = schema[optionName];
+		const dashedOption = compileOptionSpec(spec);
 		// Declaring an option the CLI already defines replaces its entry
 		// wholesale (see setupOptions), so anything left unspecified here is
 		// carried over rather than silently dropped for this command.
 		const cliOption = cliOptions && cliOptions[optionName];
-		const dashedOption: IDashedOption = {
-			type: OPTION_TYPES[<CommandOptionType>spec.type],
-			hasSensitiveValue:
-				spec.hasSensitiveValue !== undefined
-					? spec.hasSensitiveValue === true
-					: cliOption
-						? cliOption.hasSensitiveValue === true
-						: false,
-		};
-
-		if (spec.default !== undefined) {
-			dashedOption.default = spec.default;
-		} else if (cliOption && cliOption.default !== undefined) {
-			dashedOption.default = cliOption.default;
-		}
-
-		if (spec.alias !== undefined) {
-			dashedOption.alias = spec.alias;
-		} else if (cliOption && cliOption.alias !== undefined) {
-			dashedOption.alias = cliOption.alias;
-		}
-
-		if (spec.description !== undefined) {
-			dashedOption.describe = spec.description;
+		if (cliOption) {
+			if (spec.hasSensitiveValue === undefined) {
+				dashedOption.hasSensitiveValue = cliOption.hasSensitiveValue === true;
+			}
+			if (spec.default === undefined && cliOption.default !== undefined) {
+				dashedOption.default = cliOption.default;
+			}
+			if (spec.alias === undefined && cliOption.alias !== undefined) {
+				dashedOption.alias = cliOption.alias;
+			}
 		}
 
 		dashedOptions[optionName] = dashedOption;
@@ -108,7 +93,7 @@ const aliasList = (alias: string | string[]): string[] =>
 const isRedeclarationOf = (
 	spec: CommandOptionSpec,
 	cliOption: IDashedOption,
-): boolean => OPTION_TYPES[<CommandOptionType>spec.type] === cliOption.type;
+): boolean => compileOptionSpec(spec).type === cliOption.type;
 
 const warnOnCliOptionCollisions = (
 	targetInjector: Injector,
@@ -182,6 +167,32 @@ const warnOnCliOptionCollisions = (
 };
 
 /**
+ * A process-level spelling is parsed at startup for every command, so a command
+ * redeclaring one would give it a second meaning for the length of its run.
+ * Listing CliOptions is not a redeclaration: it reads the same declaration.
+ */
+const guardCliOptionSpellings = (
+	parts: ReadonlyArray<OptionsGroup<any> | CommandOptionsSchema>,
+	report: (problem: string) => never,
+): void => {
+	const protectedSpellings = new Set(optionSpellingsOf(CliOptions.schema));
+	for (const part of parts) {
+		if (part === CliOptions) {
+			continue;
+		}
+		for (const spelling of optionSpellingsOf(
+			isOptionsGroup(part) ? part.schema : part,
+		)) {
+			if (protectedSpellings.has(spelling)) {
+				report(
+					`'${spelling.length === 1 ? "-" : "--"}${spelling}' is a process-level option; list CliOptions under 'options', or inject it, instead of redeclaring it`,
+				);
+			}
+		}
+	}
+};
+
+/**
  * Wraps a declarative definition in the ICommand shape the legacy registry and
  * CommandsService expect.
  *
@@ -197,7 +208,7 @@ const warnOnCliOptionCollisions = (
  * lifetime, so that record is replaced per invocation.
  */
 export function createCommandFromDefinition<
-	TSchema extends CommandOptionsSchema,
+	TSchema extends CommandOptionsInput,
 	TResult = any,
 	TSetup = any,
 >(
@@ -205,7 +216,18 @@ export function createCommandFromDefinition<
 	targetInjector: Injector = <Injector>(<any>getRootInjector()),
 	providers: Provider[] = [],
 ): ICommand {
-	const schema = definition.options || <TSchema>{};
+	const commandName = Array.isArray(definition.name)
+		? definition.name[0]
+		: definition.name;
+	const compileError = (problem: string): never => {
+		throw new Error(`Command '${commandName}': ${problem}`);
+	};
+
+	const { schema, parts } = resolveCommandOptions(
+		definition.options,
+		compileError,
+	);
+	guardCliOptionSpellings(parts, compileError);
 	const optionNames = Object.keys(schema);
 
 	// Only a definition that declares options may depend on the options service
@@ -220,10 +242,6 @@ export function createCommandFromDefinition<
 	);
 
 	warnOnCliOptionCollisions(targetInjector, definition, schema, optionsService);
-
-	const commandName = Array.isArray(definition.name)
-		? definition.name[0]
-		: definition.name;
 
 	const fail = (message: string, options?: CommandFailOptions): never => {
 		if (typeof message !== "string" || !message.trim()) {
@@ -273,15 +291,10 @@ export function createCommandFromDefinition<
 	// service only holds this command's parsed values once validateOptions has
 	// run for it.
 	const buildContext = (args: string[]): CommandContext<TSchema> => {
-		const options: any = {};
-		for (const optionName of optionNames) {
-			options[optionName] = (<any>optionsService)[optionName];
-		}
-
 		return {
 			args,
 			params: mapParams(args),
-			options,
+			options: <any>readOptionValues(schema, optionsService),
 			// The invocation's child injector provides this very object under
 			// COMMAND_CONTEXT, so it can only be created - and assigned here -
 			// once the context exists.
@@ -599,7 +612,7 @@ export function createCommandFromDefinition<
  * name, so the name is a parameter rather than read off the definition.
  */
 export function registerDefinitionAs<
-	TSchema extends CommandOptionsSchema,
+	TSchema extends CommandOptionsInput,
 	TResult = any,
 	TSetup = any,
 >(
@@ -650,7 +663,7 @@ const contextInjector = (): Injector =>
  * CLI itself outside one.
  */
 export function registerCommand<
-	TSchema extends CommandOptionsSchema,
+	TSchema extends CommandOptionsInput,
 	TResult = any,
 	TSetup = any,
 >(
