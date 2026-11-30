@@ -327,13 +327,9 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	}
 
 	/**
-	 * Aars in `aarOutputDir` under another of the plugin's candidate names that
-	 * the CLI built. Earlier CLIs copied every built plugin's aar to
-	 * `<short name>.aar`, overwriting any file the package shipped under that
-	 * name, so that file is always a leftover. A scope-qualified name is only
-	 * ever built by this plugin, so that file is a leftover only if the temp
-	 * project for the name was set up for this plugin and has a build output to
-	 * compare it with; otherwise the package ships it.
+	 * `<short name>.aar` is always CLI output, since earlier CLIs overwrote it on
+	 * every build. A package may ship a scope-qualified name itself, so that one
+	 * only counts when its temp project was built for this plugin.
 	 */
 	private getStaleAars(
 		options: IPluginBuildOptions,
@@ -482,11 +478,11 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	private async updateManifest(
 		manifestFilePath: string,
 		pluginTempMainSrcDir: string,
-		shortPluginName: string,
+		aarName: string,
 	): Promise<void> {
 		let updatedManifestContent;
 		this.$fs.ensureDirectoryExists(pluginTempMainSrcDir);
-		const defaultPackageName = "org.nativescript." + shortPluginName;
+		const defaultPackageName = "org.nativescript." + aarName;
 		if (manifestFilePath) {
 			let androidManifestContent;
 			try {
@@ -851,11 +847,11 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	}
 
 	private copyAar(
-		shortPluginName: string,
+		aarName: string,
 		pluginTempDir: string,
 		aarOutputDir: string,
 	): void {
-		const finalAarName = `${shortPluginName}-release.aar`;
+		const finalAarName = `${aarName}-release.aar`;
 		const pathToBuiltAar = path.join(
 			pluginTempDir,
 			"build",
@@ -869,7 +865,7 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				if (aarOutputDir) {
 					this.$fs.copyFile(
 						pathToBuiltAar,
-						path.join(aarOutputDir, `${shortPluginName}.aar`),
+						path.join(aarOutputDir, `${aarName}.aar`),
 					);
 				}
 			} catch (e) {

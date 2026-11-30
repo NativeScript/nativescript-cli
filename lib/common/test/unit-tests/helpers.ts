@@ -1112,9 +1112,9 @@ const test = require("./test");`,
 		});
 	});
 
-	describe("getUniqueShortPluginNames", () => {
+	describe("getUniqueAarNames", () => {
 		const toObject = (names: string[]) =>
-			Object.fromEntries(helpers.getUniqueShortPluginNames(names));
+			Object.fromEntries(helpers.getUniqueAarNames(names));
 
 		it("keeps the short name of plugins without a clash", () => {
 			assert.deepStrictEqual(
@@ -1158,31 +1158,41 @@ const test = require("./test");`,
 			});
 		});
 
-		it("prefixes clashing names that would start with a digit", () => {
+		it("prefixes scope-qualified names that would start with a digit", () => {
 			assert.deepStrictEqual(toObject(["@1password/plugin", "@a/plugin"]), {
 				"@1password/plugin": "_1password_plugin",
 				"@a/plugin": "a_plugin",
 			});
+			assert.deepStrictEqual(toObject(["@9a/x", "@b/x"]), {
+				"@9a/x": "_9a_x",
+				"@b/x": "b_x",
+			});
+		});
+
+		it("lets an unscoped plugin starting with a digit keep its name in a clash", () => {
 			assert.deepStrictEqual(toObject(["9-lives", "@a/9-lives"]), {
-				"9-lives": "_9_lives",
+				"9-lives": "9_lives",
 				"@a/9-lives": "a_9_lives",
 			});
 		});
 
 		it("fails when two plugins still share a name", () => {
 			assert.throws(
-				() =>
-					helpers.getUniqueShortPluginNames(["@foo/plugin-x", "@foo/plugin_x"]),
+				() => helpers.getUniqueAarNames(["@foo/plugin-x", "@foo/plugin_x"]),
 				/"@foo\/plugin-x" and "@foo\/plugin_x"/,
 			);
 			assert.throws(
 				() =>
-					helpers.getUniqueShortPluginNames([
+					helpers.getUniqueAarNames([
 						"foo-plugin-x",
 						"@foo/plugin-x",
 						"@bar/plugin-x",
 					]),
 				/"@foo\/plugin-x" and "foo-plugin-x".*"foo_plugin_x"/,
+			);
+			assert.throws(
+				() => helpers.getUniqueAarNames(["_9a_x", "@9a/x", "x"]),
+				/"@9a\/x" and "_9a_x".*"_9a_x"/,
 			);
 		});
 
@@ -1195,8 +1205,7 @@ const test = require("./test");`,
 				expected,
 			);
 			assert.throws(
-				() =>
-					helpers.getUniqueShortPluginNames(["@foo/plugin_x", "@foo/plugin-x"]),
+				() => helpers.getUniqueAarNames(["@foo/plugin_x", "@foo/plugin-x"]),
 				/"@foo\/plugin-x" and "@foo\/plugin_x"/,
 			);
 		});
@@ -1216,21 +1225,26 @@ const test = require("./test");`,
 			]);
 			assert.deepStrictEqual(helpers.getCandidateAarNames("9-lives"), [
 				"9_lives",
-				"_9_lives",
 			]);
 		});
 
-		it("covers every name getUniqueShortPluginNames gives", () => {
+		it("prefixes a scope-qualified name that would start with a digit", () => {
+			assert.deepStrictEqual(helpers.getCandidateAarNames("@9a/x"), [
+				"x",
+				"_9a_x",
+			]);
+		});
+
+		it("covers every name getUniqueAarNames gives", () => {
 			const projects = [
 				["@foo/plugin-x"],
 				["@foo/plugin-x", "@bar/plugin-x"],
 				["plugin-x", "@foo/plugin-x"],
 				["@1a/plugin", "@b/plugin", "plugin", "9-lives", "@c/9-lives"],
+				["@9a/x", "x"],
 			];
 			for (const project of projects) {
-				for (const [name, aarName] of helpers.getUniqueShortPluginNames(
-					project,
-				)) {
+				for (const [name, aarName] of helpers.getUniqueAarNames(project)) {
 					assert.include(helpers.getCandidateAarNames(name), aarName);
 				}
 			}

@@ -65,6 +65,7 @@ const createTestInjector = (): IInjector => {
 	testInjector.register("gradleBuildService", GradleBuildService);
 	testInjector.register("gradleBuildArgsService", GradleBuildArgsService);
 	testInjector.register("analyticsService", stubs.AnalyticsService);
+	testInjector.register("nodeModulesDependenciesBuilder", {});
 	testInjector.register("staticConfig", {
 		TRACK_FEATURE_USAGE_SETTING_NAME: "TrackFeatureUsage",
 	});
@@ -432,14 +433,17 @@ describe("androidProjectService plugin aar names", () => {
 		name: string;
 		dependencies?: string[];
 		native?: boolean;
+		androidDir?: boolean;
 	}): void {
 		const directory = path.join(projectDir, "node_modules", plugin.name);
 		const nativescript =
 			plugin.native === false ? {} : { platforms: { android: "8.0.0" } };
-		fs.writeFile(
-			path.join(directory, "platforms", "android", "AndroidManifest.xml"),
-			"<manifest/>",
-		);
+		if (plugin.androidDir !== false) {
+			fs.writeFile(
+				path.join(directory, "platforms", "android", "AndroidManifest.xml"),
+				"<manifest/>",
+			);
+		}
 		dependencies.push(<IDependencyData>{
 			name: plugin.name,
 			directory,
@@ -518,8 +522,9 @@ describe("androidProjectService plugin aar names", () => {
 		});
 		addPlugin({ name: "@nativescript/core" });
 		addPlugin({ name: "lodash", native: false });
+		const projectData = createProjectData();
 
-		await service.beforePrepareAllPlugins(createProjectData(), dependencies);
+		await service.beforePrepareAllPlugins(projectData, dependencies);
 
 		const relative = (name: string) =>
 			path.relative(platformDir, path.join(projectDir, "node_modules", name));
@@ -541,6 +546,18 @@ describe("androidProjectService plugin aar names", () => {
 				null,
 				4,
 			),
+		);
+
+		for (const name of [
+			"nativescript-plugin",
+			"@nativescript/core",
+			"lodash",
+		]) {
+			await service.preparePluginNativeCode(pluginData(name), projectData);
+		}
+		assert.deepStrictEqual(
+			buildAarCalls.map((options) => options.aarName),
+			["nativescript_plugin", "core", "lodash"],
 		);
 	});
 
@@ -594,6 +611,47 @@ describe("androidProjectService plugin aar names", () => {
 			buildAarCalls.map((options) => options.aarName),
 			["foo_plugin_x", "bar_plugin_x"],
 		);
+	});
+
+	it("gives unique names to packages built without declaring Android", async () => {
+		addPlugin({ name: "@foo/plugin-x" });
+		addPlugin({ name: "@bar/plugin-x", native: false });
+		const projectData = createProjectData();
+		await service.beforePrepareAllPlugins(projectData, dependencies);
+
+		await service.preparePluginNativeCode(
+			pluginData("@foo/plugin-x"),
+			projectData,
+		);
+		await service.preparePluginNativeCode(
+			pluginData("@bar/plugin-x"),
+			projectData,
+		);
+
+		assert.deepStrictEqual(
+			buildAarCalls.map((options) => options.aarName),
+			["foo_plugin_x", "bar_plugin_x"],
+		);
+		assert.deepStrictEqual(
+			JSON.parse(fs.readText(path.join(platformDir, "dependencies.json"))).map(
+				(dep: { name: string }) => dep.name,
+			),
+			["@foo/plugin-x"],
+		);
+	});
+
+	it("ignores packages without platforms/android when naming aars", async () => {
+		addPlugin({ name: "@foo/plugin-x" });
+		addPlugin({ name: "@bar/plugin-x", native: false, androidDir: false });
+		const projectData = createProjectData();
+		await service.beforePrepareAllPlugins(projectData, dependencies);
+
+		await service.preparePluginNativeCode(
+			pluginData("@foo/plugin-x"),
+			projectData,
+		);
+
+		assert.equal(buildAarCalls[0].aarName, "plugin_x");
 	});
 
 	it("works out the aar names when plugins are prepared on their own", async () => {

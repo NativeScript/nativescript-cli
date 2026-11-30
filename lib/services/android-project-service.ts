@@ -6,7 +6,7 @@ import * as semver from "semver";
 import * as projectServiceBaseLib from "./platform-project-service-base";
 import { DeviceAndroidDebugBridge } from "../common/mobile/android/device-android-debug-bridge";
 import { Configurations, LiveSyncPaths } from "../common/constants";
-import { getUniqueShortPluginNames, hook } from "../common/helpers";
+import { getUniqueAarNames, hook } from "../common/helpers";
 import { performanceLog } from ".././common/decorators";
 import {
 	IProjectData,
@@ -156,6 +156,7 @@ export class AndroidProjectService
 		private $gradleCommandService: IGradleCommandService,
 		private $gradleBuildService: IGradleBuildService,
 		private $analyticsService: IAnalyticsService,
+		private $nodeModulesDependenciesBuilder: INodeModulesDependenciesBuilder,
 	) {
 		super($fs, $projectDataService);
 	}
@@ -764,18 +765,13 @@ export class AndroidProjectService
 	 */
 	private getPluginAarNames(projectData: IProjectData): Map<string, string> {
 		if (this.pluginAarNames?.projectDir !== projectData.projectDir) {
-			const dependencies = this.$injector
-				.resolve<INodeModulesDependenciesBuilder>(
-					"nodeModulesDependenciesBuilder",
-				)
-				.getProductionDependencies(
-					projectData.projectDir,
-					projectData.ignoredDependencies,
-				);
 			this.setPluginAarNames(
 				projectData,
-				this.filterUniqueDependencies(dependencies).filter(
-					AndroidProjectService.isNativeAndroidDependency,
+				this.filterUniqueDependencies(
+					this.$nodeModulesDependenciesBuilder.getProductionDependencies(
+						projectData.projectDir,
+						projectData.ignoredDependencies,
+					),
 				),
 			);
 		}
@@ -783,15 +779,32 @@ export class AndroidProjectService
 		return this.pluginAarNames.names;
 	}
 
+	/**
+	 * Names must be unique among every package preparePluginNativeCode builds,
+	 * not only those in dependencies.json, since they share platforms/tempPlugin.
+	 */
 	private setPluginAarNames(
 		projectData: IProjectData,
-		nativeDependencyData: IDependencyData[],
+		dependencies: IDependencyData[],
 	): void {
+		const aarPluginNames = dependencies
+			.filter(
+				(dep) =>
+					AndroidProjectService.isNativeAndroidDependency(dep) ||
+					(dep.nativescript &&
+						this.$fs.exists(
+							path.join(
+								dep.directory,
+								constants.PLATFORMS_DIR_NAME,
+								AndroidProjectService.ANDROID_PLATFORM_NAME,
+							),
+						)),
+			)
+			.map((dep) => dep.name);
+
 		let names: Map<string, string>;
 		try {
-			names = getUniqueShortPluginNames(
-				nativeDependencyData.map((dep) => dep.name),
-			);
+			names = getUniqueAarNames(aarPluginNames);
 		} catch (err) {
 			this.$errors.fail(err.message);
 		}
@@ -816,6 +829,7 @@ export class AndroidProjectService
 	): Promise<IDependencyData[]> {
 		if (dependencies) {
 			dependencies = this.filterUniqueDependencies(dependencies);
+			this.setPluginAarNames(projectData, dependencies);
 			return this.provideDependenciesJson(projectData, dependencies);
 		}
 	}
@@ -861,7 +875,6 @@ export class AndroidProjectService
 		let nativeDependencyData = dependencies.filter(
 			AndroidProjectService.isNativeAndroidDependency,
 		);
-		this.setPluginAarNames(projectData, nativeDependencyData);
 
 		let nativeDependencies = nativeDependencyData.map(
 			({ name, directory, dependencies }) => {
