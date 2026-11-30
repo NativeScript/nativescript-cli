@@ -104,7 +104,7 @@ describe("injector facade surface", () => {
 		for (const token of [CommandRegistry, ModuleRegistry, PublicApiBuilder]) {
 			assert.strictEqual(inj.get(<any>token), inj);
 		}
-		assert.strictEqual(inj.resolve("commandRegistry"), inj);
+		assert.isFalse(inj.has("commandRegistry"));
 
 		runInInjectionContext(inj, () => {
 			assert.strictEqual(inject(CommandRegistry), inj);

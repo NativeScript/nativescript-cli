@@ -1,4 +1,4 @@
-import { LegacyContract } from "../di/contract";
+import { Contract } from "../di/contract";
 import { InjectionToken } from "../di/injection-token";
 import type { ICommand } from "../definitions/commands";
 
@@ -84,7 +84,7 @@ export type DeferredCommandResult =
  * facade later is a provider swap for this token, not a consumer migration.
  * Members slated for replacement keep their deprecation markers.
  */
-@LegacyContract({ name: "commandRegistry" })
+@Contract()
 export abstract class CommandRegistry {
 	/**
 	 * @deprecated Path-based command registration; use registerDeferredCommand,

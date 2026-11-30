@@ -1,4 +1,4 @@
-import { LegacyContract } from "../di/contract";
+import { Contract } from "../di/contract";
 
 /**
  * @deprecated The lazy module-loader face of the injector facade — the
@@ -6,7 +6,7 @@ import { LegacyContract } from "../di/contract";
  * exists so its remaining consumers are typed against exactly what they use
  * until the bootstrap migrates.
  */
-@LegacyContract({ name: "moduleRegistry" })
+@Contract()
 export abstract class ModuleRegistry {
 	abstract require(names: string | string[], file: string): void;
 	abstract overrideAlreadyRequiredModule: boolean;
