@@ -8,6 +8,7 @@ import {
 	defineCommand,
 	stringOption,
 } from "../common/define-command";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { hasValidAndroidSigning } from "../common/helpers";
 import { ANDROID_APP_BUNDLE_SIGNING_ERROR_MESSAGE } from "../constants";
@@ -41,7 +42,7 @@ const debugCommandOptions = {
 	...platformSigningOptions,
 	force: booleanOption(),
 	release: booleanOption(),
-	aab: booleanOption(),
+	...AndroidBundleOptions.schema,
 	start: booleanOption(),
 	emulator: booleanOption(),
 	forDevice: booleanOption(),

@@ -10,6 +10,7 @@ import {
 	defineCommand,
 	stringOption,
 } from "../common/define-command";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { ErrorCodes } from "../common/enums";
 import { hasValidAndroidSigning, isCIEnvironment } from "../common/helpers";
@@ -51,7 +52,7 @@ const testCommandOptions = {
 	forDevice: booleanOption(),
 	sdk: stringOption(),
 	release: booleanOption(),
-	aab: booleanOption(),
+	...AndroidBundleOptions.schema,
 	keyStorePath: stringOption(),
 	keyStorePassword: stringOption(),
 	keyStoreAlias: stringOption(),
