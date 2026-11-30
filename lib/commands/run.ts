@@ -8,6 +8,7 @@ import {
 	defineCommand,
 	stringOption,
 } from "../common/define-command";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { hasValidAndroidSigning } from "../common/helpers";
 import {
@@ -32,7 +33,7 @@ const runCommandOptions = {
 	...platformSigningOptions,
 	force: booleanOption(),
 	release: booleanOption(),
-	aab: booleanOption(),
+	...AndroidBundleOptions.schema,
 	keyStorePath: stringOption(),
 	keyStorePassword: stringOption(),
 	keyStoreAlias: stringOption(),

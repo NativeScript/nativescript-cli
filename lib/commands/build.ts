@@ -23,6 +23,7 @@ import {
 	defineCommand,
 	stringOption,
 } from "../common/define-command";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { ProjectData } from "../contracts/project-data";
 
@@ -38,7 +39,7 @@ const buildCommandOptions = {
 	hmr: booleanOption({ default: false }),
 	force: booleanOption(),
 	release: booleanOption(),
-	aab: booleanOption(),
+	...AndroidBundleOptions.schema,
 	keyStorePath: stringOption(),
 	keyStorePassword: stringOption(),
 	keyStoreAlias: stringOption(),
