@@ -1,4 +1,5 @@
 import { AndroidProjectService } from "../../lib/services/android-project-service";
+import { NativeFileHashesMemo } from "../../lib/services/native-file-hashes-memo";
 import { Yok } from "../../lib/common/yok";
 import * as stubs from "../stubs";
 import { assert } from "chai";
@@ -69,6 +70,8 @@ const createTestInjector = (): IInjector => {
 	testInjector.register("staticConfig", {
 		TRACK_FEATURE_USAGE_SETTING_NAME: "TrackFeatureUsage",
 	});
+	testInjector.register("androidPluginMirrorService", {});
+	testInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
 	return testInjector;
 };
 
@@ -426,6 +429,9 @@ describe("androidProjectService plugin aar names", () => {
 			projectDir,
 			platformsDir: path.join(projectDir, "platforms"),
 			ignoredDependencies: [],
+			getAppDirectoryPath: () => path.join(projectDir, "app"),
+			getAppResourcesDirectoryPath: () =>
+				path.join(projectDir, "App_Resources"),
 		});
 	}
 
@@ -485,7 +491,11 @@ describe("androidProjectService plugin aar names", () => {
 		testInjector.register("logger", stubs.LoggerStub);
 		testInjector.register("errors", stubs.ErrorsStub);
 		testInjector.register("options", {});
-		testInjector.register("projectDataService", {});
+		testInjector.register("projectDataService", {
+			getRuntimePackage: (): null => null,
+		});
+		testInjector.register("staticConfig", { version: "9.9.9" });
+		testInjector.register("nativeFileHashesMemo", NativeFileHashesMemo);
 		testInjector.register("nodeModulesDependenciesBuilder", {
 			getProductionDependencies: () => dependencies,
 		});
@@ -508,6 +518,7 @@ describe("androidProjectService plugin aar names", () => {
 			"gradleCommandService",
 			"gradleBuildService",
 			"analyticsService",
+			"androidPluginMirrorService",
 		]) {
 			testInjector.register(unused, {});
 		}
@@ -590,6 +601,7 @@ describe("androidProjectService plugin aar names", () => {
 				platformsAndroidDirPath: nativeDir,
 				aarOutputDir: nativeDir,
 				tempPluginDirPath: path.join(projectDir, "platforms", "tempPlugin"),
+				gradleFactsFile: path.join(platformDir, "nativescript-gradle.json"),
 				aarName: "core",
 			},
 		]);

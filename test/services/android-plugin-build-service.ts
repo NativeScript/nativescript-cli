@@ -27,6 +27,7 @@ describe("androidPluginBuildService", () => {
 	let failGradleBuild = false;
 	let ignoredFiles: string[] = [];
 	let hashedFiles: string[] = [];
+	let lastGradleArgs: string[] = [];
 	let fs: IFileSystem;
 	let androidBuildPluginService: AndroidPluginBuildService;
 	let tempFolder: string;
@@ -86,6 +87,7 @@ describe("androidPluginBuildService", () => {
 				if (failGradleBuild) {
 					throw new Error("Gradle build failed");
 				}
+				lastGradleArgs = args;
 				const pluginDir = args[args.indexOf("-p") + 1];
 				const aar = path.join(
 					pluginDir,
@@ -745,6 +747,85 @@ dependencies {
 			assert.isTrue(
 				fs.exists(path.join(pluginFolder, `${shortPluginName}.aar`)),
 			);
+		});
+
+		it("looks for the previous aar in aarOutputDir", async () => {
+			const outputDir = mkdtempSync(path.join(tmpdir(), "aar-output-"));
+			const config: IPluginBuildOptions = {
+				...setup({ addManifest: true, addPreviousBuildInfo: true }),
+				aarOutputDir: outputDir,
+			};
+
+			await androidBuildPluginService.buildAar(config);
+			assert.isTrue(spawnFromEventCalled);
+			assert.isTrue(fs.exists(path.join(outputDir, `${shortPluginName}.aar`)));
+
+			spawnFromEventCalled = false;
+			await androidBuildPluginService.buildAar(config);
+			assert.isFalse(spawnFromEventCalled);
+		});
+
+		describe('pluginBuildLocation: "platforms"', () => {
+			let mirrorDir: string;
+			const setupInMirror = (overrides?: Partial<IPluginBuildOptions>) => {
+				const config = setupScoped({
+					pluginBuildLocation: "platforms",
+					...overrides,
+				});
+				mirrorDir = mkdtempSync(path.join(tmpdir(), "aar-mirror-"));
+				config.aarOutputDir = mirrorDir;
+				return config;
+			};
+
+			it("deletes a short-name aar from the copy but leaves the package alone", async () => {
+				const config = setupInMirror();
+				const packageAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+				const mirrorAar = path.join(mirrorDir, `${shortPluginName}.aar`);
+				fs.writeFile(packageAar, "old build");
+				fs.writeFile(mirrorAar, "old build");
+
+				await androidBuildPluginService.buildAar(config);
+
+				assert.isFalse(fs.exists(mirrorAar));
+				assert.isTrue(fs.exists(path.join(mirrorDir, `${qualifiedName}.aar`)));
+				assert.equal(fs.readText(packageAar), "old build");
+				assert.notInclude(hashedFiles, packageAar);
+				assert.deepStrictEqual(ignoredFiles, []);
+			});
+
+			it("deletes a differing scope-qualified aar from the copy without failing", async () => {
+				const config = setupInMirror({ aarName: shortPluginName });
+				const staleAar = path.join(mirrorDir, `${qualifiedName}.aar`);
+				fs.writeFile(staleAar, "something else");
+				writePreviousOutput(qualifiedName, "previous build");
+
+				await androidBuildPluginService.buildAar(config);
+
+				assert.isTrue(spawnFromEventCalled);
+				assert.isFalse(fs.exists(staleAar));
+				assert.isTrue(
+					fs.exists(path.join(mirrorDir, `${shortPluginName}.aar`)),
+				);
+			});
+		});
+
+		it("passes the facts file to Gradle only when it exists", async () => {
+			const factsFile = path.join(
+				mkdtempSync(path.join(tmpdir(), "facts-")),
+				"nativescript-gradle.json",
+			);
+			const config = setupScoped({ gradleFactsFile: factsFile });
+
+			await androidBuildPluginService.buildAar(config);
+			assert.isTrue(spawnFromEventCalled);
+			assert.isFalse(
+				lastGradleArgs.some((arg) => arg.startsWith("-Pnativescript.")),
+			);
+
+			fs.writeFile(factsFile, "{}");
+			fs.deleteDirectory(path.join(tempFolder, qualifiedName));
+			await androidBuildPluginService.buildAar(config);
+			assert.include(lastGradleArgs, `-Pnativescript.factsFile=${factsFile}`);
 		});
 
 		describe("hasAarSources", () => {

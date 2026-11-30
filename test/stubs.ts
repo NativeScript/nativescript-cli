@@ -75,6 +75,7 @@ import {
 } from "../lib/common/declarations";
 import {
 	IAndroidPluginBuildService,
+	IStaleAar,
 	IPluginBuildOptions,
 } from "../lib/definitions/android-plugin-migrator";
 import { IInjector } from "../lib/common/definitions/yok";
@@ -757,6 +758,10 @@ export class AndroidPluginBuildServiceStub implements IAndroidPluginBuildService
 
 	hasAarSources(platformsAndroidDirPath: string): boolean {
 		return false;
+	}
+
+	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[] {
+		return [];
 	}
 }
 
