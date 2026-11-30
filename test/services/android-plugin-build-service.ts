@@ -24,6 +24,7 @@ describe("androidPluginBuildService", () => {
 	const pluginName = "my-plugin";
 	const shortPluginName = getShortPluginName(pluginName);
 	let spawnFromEventCalled = false;
+	let failGradleBuild = false;
 	let ignoredFiles: string[] = [];
 	let hashedFiles: string[] = [];
 	let fs: IFileSystem;
@@ -75,12 +76,16 @@ describe("androidPluginBuildService", () => {
 		hasChangesInShasums?: boolean;
 	}): void {
 		const testInjector: IInjector = new stubs.InjectorStub();
+		failGradleBuild = false;
 		testInjector.register("fs", FsLib.FileSystem);
 		testInjector.register("childProcess", {
 			spawnFromEvent: async (
 				command: string,
 				args: string[],
 			): Promise<ISpawnResult> => {
+				if (failGradleBuild) {
+					throw new Error("Gradle build failed");
+				}
 				const pluginDir = args[args.indexOf("-p") + 1];
 				const aar = path.join(
 					pluginDir,
@@ -510,6 +515,58 @@ dependencies {
 			assert.isFalse(fs.exists(staleAar));
 			assert.include(ignoredFiles, staleAar);
 			assert.isTrue(fs.exists(path.join(pluginFolder, `${qualifiedName}.aar`)));
+			assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
+		});
+
+		it("keeps the short-name aar when the build fails", async () => {
+			const config = setupScoped();
+			const staleAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+			fs.writeFile(staleAar, "previous build");
+			failGradleBuild = true;
+
+			await assert.isRejected(
+				androidBuildPluginService.buildAar(config),
+				/Gradle build failed/,
+			);
+
+			assert.equal(fs.readText(staleAar), "previous build");
+			assert.isFalse(
+				fs.exists(path.join(pluginFolder, `${qualifiedName}.aar`)),
+			);
+			assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+		});
+
+		it("deletes the short-name aar only once the new aar is in place", async () => {
+			const config = setupScoped();
+			const newAar = path.join(pluginFolder, `${qualifiedName}.aar`);
+			const staleAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+			fs.writeFile(staleAar, "previous build");
+			const deleteFile = fs.deleteFile.bind(fs);
+			const newAarExistedOnDelete: boolean[] = [];
+			fs.deleteFile = (file: string) => {
+				if (file === staleAar) {
+					newAarExistedOnDelete.push(fs.exists(newAar));
+				}
+				deleteFile(file);
+			};
+
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+
+			assert.deepStrictEqual(newAarExistedOnDelete, [true]);
+			assert.isFalse(fs.exists(staleAar));
+		});
+
+		it("deletes a short-name aar that appears when no rebuild is needed", async () => {
+			const config = setupScoped();
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+			const staleAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+			fs.writeFile(staleAar, "previous build");
+			assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+
+			assert.isFalse(await androidBuildPluginService.buildAar(config));
+
+			assert.isFalse(fs.exists(staleAar));
+			assert.include(ignoredFiles, staleAar);
 			assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
 		});
 

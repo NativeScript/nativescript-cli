@@ -254,7 +254,7 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				...staleAars.map((staleAar) => staleAar.aarPath),
 			],
 		);
-		this.removeStaleAars(options.pluginName, staleAars);
+		this.ensureStaleAarsAreBuildOutputs(options.pluginName, staleAars);
 
 		const shouldBuildAar = await this.shouldBuildAar({
 			hasAarSources,
@@ -296,6 +296,8 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 			this.copyAar(aarName, pluginTempDir, options.aarOutputDir);
 			this.writePluginHashInfo(pluginSourceFileHashesInfo, pluginTempDir);
 		}
+
+		this.removeStaleAars(staleAars);
 
 		return shouldBuildAar;
 	}
@@ -388,12 +390,10 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		}
 	}
 
-	/**
-	 * Gradle templates add every aar in a plugin's platforms/android to the app,
-	 * so an aar the CLI built for this plugin under another candidate name would
-	 * duplicate its classes.
-	 */
-	private removeStaleAars(pluginName: string, staleAars: IStaleAar[]): void {
+	private ensureStaleAarsAreBuildOutputs(
+		pluginName: string,
+		staleAars: IStaleAar[],
+	): void {
 		for (const { aarPath, previousOutputPath } of staleAars) {
 			if (
 				previousOutputPath &&
@@ -404,7 +404,15 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				);
 			}
 		}
+	}
 
+	/**
+	 * Gradle templates add every aar in a plugin's platforms/android to the app,
+	 * so an aar the CLI built for this plugin under another candidate name would
+	 * duplicate its classes. Only call once the aar under the current name
+	 * exists, so a failed build leaves the plugin with its previous aar.
+	 */
+	private removeStaleAars(staleAars: IStaleAar[]): void {
 		for (const { aarPath } of staleAars) {
 			this.$watchIgnoreListService.addFileToIgnoreList(aarPath);
 			this.$logger.trace(`Removing stale plugin aar ${aarPath}`);
