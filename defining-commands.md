@@ -266,6 +266,10 @@ identical spec: the same type, `default`, `alias` and `hasSensitiveValue`.
 `description` is not compared. An alias may not equal another option's name
 or alias.
 
+Two groups listed by one command may not share a spelling at all, whatever their
+specs: both would read the same value. Put an option several groups need into a
+group of its own.
+
 `defineCommand` and `Command()` check this when they are called, and
 `defineOptions` checks it within its own schema. The message names both
 declarations:

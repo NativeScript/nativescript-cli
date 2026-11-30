@@ -51,7 +51,8 @@ Hooks change an operation through its payload.
   not count. A group the typed command does not list reads as its defaults, which is what
   keeps two options with one spelling apart.
 - One group per meaning. `--sdk` is a simulator version for one command and an Android
-  target for another, so it is two groups.
+  target for another, so it is two groups. A command cannot list two groups that share a
+  spelling; put an option several topics need into a group of its own.
 - Keep the object and read it inside methods. Destructuring it in a field or
   constructor reads too early and throws.
 - A group is read-only, holds the typed command's values, and nothing changes them later:

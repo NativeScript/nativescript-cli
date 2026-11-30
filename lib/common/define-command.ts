@@ -227,14 +227,19 @@ const sameOptionSpec = (a: CommandOptionSpec, b: CommandOptionSpec): boolean =>
  * Merges what `options` declares into one schema. A spelling — a name or an
  * alias — may be declared once, or again with the same spec; two specs for one
  * spelling would leave the parser with one meaning and the other declaration
- * silently wrong, so that is reported instead.
+ * silently wrong, so that is reported instead. So are two groups that share a
+ * spelling, even with the same spec: they would both read one value.
  */
 export function resolveCommandOptions(
 	options: CommandOptionsInput | undefined,
 	report: (problem: string) => never,
 	inlineSource: string = "the command's own options",
 ): ResolvedCommandOptions {
-	const parts: { source: string; schema: CommandOptionsSchema }[] = [];
+	const parts: {
+		source: string;
+		schema: CommandOptionsSchema;
+		isGroup?: boolean;
+	}[] = [];
 	const groups = new Set<OptionsGroup<any>>();
 	const list: ReadonlyArray<OptionsGroup<any> | CommandOptionsSchema> =
 		options === undefined
@@ -250,6 +255,7 @@ export function resolveCommandOptions(
 				parts.push({
 					source: String(part),
 					schema: part.schema,
+					isGroup: true,
 				});
 			}
 		} else {
@@ -261,10 +267,19 @@ export function resolveCommandOptions(
 	const schema: CommandOptionsSchema = Object.create(null);
 	const owners: IDictionary<{ optionName: string; source: string }> =
 		Object.create(null);
-	for (const { source, schema: partSchema } of parts) {
+	const groupOwners = new Map<string, string>();
+	for (const { source, schema: partSchema, isGroup } of parts) {
 		for (const optionName of Object.keys(partSchema)) {
 			const spec = partSchema[optionName];
 			const existing = schema[optionName];
+			if (isGroup && groupOwners.has(optionName)) {
+				report(
+					`option '--${optionName}' is declared by two option groups, ${groupOwners.get(optionName)} and ${source}; a command gives one spelling to one group`,
+				);
+			}
+			if (isGroup) {
+				groupOwners.set(optionName, source);
+			}
 			if (existing && !sameOptionSpec(existing, spec)) {
 				report(
 					`option '--${optionName}' is declared by ${owners[optionName].source} and by ${source} with different specs`,
