@@ -13,7 +13,10 @@ export {
 	InjectionToken,
 	getInjectionTokenName,
 	INJECTION_TOKEN_NAME,
+	getInjectionTokenFactory,
+	INJECTION_TOKEN_FACTORY,
 } from "./injection-token";
+export type { InjectionTokenOptions } from "./injection-token";
 export { provide, provideLazy } from "./providers";
 export type {
 	Provider,

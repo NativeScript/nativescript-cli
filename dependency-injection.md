@@ -102,6 +102,26 @@ Prefer a `@Contract` class when the dependency is a service: it also carries
 the service's shape. Reach for `InjectionToken` only when there is nothing to
 decorate.
 
+### Tokens that provide themselves
+
+A token may carry a `factory`, and then needs no registration:
+
+```ts
+export const CLOCK = new InjectionToken<Clock>({
+	factory: () => new SystemClock(inject(TimeZone)),
+});
+```
+
+The factory runs the first time the token is resolved and nothing provides it.
+It runs once, in the root injector's injection context, and the root keeps the
+value: every injector of the tree shares it, whichever asked first. A provider
+registered for the token, at the root or in a child, is used instead, which is
+how a test replaces it.
+
+The description is optional. A token without one has no string spelling and
+resolves by identity only, and a duplicated copy of it is a different token.
+`new InjectionToken("name", { factory })` has both.
+
 Resolving: `inject()` and `Injector`
 ------------------------------------
 
