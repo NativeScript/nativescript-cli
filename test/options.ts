@@ -99,16 +99,22 @@ describe("options", () => {
 				() => injected.release,
 				/The option 'release' was read before the command line was parsed/,
 			);
-			options.validateOptions({ device: { type: OptionType.String } });
+			options.validateOptions(
+				{ device: { type: OptionType.String } },
+				false,
+				true,
+			);
 			assert.isTrue(injected.release);
 			assert.strictEqual(injected.device, "any");
 		});
 
 		it("keep the typed command's values when another command is validated", () => {
 			const { injected, options } = setup([], true);
-			options.validateOptions({
-				device: { type: OptionType.String, default: "typed" },
-			});
+			options.validateOptions(
+				{ device: { type: OptionType.String, default: "typed" } },
+				false,
+				true,
+			);
 			options.validateOptions({
 				device: { type: OptionType.String, default: "nested" },
 			});
@@ -119,10 +125,32 @@ describe("options", () => {
 
 		it("do not see later writes to the options service", () => {
 			const { injected, options } = setup([], true);
-			options.validateOptions({ device: { type: OptionType.String } });
+			options.validateOptions(
+				{ device: { type: OptionType.String } },
+				false,
+				true,
+			);
 			options.device = "written";
 
 			assert.strictEqual(injected.device, "any");
+		});
+
+		it("ignore a command validated before the typed one", () => {
+			const { injected, options } = setup([], true);
+			options.validateOptions({
+				device: { type: OptionType.String, default: "probe" },
+			});
+
+			assert.throws(
+				() => injected.device,
+				/before the command line was parsed/,
+			);
+			options.validateOptions(
+				{ device: { type: OptionType.String, default: "typed" } },
+				false,
+				true,
+			);
+			assert.strictEqual(injected.device, "typed");
 		});
 
 		it("read the live values in a process without a command line", () => {

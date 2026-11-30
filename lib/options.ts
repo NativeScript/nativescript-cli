@@ -266,6 +266,7 @@ export class Options implements OptionValueReader {
 	public validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
 		allowUnknownOptions?: boolean,
+		isCommandLine?: boolean,
 	): void {
 		this.setupOptions(commandSpecificDashedOptions);
 
@@ -325,9 +326,7 @@ export class Options implements OptionValueReader {
 			}
 		}
 
-		// The first command validated in a process is the one the user typed;
-		// commands dispatched in process come later and must not change it.
-		if (!this.commandLineArgv) {
+		if (isCommandLine && !this.commandLineArgv) {
 			this.commandLineArgv = _.cloneDeep(this.argv);
 		}
 	}

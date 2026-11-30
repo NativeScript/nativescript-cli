@@ -3510,6 +3510,21 @@ describe("defineCommand", () => {
 				);
 			});
 
+			it("accepts spellings that are Object.prototype members", () => {
+				assert.doesNotThrow(() =>
+					defineOptions({
+						constructor: booleanOption({ alias: "toString" }),
+					}),
+				);
+				assert.doesNotThrow(() =>
+					defineCommand({
+						name: "dctest-grp-proto",
+						options: { valueOf: booleanOption() },
+						run: (): void => undefined,
+					}),
+				);
+			});
+
 			it("rejects a spelling two of its options would share", () => {
 				assert.throws(
 					() =>

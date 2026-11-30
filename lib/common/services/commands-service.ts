@@ -263,6 +263,7 @@ export class CommandsService
 			this.$options.validateOptions(
 				dashedOptions,
 				command && allowsUnknownOptions(command),
+				!this.isExecutingInProcess,
 			);
 		}
 

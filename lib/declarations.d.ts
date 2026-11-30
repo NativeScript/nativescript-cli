@@ -614,9 +614,14 @@ interface IOptions
 		IGenerateOptions,
 		ITypingsOptions {
 	argv: IYargArgv;
+	/**
+	 * @param isCommandLine The options are those of the command the user typed,
+	 * so option groups take their values from this parse.
+	 */
 	validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
 		allowUnknownOptions?: boolean,
+		isCommandLine?: boolean,
 	): void;
 	options: IDictionary<IDashedOption>;
 	shorthands: string[];

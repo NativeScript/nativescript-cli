@@ -247,8 +247,10 @@ export function resolveCommandOptions(
 		}
 	}
 
-	const schema: CommandOptionsSchema = {};
-	const owners: IDictionary<{ optionName: string; source: string }> = {};
+	// Null prototypes: an option may be called `constructor`.
+	const schema: CommandOptionsSchema = Object.create(null);
+	const owners: IDictionary<{ optionName: string; source: string }> =
+		Object.create(null);
 	for (const { source, schema: partSchema } of parts) {
 		for (const optionName of Object.keys(partSchema)) {
 			const spec = partSchema[optionName];
