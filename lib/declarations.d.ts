@@ -623,6 +623,14 @@ interface IOptions
 		allowUnknownOptions?: boolean,
 		commandLineGroups?: readonly object[],
 	): void;
+	/**
+	 * Parses the options of the command the user typed and fixes the values its
+	 * option groups read, without validating anything.
+	 */
+	recordCommandLine(
+		commandSpecificDashedOptions: IDictionary<IDashedOption>,
+		commandLineGroups: readonly object[],
+	): void;
 	options: IDictionary<IDashedOption>;
 	shorthands: string[];
 	/**

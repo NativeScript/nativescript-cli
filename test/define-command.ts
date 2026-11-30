@@ -698,6 +698,7 @@ describe("defineCommand", () => {
 			testInjector.register("optionsTracker", {});
 			testInjector.register("options", {
 				validateOptions: (): void => undefined,
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			const keyShortcutService = keyShortcutServiceStub();
@@ -1352,6 +1353,7 @@ describe("defineCommand", () => {
 				validateOptions: (dashedOptions: any) => {
 					validatedOptions = dashedOptions;
 				},
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			return testInjector;
@@ -1514,6 +1516,7 @@ describe("defineCommand", () => {
 			testInjector.register("optionsTracker", {});
 			testInjector.register("options", {
 				validateOptions: (): void => undefined,
+				recordCommandLine: (): void => undefined,
 			});
 			testInjector.register("commandsService", CommandsService);
 			return testInjector;

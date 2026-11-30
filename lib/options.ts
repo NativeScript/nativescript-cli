@@ -328,9 +328,23 @@ export class Options implements OptionValueReader {
 			}
 		}
 
-		if (commandLineGroups && !this.commandLineArgv) {
+		if (commandLineGroups) {
+			this.fixCommandLine(commandLineGroups);
+		}
+	}
+
+	public recordCommandLine(
+		commandSpecificDashedOptions: IDictionary<IDashedOption>,
+		commandLineGroups: readonly object[],
+	): void {
+		this.setupOptions(commandSpecificDashedOptions);
+		this.fixCommandLine(commandLineGroups);
+	}
+
+	private fixCommandLine(groups: readonly object[]): void {
+		if (!this.commandLineArgv) {
 			this.commandLineArgv = _.cloneDeep(this.argv);
-			this.commandLineGroups = new Set(commandLineGroups);
+			this.commandLineGroups = new Set(groups);
 		}
 	}
 
