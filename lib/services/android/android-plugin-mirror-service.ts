@@ -34,6 +34,9 @@ const NATIVE_DIR = `${PLATFORMS_DIR_NAME}/android`;
  * aar). Copies keep the upstream mtime, and files whose upstream content is
  * unchanged are never rewritten, so Gradle's path and mtime based inputs stay
  * up to date across syncs.
+ *
+ * A mirror has no manifest while a sync is changing it, so one that was
+ * interrupted is started over.
  */
 export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorService {
 	private fs = inject(FileSystem);
@@ -43,11 +46,12 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 	public syncMirrors(
 		mirrorsRoot: string,
 		mirrors: IAndroidPluginMirror[],
+		onChanged?: (mirror: IAndroidPluginMirror) => void,
 	): string[] {
 		this.removeUnknownMirrors(mirrorsRoot, mirrors);
 
 		return mirrors
-			.filter((mirror) => this.syncMirror(mirror))
+			.filter((mirror) => this.syncMirror(mirror, onChanged))
 			.map((mirror) => mirror.pluginName);
 	}
 
@@ -71,10 +75,19 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 		}
 	}
 
-	private syncMirror(mirror: IAndroidPluginMirror): boolean {
+	private syncMirror(
+		mirror: IAndroidPluginMirror,
+		onChanged?: (mirror: IAndroidPluginMirror) => void,
+	): boolean {
 		const manifestPath = path.join(mirror.mirrorDir, MIRROR_MANIFEST_FILE_NAME);
 		let previous = this.readManifest(manifestPath);
 		let changed = false;
+		const beginChange = () => {
+			if (!changed) {
+				this.fs.deleteFile(manifestPath);
+				changed = true;
+			}
+		};
 		// Files the CLI added (the built aar) are not in the manifest, so a
 		// mirror taken over by another package would keep them.
 		if (
@@ -84,9 +97,9 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 			this.logger.trace(
 				`Resetting plugin mirror ${mirror.mirrorDir} for ${mirror.pluginName}.`,
 			);
+			beginChange();
 			this.fs.deleteDirectory(mirror.mirrorDir);
 			previous = { files: {} };
-			changed = true;
 		}
 
 		const next: IMirrorManifest = {
@@ -107,8 +120,8 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 		const upstream = new Set(upstreamFiles);
 		for (const relativePath of Object.keys(previous.files)) {
 			if (!upstream.has(relativePath)) {
+				beginChange();
 				this.deleteMirroredFile(mirror.mirrorDir, relativePath);
-				changed = true;
 			}
 		}
 
@@ -124,6 +137,7 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 			}
 
 			if (!known || known.sha1 !== sha1 || !this.fs.exists(destination)) {
+				beginChange();
 				const stat = this.fs.getFsStats(source);
 				this.fs.deleteFile(destination);
 				this.fs.copyFile(source, destination);
@@ -131,10 +145,13 @@ export class AndroidPluginMirrorServiceImpl implements AndroidPluginMirrorServic
 				// some mirrored files and replaces others on the next sync.
 				this.fs.chmod(destination, stat.mode | 0o200);
 				this.fs.utimes(destination, stat.atime, stat.mtime);
-				changed = true;
 			}
 
 			next.files[relativePath] = { sha1 };
+		}
+
+		if (changed) {
+			onChanged?.(mirror);
 		}
 
 		const manifestContent = JSON.stringify(next, null, "\t");

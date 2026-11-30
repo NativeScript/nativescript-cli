@@ -796,10 +796,9 @@ export class AndroidProjectService
 		}
 		layout.changedMirrors.delete(pluginData.name);
 
-		this.$androidPluginBuildService.migrateIncludeGradle({
-			...options,
-			platformsAndroidDirPath: options.aarOutputDir,
-		});
+		if (layout.pluginBuildLocation !== "platforms") {
+			this.$androidPluginBuildService.migrateIncludeGradle(options);
+		}
 	}
 
 	public shouldRepreparePlugin(
@@ -1015,6 +1014,15 @@ export class AndroidProjectService
 						),
 					};
 				}),
+				({ pluginName }) => {
+					const { nativeDir } = plugins.get(pluginName);
+					this.$androidPluginBuildService.migrateIncludeGradle({
+						pluginName,
+						platformsAndroidDirPath: nativeDir,
+						aarOutputDir: nativeDir,
+						tempPluginDirPath,
+					});
+				},
 			);
 			for (const name of synced) {
 				changedMirrors.add(name);

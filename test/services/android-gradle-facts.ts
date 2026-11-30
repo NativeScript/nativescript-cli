@@ -47,6 +47,7 @@ describe("android plugin layout and Gradle facts", () => {
 	let migrateIncludeGradleCalls: IPluginBuildOptions[];
 	let outdatedAar: boolean;
 	let buildAarError: Error;
+	let migrateIncludeGradleError: Error;
 	let memo: NativeFileHashesMemo;
 	let logger: stubs.LoggerStub;
 
@@ -157,6 +158,7 @@ describe("android plugin layout and Gradle facts", () => {
 		migrateIncludeGradleCalls = [];
 		outdatedAar = false;
 		buildAarError = null;
+		migrateIncludeGradleError = null;
 
 		const injector = new Yok();
 		injector.register("injector", injector);
@@ -184,6 +186,9 @@ describe("android plugin layout and Gradle facts", () => {
 			},
 			migrateIncludeGradle: (options: IPluginBuildOptions) => {
 				migrateIncludeGradleCalls.push(options);
+				if (migrateIncludeGradleError) {
+					throw migrateIncludeGradleError;
+				}
 				return false;
 			},
 			hasOutdatedAar: () => outdatedAar,
@@ -618,10 +623,45 @@ describe("android plugin layout and Gradle facts", () => {
 				aarName: "foo_plugin_x",
 				pluginBuildLocation: "platforms",
 			});
-			assert.equal(
-				migrateIncludeGradleCalls[0].platformsAndroidDirPath,
-				mirrorNativeDir,
+			assert.sameMembers(
+				migrateIncludeGradleCalls.map((call) => call.platformsAndroidDirPath),
+				["core", "foo_plugin_x", "bar_plugin_x"].map((name) =>
+					path.join(platformDir, ".ns-plugins", name, "platforms", "android"),
+				),
 			);
+		});
+
+		it("migrates the include.gradle of a copy without preparing the plugin", async () => {
+			addPlugin({
+				name: "@foo/plugin-x",
+				nativeFiles: { "include.gradle": "dependencies {}" },
+			});
+			const projectData = createProjectData("platforms");
+			const copies = () =>
+				migrateIncludeGradleCalls.map((call) => call.platformsAndroidDirPath);
+			const copy = path.join(
+				platformDir,
+				".ns-plugins",
+				"plugin_x",
+				"platforms",
+				"android",
+			);
+
+			migrateIncludeGradleError = new Error("cannot write");
+			await assert.isRejected(
+				service.beforePrepareAllPlugins(projectData, dependencies),
+				/cannot write/,
+			);
+			migrateIncludeGradleError = null;
+			await service.beforePrepareAllPlugins(projectData, dependencies);
+			assert.deepStrictEqual(copies(), [copy, copy]);
+
+			await service.beforePrepareAllPlugins(projectData, dependencies);
+			await service.preparePluginNativeCode(
+				pluginData("@foo/plugin-x"),
+				projectData,
+			);
+			assert.deepStrictEqual(copies(), [copy, copy]);
 		});
 
 		it("gives every copy its own directory, also for plugins without sources to build", async () => {

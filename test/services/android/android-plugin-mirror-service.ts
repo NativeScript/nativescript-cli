@@ -204,6 +204,134 @@ describe("androidPluginMirrorService", () => {
 		);
 	});
 
+	describe("an interrupted sync", () => {
+		const interruptSync = () => {
+			const copyFile = fs.copyFile;
+			fs.copyFile = function (source: string, destination: string) {
+				if (path.basename(source) === "zzz.txt") {
+					throw new Error("interrupted");
+				}
+				return copyFile.call(this, source, destination);
+			};
+			fs.writeFile(upstream("platforms", "android", "zzz.txt"), "z");
+			try {
+				assert.throws(
+					() => mirrorService.syncMirrors(mirrorsRoot, [mirror]),
+					"interrupted",
+				);
+			} finally {
+				fs.copyFile = copyFile;
+			}
+		};
+		const assertRecovers = () => {
+			assert.deepStrictEqual(mirrorService.syncMirrors(mirrorsRoot, [mirror]), [
+				"@foo/plugin-x",
+			]);
+			assert.deepStrictEqual(
+				mirrorService.syncMirrors(mirrorsRoot, [mirror]),
+				[],
+			);
+		};
+		let config: string;
+
+		beforeEach(() => {
+			config = upstream("platforms", "android", "assets", "config");
+		});
+
+		it("recovers when a file turned into a directory upstream", () => {
+			fs.writeFile(config, "file");
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+			fs.deleteFile(config);
+			fs.writeFile(path.join(config, "settings.json"), "{}");
+			interruptSync();
+
+			assertRecovers();
+
+			assert.equal(
+				fs.readText(
+					mirrored("platforms", "android", "assets", "config", "settings.json"),
+				),
+				"{}",
+			);
+		});
+
+		it("recovers when a directory turned into a file upstream", () => {
+			fs.writeFile(path.join(config, "settings.json"), "{}");
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+			fs.deleteDirectory(config);
+			fs.writeFile(config, "file");
+			interruptSync();
+
+			assertRecovers();
+
+			assert.equal(
+				fs.readText(mirrored("platforms", "android", "assets", "config")),
+				"file",
+			);
+		});
+
+		it("does not leave files behind that upstream removed before the next sync", () => {
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+			const extra = upstream("platforms", "android", "libs", "extra.aar");
+			fs.writeFile(extra, "extra");
+			interruptSync();
+			fs.deleteFile(extra);
+
+			assertRecovers();
+
+			assert.isFalse(
+				fs.exists(mirrored("platforms", "android", "libs", "extra.aar")),
+			);
+		});
+	});
+
+	describe("onChanged", () => {
+		let changed: string[];
+		const onChanged = ({ pluginName }: IAndroidPluginMirror) => {
+			changed.push(pluginName);
+		};
+
+		beforeEach(() => {
+			changed = [];
+		});
+
+		it("is called once the files of a changed mirror are in place", () => {
+			mirrorService.syncMirrors(mirrorsRoot, [mirror], (syncedMirror) => {
+				onChanged(syncedMirror);
+				assert.equal(
+					fs.readText(mirrored("platforms", "android", "include.gradle")),
+					"a",
+				);
+			});
+
+			assert.deepStrictEqual(changed, ["@foo/plugin-x"]);
+		});
+
+		it("is not called for an unchanged mirror", () => {
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+
+			mirrorService.syncMirrors(mirrorsRoot, [mirror], onChanged);
+
+			assert.deepStrictEqual(changed, []);
+		});
+
+		it("is called again after it failed", () => {
+			assert.throws(
+				() =>
+					mirrorService.syncMirrors(mirrorsRoot, [mirror], () => {
+						throw new Error("failed");
+					}),
+				"failed",
+			);
+
+			assert.deepStrictEqual(
+				mirrorService.syncMirrors(mirrorsRoot, [mirror], onChanged),
+				["@foo/plugin-x"],
+			);
+			assert.deepStrictEqual(changed, ["@foo/plugin-x"]);
+		});
+	});
+
 	it("removes the mirrors of plugins that are gone", () => {
 		mirrorService.syncMirrors(mirrorsRoot, [mirror]);
 		assert.isTrue(fs.exists(mirror.mirrorDir));
