@@ -1,11 +1,11 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { IFailOptions } from "../common/declarations";
 
 /**
  * Raises CLI failures and wraps command execution so they are reported and
  * turned into a process exit code.
  */
-@Contract({ name: "errors" })
+@LegacyContract({ name: "errors" })
 export abstract class Errors {
 	abstract fail(formatStr: string, ...args: any[]): never;
 	abstract fail(opts: IFailOptions, ...args: any[]): never;

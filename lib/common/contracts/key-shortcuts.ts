@@ -1,4 +1,4 @@
-import { Contract } from "../di/contract";
+import { LegacyContract } from "../di/contract";
 import type { Injector } from "../di/injector";
 
 /**
@@ -53,7 +53,7 @@ export interface KeyShortcutRegistration {
  * batch attach itself registered, so entries a lifecycle registered on its own
  * survive until that lifecycle disposes them.
  */
-@Contract({ name: "keyShortcutRegistry" })
+@LegacyContract({ name: "keyShortcutRegistry" })
 export abstract class KeyShortcutRegistry {
 	/** Later registrations shadow earlier ones per key; disposing restores what was shadowed. */
 	abstract add(...shortcuts: KeyShortcut[]): KeyShortcutRegistration;

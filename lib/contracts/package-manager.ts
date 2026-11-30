@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { IDictionary } from "../common/declarations";
 import type {
 	INodePackageManagerInstallOptions,
@@ -11,7 +11,7 @@ import type {
  * Dispatches package operations to the package manager selected for the current
  * process (npm, yarn, yarn2, pnpm or bun).
  */
-@Contract({ name: "packageManager" })
+@LegacyContract({ name: "packageManager" })
 export abstract class PackageManager {
 	/**
 	 * Installs dependency

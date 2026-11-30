@@ -1,4 +1,6 @@
 import { assert } from "chai";
+import * as fs from "fs";
+import * as path from "path";
 import { getContractName, Injector, provide } from "../lib/common/di";
 import type { InjectionToken, ProviderToken } from "../lib/common/di";
 import {
@@ -20,10 +22,13 @@ import {
 	PBXPROJ_DOM_XCODE,
 	XCODE,
 } from "../lib/contracts";
+import * as publicContracts from "../lib/contracts";
+import { OsInfo } from "../lib/contracts/internal/os-info";
 import { Yok } from "../lib/common/yok";
 import { Logger as LoggerImpl } from "../lib/common/logger/logger";
 import { Errors as ErrorsImpl } from "../lib/common/errors";
 import { FileSystem as FileSystemImpl } from "../lib/common/file-system";
+import { injector as globalInjector } from "../lib/common/yok";
 import type { ISpawnResult } from "../lib/common/declarations";
 
 const tranche: [ProviderToken<any>, string][] = [
@@ -113,6 +118,34 @@ describe("contracts tranche", () => {
 				assert.strictEqual(injector.get(`$${legacyName}`), moduleValue);
 			});
 		}
+	});
+
+	describe("internal contracts", () => {
+		it("are not exported from the public entry point", () => {
+			const internalDir = path.join(__dirname, "../lib/contracts/internal");
+			const modules = fs
+				.readdirSync(internalDir)
+				.filter((file) => file.endsWith(".js"));
+			const internal = modules.flatMap((file) =>
+				Object.values(require(path.join(internalDir, file))),
+			);
+			assert.isNotEmpty(internal);
+
+			const published = new Set<unknown>(Object.values(publicContracts));
+			assert.deepEqual(
+				internal.filter((value) => published.has(value)),
+				[],
+			);
+		});
+
+		it("resolve to one instance by class, by name and by $-spelling", () => {
+			const { OsInfoImpl } = require("../lib/common/os-info");
+			const byToken = globalInjector.get(OsInfo);
+
+			assert.instanceOf(byToken, OsInfoImpl);
+			assert.strictEqual(globalInjector.resolve("osInfo"), byToken);
+			assert.strictEqual(globalInjector.resolve("$osInfo"), byToken);
+		});
 	});
 
 	describe("against a real Yok container", () => {
