@@ -5,20 +5,22 @@ import {
 	IErrors,
 	INet,
 	IChildProcess,
-	IOsInfo,
 	IWaitForPortListenData,
 	IDictionary,
 } from "../declarations";
+import { OsInfo } from "../../contracts/internal/os-info";
+import { inject } from "../di";
 import { injector } from "../yok";
 
 export class Net implements INet {
 	private static DEFAULT_INTERVAL = 1000;
 
+	private osInfo = inject(OsInfo);
+
 	constructor(
 		private $errors: IErrors,
 		private $childProcess: IChildProcess,
 		private $logger: ILogger,
-		private $osInfo: IOsInfo,
 	) {}
 
 	public async getFreePort(): Promise<number> {
@@ -118,7 +120,7 @@ export class Net implements INet {
 			},
 		};
 
-		const platform = this.$osInfo.platform();
+		const platform = this.osInfo.platform();
 		const currentPlatformData = platformData[platform];
 		if (!currentPlatformData) {
 			this.$errors.fail(
