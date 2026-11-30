@@ -130,6 +130,15 @@ buildscript {
 
 }
 
+// Only the dependencies {} and repositories {} blocks of the plugin's include.gradle are copied
+// into this build, so its `apply plugin: "org.nativescript.api"` line never runs here. Those blocks
+// can use the library only if it is applied here, whenever a buildscript.gradle put it on the
+// classpath.
+try {
+    apply plugin: Class.forName("org.nativescript.gradle.NativeScriptPlugin", true, buildscript.classLoader)
+} catch (ClassNotFoundException ignored) {
+}
+
 def pluginDependencies
 
 allprojects {
