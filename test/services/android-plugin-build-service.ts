@@ -690,6 +690,38 @@ dependencies {
 			);
 		});
 
+		describe("hasAarSources", () => {
+			it("is true for a manifest or Android source directories", () => {
+				const withManifest = setup({ addManifest: true });
+				assert.isTrue(
+					androidBuildPluginService.hasAarSources(
+						withManifest.platformsAndroidDirPath,
+					),
+				);
+				const withResources = setup({ addResFolder: true });
+				assert.isTrue(
+					androidBuildPluginService.hasAarSources(
+						withResources.platformsAndroidDirPath,
+					),
+				);
+			});
+
+			it("is false for prebuilt aars only or a missing directory", () => {
+				const config = setup({ addIncludeGradle: true });
+				fs.writeFile(path.join(pluginFolder, "vendor.aar"), "");
+				assert.isFalse(
+					androidBuildPluginService.hasAarSources(
+						config.platformsAndroidDirPath,
+					),
+				);
+				assert.isFalse(
+					androidBuildPluginService.hasAarSources(
+						path.join(pluginFolder, "missing"),
+					),
+				);
+			});
+		});
+
 		describe("hasOutdatedAar", () => {
 			it("is false for a plugin without sources to build", () => {
 				const config: IPluginBuildOptions = {

@@ -23,6 +23,11 @@ interface IAndroidPluginBuildService {
 	buildAar(options: IPluginBuildOptions): Promise<boolean>;
 	migrateIncludeGradle(options: IPluginBuildOptions): boolean;
 	/**
+	 * Whether `buildAar` builds an aar from this platforms/android directory,
+	 * i.e. it has an AndroidManifest.xml or Android source directories.
+	 */
+	hasAarSources(platformsAndroidDirPath: string): boolean;
+	/**
 	 * Whether the plugin has sources to build but `aarOutputDir` lacks its aar
 	 * or still holds one the CLI built under another of its candidate names.
 	 */

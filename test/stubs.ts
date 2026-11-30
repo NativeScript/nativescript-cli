@@ -754,6 +754,10 @@ export class AndroidPluginBuildServiceStub implements IAndroidPluginBuildService
 	hasOutdatedAar(options: IPluginBuildOptions): boolean {
 		return false;
 	}
+
+	hasAarSources(platformsAndroidDirPath: string): boolean {
+		return false;
+	}
 }
 
 export class PlatformProjectServiceStub

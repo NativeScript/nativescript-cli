@@ -780,8 +780,9 @@ export class AndroidProjectService
 	}
 
 	/**
-	 * Names must be unique among every package preparePluginNativeCode builds,
-	 * not only those in dependencies.json, since they share platforms/tempPlugin.
+	 * Names must be unique among every package preparePluginNativeCode builds
+	 * an aar for, not only those in dependencies.json, since they share
+	 * platforms/tempPlugin. Packages that only ship prebuilt aars take no name.
 	 */
 	private setPluginAarNames(
 		projectData: IProjectData,
@@ -790,15 +791,14 @@ export class AndroidProjectService
 		const aarPluginNames = dependencies
 			.filter(
 				(dep) =>
-					AndroidProjectService.isNativeAndroidDependency(dep) ||
-					(dep.nativescript &&
-						this.$fs.exists(
-							path.join(
-								dep.directory,
-								constants.PLATFORMS_DIR_NAME,
-								AndroidProjectService.ANDROID_PLATFORM_NAME,
-							),
-						)),
+					dep.nativescript &&
+					this.$androidPluginBuildService.hasAarSources(
+						path.join(
+							dep.directory,
+							constants.PLATFORMS_DIR_NAME,
+							AndroidProjectService.ANDROID_PLATFORM_NAME,
+						),
+					),
 			)
 			.map((dep) => dep.name);
 

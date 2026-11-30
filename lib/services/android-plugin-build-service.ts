@@ -240,10 +240,11 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		const androidSourceDirectories = this.getAndroidSourceDirectories(
 			options.platformsAndroidDirPath,
 		);
+		const hasAarSources = this.hasAarSources(options.platformsAndroidDirPath);
 		const aarName = this.getAarName(options);
 		const pluginTempDir = path.join(options.tempPluginDirPath, aarName);
 		const staleAars =
-			options.aarName && (manifestFilePath || androidSourceDirectories.length)
+			options.aarName && hasAarSources
 				? this.getStaleAars(options, aarName)
 				: [];
 		const pluginSourceFileHashesInfo = await this.getSourceFilesHashes(
@@ -256,8 +257,7 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		this.removeStaleAars(options.pluginName, staleAars);
 
 		const shouldBuildAar = await this.shouldBuildAar({
-			manifestFilePath,
-			androidSourceDirectories,
+			hasAarSources,
 			pluginTempDir,
 			aarPath: path.join(this.getAarOutputDir(options), `${aarName}.aar`),
 			fileHashesInfo: pluginSourceFileHashesInfo,
@@ -300,13 +300,16 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		return shouldBuildAar;
 	}
 
+	public hasAarSources(platformsAndroidDirPath: string): boolean {
+		return (
+			this.$fs.exists(platformsAndroidDirPath) &&
+			(!!this.getManifest(platformsAndroidDirPath) ||
+				this.getAndroidSourceDirectories(platformsAndroidDirPath).length > 0)
+		);
+	}
+
 	public hasOutdatedAar(options: IPluginBuildOptions): boolean {
-		if (
-			!this.$fs.exists(options.platformsAndroidDirPath) ||
-			(!this.getManifest(options.platformsAndroidDirPath) &&
-				!this.getAndroidSourceDirectories(options.platformsAndroidDirPath)
-					.length)
-		) {
+		if (!this.hasAarSources(options.platformsAndroidDirPath)) {
 			return false;
 		}
 
@@ -442,14 +445,12 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	}
 
 	private async shouldBuildAar(opts: {
-		manifestFilePath: string;
-		androidSourceDirectories: string[];
+		hasAarSources: boolean;
 		pluginTempDir: string;
 		aarPath: string;
 		fileHashesInfo: IStringDictionary;
 	}): Promise<boolean> {
-		let shouldBuildAar =
-			!!opts.manifestFilePath || !!opts.androidSourceDirectories.length;
+		let shouldBuildAar = opts.hasAarSources;
 
 		if (
 			shouldBuildAar &&

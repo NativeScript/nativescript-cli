@@ -433,16 +433,16 @@ describe("androidProjectService plugin aar names", () => {
 		name: string;
 		dependencies?: string[];
 		native?: boolean;
-		androidDir?: boolean;
+		android?: "sources" | "prebuilt" | "none";
 	}): void {
 		const directory = path.join(projectDir, "node_modules", plugin.name);
 		const nativescript =
 			plugin.native === false ? {} : { platforms: { android: "8.0.0" } };
-		if (plugin.androidDir !== false) {
-			fs.writeFile(
-				path.join(directory, "platforms", "android", "AndroidManifest.xml"),
-				"<manifest/>",
-			);
+		const androidDir = path.join(directory, "platforms", "android");
+		if (plugin.android === "prebuilt") {
+			fs.writeFile(path.join(androidDir, "vendor.aar"), "");
+		} else if (plugin.android !== "none") {
+			fs.writeFile(path.join(androidDir, "AndroidManifest.xml"), "<manifest/>");
 		}
 		dependencies.push(<IDependencyData>{
 			name: plugin.name,
@@ -496,6 +496,8 @@ describe("androidProjectService plugin aar names", () => {
 			},
 			migrateIncludeGradle: () => false,
 			hasOutdatedAar: () => outdatedAar,
+			hasAarSources: (platformsAndroidDirPath: string) =>
+				fs.exists(path.join(platformsAndroidDirPath, "AndroidManifest.xml")),
 		});
 		for (const unused of [
 			"androidToolsInfo",
@@ -642,7 +644,7 @@ describe("androidProjectService plugin aar names", () => {
 
 	it("ignores packages without platforms/android when naming aars", async () => {
 		addPlugin({ name: "@foo/plugin-x" });
-		addPlugin({ name: "@bar/plugin-x", native: false, androidDir: false });
+		addPlugin({ name: "@bar/plugin-x", native: false, android: "none" });
 		const projectData = createProjectData();
 		await service.beforePrepareAllPlugins(projectData, dependencies);
 
@@ -652,6 +654,27 @@ describe("androidProjectService plugin aar names", () => {
 		);
 
 		assert.equal(buildAarCalls[0].aarName, "plugin_x");
+	});
+
+	it("ignores packages that only ship prebuilt aars when naming aars", async () => {
+		addPlugin({ name: "@foo/plugin-x" });
+		addPlugin({ name: "@foo/plugin_x", native: false, android: "prebuilt" });
+		addPlugin({ name: "@bar/plugin-x", android: "prebuilt" });
+		const projectData = createProjectData();
+		await service.beforePrepareAllPlugins(projectData, dependencies);
+
+		for (const name of ["@foo/plugin-x", "@foo/plugin_x", "@bar/plugin-x"]) {
+			await service.preparePluginNativeCode(pluginData(name), projectData);
+		}
+
+		assert.deepStrictEqual(
+			buildAarCalls.map((options) => [options.pluginName, options.aarName]),
+			[
+				["@foo/plugin-x", "plugin_x"],
+				["@foo/plugin_x", undefined],
+				["@bar/plugin-x", undefined],
+			],
+		);
 	});
 
 	it("works out the aar names when plugins are prepared on their own", async () => {
