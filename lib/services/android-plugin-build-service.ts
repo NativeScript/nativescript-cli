@@ -342,24 +342,24 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				path.join(this.getAarOutputDir(options), `${aarName}.aar`),
 			) ||
 			this.getStaleAars(options).length > 0 ||
-			this.isBuildRecordForAnotherOutputDir(options)
+			!this.hasBuildRecordFor(options)
 		);
 	}
 
 	/**
-	 * The temp project is shared by every aarOutputDir the plugin is built into,
-	 * so its record only vouches for the aar in the dir it was last copied to.
+	 * A build deletes the record before running Gradle, so a missing record
+	 * means the last build failed or never ran. The temp project is shared by
+	 * every aarOutputDir the plugin is built into, so a record only vouches for
+	 * the aar in the dir it was last copied to.
 	 */
-	private isBuildRecordForAnotherOutputDir(
-		options: IPluginBuildOptions,
-	): boolean {
+	private hasBuildRecordFor(options: IPluginBuildOptions): boolean {
 		const record = this.readPluginBuildRecord(
 			path.join(options.tempPluginDirPath, this.getAarName(options)),
 			options.platformsAndroidDirPath,
 		);
 		return (
 			!!record &&
-			record.aarOutputDir !== path.resolve(this.getAarOutputDir(options))
+			record.aarOutputDir === path.resolve(this.getAarOutputDir(options))
 		);
 	}
 
@@ -554,11 +554,20 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		platformsAndroidDirPath: string,
 	): IPluginBuildRecord | null {
 		const buildDataFile = this.getPathToPluginBuildDataFile(pluginTempDir);
-		if (!this.$fs.exists(buildDataFile)) {
+		let content: any;
+		try {
+			content = this.$fs.exists(buildDataFile)
+				? this.$fs.readJson(buildDataFile)
+				: null;
+		} catch (err) {
+			this.$logger.trace(
+				`Ignoring unreadable plugin build record ${buildDataFile}: ${err}`,
+			);
+		}
+		if (!content || typeof content !== "object") {
 			return null;
 		}
 
-		const content = this.$fs.readJson(buildDataFile) ?? {};
 		return typeof content.aarOutputDir === "string" && content.files
 			? content
 			: {

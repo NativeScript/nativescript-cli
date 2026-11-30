@@ -356,6 +356,34 @@ dependencies {
 			assert.isFalse(spawnFromEventCalled);
 		});
 
+		it("retries a rebuild for another output dir that failed", async () => {
+			const config: IPluginBuildOptions = setup({ addManifest: true });
+			const mirrorConfig: IPluginBuildOptions = {
+				...config,
+				aarOutputDir: mkdtempSync(path.join(tmpdir(), "aar-mirror-")),
+				pluginBuildLocation: "platforms",
+			};
+			assert.isTrue(await androidBuildPluginService.buildAar(mirrorConfig));
+			fs.writeFile(path.join(pluginFolder, `${shortPluginName}.aar`), "old");
+
+			failGradleBuild = true;
+			await assert.isRejected(
+				androidBuildPluginService.buildAar(config),
+				/Gradle build failed/,
+			);
+			failGradleBuild = false;
+
+			assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+			spawnFromEventCalled = false;
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+			assert.isTrue(spawnFromEventCalled);
+			assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
+
+			spawnFromEventCalled = false;
+			assert.isFalse(await androidBuildPluginService.buildAar(config));
+			assert.isFalse(spawnFromEventCalled);
+		});
+
 		it("takes a build record without an output dir as a build into the plugin's platforms/android", async () => {
 			const config: IPluginBuildOptions = setup({
 				addManifest: true,
@@ -905,11 +933,31 @@ dependencies {
 				assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
 			});
 
-			it("is true while the aar is missing", () => {
+			it("is true while the aar is missing", async () => {
 				const config = setupScoped();
 				assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
 
-				fs.writeFile(path.join(pluginFolder, `${qualifiedName}.aar`), "");
+				await androidBuildPluginService.buildAar(config);
+				assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
+
+				fs.deleteFile(path.join(pluginFolder, `${qualifiedName}.aar`));
+				assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+			});
+
+			it("is true while the aar has no build record, until a build succeeds", async () => {
+				const config = setupScoped();
+				fs.writeFile(
+					path.join(pluginFolder, `${qualifiedName}.aar`),
+					"shipped",
+				);
+				assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+
+				fs.writeFile(
+					path.join(tempFolder, qualifiedName, PLUGIN_BUILD_DATA_FILENAME),
+					"not json",
+				);
+				assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+				assert.isTrue(await androidBuildPluginService.buildAar(config));
 				assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
 			});
 		});
