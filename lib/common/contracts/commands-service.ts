@@ -1,4 +1,4 @@
-import { Contract } from "../di/contract";
+import { LegacyContract } from "../di/contract";
 import type { Injector } from "../di/injector";
 import type { CommandReference } from "../define-command";
 
@@ -17,7 +17,7 @@ export interface CommandDispatchOptions {
  * key shortcut or a plugin uses to run or consult another command. The command
  * line's own entry points into the dispatcher are not part of it.
  */
-@Contract({ name: "commandsService" })
+@LegacyContract({ name: "commandsService" })
 export abstract class CommandsService {
 	/**
 	 * Whether the command running now was dispatched in process rather than by

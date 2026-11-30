@@ -4,13 +4,20 @@
 // This module must stay side-effect-free: an extension's duplicated CLI copy
 // may load it, and it must never boot a second runtime. In particular nothing
 // here may import lib/common/yok (whose import creates global.$injector).
+//
+// Contracts under ./internal are never exported from here: they carry no
+// compatibility promise and change shape in any release.
 
 export {
 	Contract,
+	LegacyContract,
 	getContractName,
 	CONTRACT_NAME,
 } from "../common/di/contract";
-export type { IContractOptions } from "../common/di/contract";
+export type {
+	IContractOptions,
+	ILegacyContractOptions,
+} from "../common/di/contract";
 export {
 	InjectionToken,
 	getInjectionTokenName,

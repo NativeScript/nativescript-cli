@@ -4,11 +4,12 @@ export { inject, getCurrentInjector, runInInjectionContext } from "./inject";
 export { forwardRef, resolveForwardRef } from "./forward-ref";
 export {
 	Contract,
+	LegacyContract,
 	getContractName,
 	CONTRACT_NAME,
 	clearMintedContractNames,
 } from "./contract";
-export type { IContractOptions } from "./contract";
+export type { IContractOptions, ILegacyContractOptions } from "./contract";
 export {
 	InjectionToken,
 	getInjectionTokenName,

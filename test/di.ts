@@ -4,12 +4,14 @@ import {
 	inject,
 	runInInjectionContext,
 	Contract,
+	LegacyContract,
+	getContractName,
 	InjectionToken,
 	provide,
 	forwardRef,
 } from "../lib/common/di";
 
-@Contract({ name: "diTestGreeter" })
+@LegacyContract({ name: "diTestGreeter" })
 abstract class Greeter {
 	abstract greet(): string;
 }
@@ -20,7 +22,7 @@ class GreeterImpl extends Greeter {
 	}
 }
 
-@Contract({ name: "diTestDevice" })
+@LegacyContract({ name: "diTestDevice" })
 abstract class Device {
 	abstract id: string;
 }
@@ -41,9 +43,64 @@ describe("di: tokens and resolution", () => {
 		assert.throws(() => injector.get(<any>GreeterImpl), /unable to resolve/);
 	});
 
+	describe("contracts without a name", () => {
+		it("resolve by the class only", () => {
+			@Contract()
+			abstract class Unnamed {}
+			class UnnamedImpl extends Unnamed {}
+			const injector = new Injector([provide(Unnamed, UnnamedImpl)]);
+
+			assert.instanceOf(injector.get(Unnamed), UnnamedImpl);
+			assert.isUndefined(getContractName(Unnamed));
+			assert.isFalse(injector.has("Unnamed"));
+		});
+
+		it("stay distinct when two classes share a class name", () => {
+			const declare = () => {
+				@Contract()
+				abstract class SameName {}
+				return SameName;
+			};
+			const first = declare();
+			const second = declare();
+			const injector = new Injector([
+				{ provide: first, useValue: "first" },
+				{ provide: second, useValue: "second" },
+			]);
+
+			assert.strictEqual(injector.get(first), <any>"first");
+			assert.strictEqual(injector.get(second), <any>"second");
+		});
+
+		it("name the class when unresolvable", () => {
+			@Contract()
+			abstract class Unregistered {}
+
+			assert.throws(
+				() => new Injector().get(Unregistered),
+				"unable to resolve Unregistered",
+			);
+		});
+	});
+
+	it("still names a contract declared with the deprecated Contract({ name })", () => {
+		@Contract({ name: "diTestDeprecatedForm" })
+		abstract class DeprecatedForm {}
+		class DeprecatedFormImpl extends DeprecatedForm {}
+		const injector = new Injector([
+			provide(DeprecatedForm, DeprecatedFormImpl),
+		]);
+
+		assert.equal(getContractName(DeprecatedForm), "diTestDeprecatedForm");
+		assert.strictEqual(
+			injector.get("diTestDeprecatedForm"),
+			injector.get(DeprecatedForm),
+		);
+	});
+
 	it("throws on a duplicate contract name at declaration time", () => {
 		assert.throws(() => {
-			@Contract({ name: "diTestGreeter" })
+			@LegacyContract({ name: "diTestGreeter" })
 			abstract class Duplicate {}
 			void Duplicate;
 		}, /already used/);
@@ -183,7 +240,7 @@ describe("di: InjectionToken", () => {
 
 	it("throws when a contract name collides with a token description", () => {
 		assert.throws(() => {
-			@Contract({ name: "diTestModuleToken" })
+			@LegacyContract({ name: "diTestModuleToken" })
 			abstract class Collides {}
 			void Collides;
 		}, /already used by an injection token/);

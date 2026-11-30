@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { SupportedPlatform } from "../constants";
 import type { IProjectDir } from "../common/declarations";
 import type { IBasePluginData } from "../definitions/plugins";
@@ -12,7 +12,7 @@ import type {
  * Reads and mutates the metadata of a NativeScript project - the `nativescript`
  * key in package.json, `nativescript.config` and the App_Resources assets.
  */
-@Contract({ name: "projectDataService" })
+@LegacyContract({ name: "projectDataService" })
 export abstract class ProjectDataService {
 	/**
 	 * Returns a value from `nativescript` key in project's package.json.
