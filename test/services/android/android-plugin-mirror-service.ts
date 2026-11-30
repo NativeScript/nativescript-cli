@@ -209,6 +209,71 @@ describe("androidPluginMirrorService", () => {
 		assert.isTrue(fs.exists(packageDir));
 	});
 
+	describe("a mirror directory another package used", () => {
+		const builtAar = () => mirrored("platforms", "android", "foo_plugin_x.aar");
+		const otherPackage = () => {
+			const otherPackageDir = path.join(
+				path.dirname(path.dirname(packageDir)),
+				"@bar",
+				"plugin-x",
+			);
+			fs.writeJson(path.join(otherPackageDir, "package.json"), {
+				name: "@bar/plugin-x",
+			});
+			fs.writeFile(
+				path.join(otherPackageDir, "platforms", "android", "include.gradle"),
+				"b",
+			);
+			return otherPackageDir;
+		};
+
+		it("drops the files the CLI added for the previous package", () => {
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+			fs.writeFile(builtAar(), "built for @foo/plugin-x");
+			mirror = {
+				pluginName: "@bar/plugin-x",
+				packageDir: otherPackage(),
+				mirrorDir: mirror.mirrorDir,
+			};
+
+			assert.deepStrictEqual(mirrorService.syncMirrors(mirrorsRoot, [mirror]), [
+				"@bar/plugin-x",
+			]);
+
+			assert.isFalse(fs.exists(builtAar()));
+			assert.isFalse(fs.exists(mirrored("platforms", "android", "libs")));
+			assert.equal(
+				fs.readText(mirrored("platforms", "android", "include.gradle")),
+				"b",
+			);
+		});
+
+		it("is reset when it does not record which package it holds", () => {
+			fs.writeFile(builtAar(), "built by an unknown package");
+			fs.writeJson(mirrored(".ns-mirror.json"), { files: {} });
+
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+
+			assert.isFalse(fs.exists(builtAar()));
+			assert.equal(
+				fs.readText(mirrored("platforms", "android", "include.gradle")),
+				"a",
+			);
+		});
+
+		it("keeps the files the CLI added while the package stays the same", () => {
+			mirrorService.syncMirrors(mirrorsRoot, [mirror]);
+			fs.writeFile(builtAar(), "built");
+
+			assert.deepStrictEqual(
+				mirrorService.syncMirrors(mirrorsRoot, [mirror]),
+				[],
+			);
+
+			assert.equal(fs.readText(builtAar()), "built");
+		});
+	});
+
 	it("never writes into the package", () => {
 		const before = fs.enumerateFilesInDirectorySync(packageDir).map((file) => ({
 			file,

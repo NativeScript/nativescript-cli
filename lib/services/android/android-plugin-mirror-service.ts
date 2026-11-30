@@ -14,6 +14,11 @@ interface IMirroredFile {
 }
 
 interface IMirrorManifest {
+	/**
+	 * The npm package the mirror holds. Mirror directories are named after
+	 * aar names, which another package can take over.
+	 */
+	pluginName?: string;
 	files: { [relativePath: string]: IMirroredFile };
 }
 
@@ -71,8 +76,26 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 
 	private syncMirror(mirror: IAndroidPluginMirror): boolean {
 		const manifestPath = path.join(mirror.mirrorDir, MIRROR_MANIFEST_FILE_NAME);
-		const previous = this.readManifest(manifestPath);
-		const next: IMirrorManifest = { files: {} };
+		let previous = this.readManifest(manifestPath);
+		let changed = false;
+		// Files the CLI added (the built aar) are not in the manifest, so a
+		// mirror taken over by another package would keep them.
+		if (
+			previous.pluginName !== mirror.pluginName &&
+			this.$fs.exists(mirror.mirrorDir)
+		) {
+			this.$logger.trace(
+				`Resetting plugin mirror ${mirror.mirrorDir} for ${mirror.pluginName}.`,
+			);
+			this.$fs.deleteDirectory(mirror.mirrorDir);
+			previous = { files: {} };
+			changed = true;
+		}
+
+		const next: IMirrorManifest = {
+			pluginName: mirror.pluginName,
+			files: {},
+		};
 		const excluded = new Set(
 			(mirror.excludedNativeFiles ?? []).map(
 				(file) => `${NATIVE_DIR}/${toPosix(file)}`,
@@ -81,7 +104,6 @@ export class AndroidPluginMirrorService implements IAndroidPluginMirrorService {
 		const upstreamFiles = this.getUpstreamFiles(mirror.packageDir).filter(
 			(relativePath) => !excluded.has(relativePath),
 		);
-		let changed = false;
 
 		// Before copying, so a path that turned from a file into a directory (or
 		// back) upstream is free when its replacement is copied.
