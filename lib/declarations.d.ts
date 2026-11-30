@@ -615,13 +615,13 @@ interface IOptions
 		ITypingsOptions {
 	argv: IYargArgv;
 	/**
-	 * @param isCommandLine The options are those of the command the user typed,
-	 * so option groups take their values from this parse.
+	 * @param commandLineSchemas Given for the command the user typed: the schemas
+	 * of the option groups it lists, which take their values from this parse.
 	 */
 	validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
 		allowUnknownOptions?: boolean,
-		isCommandLine?: boolean,
+		commandLineSchemas?: readonly object[],
 	): void;
 	options: IDictionary<IDashedOption>;
 	shorthands: string[];

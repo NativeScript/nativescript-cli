@@ -3547,7 +3547,8 @@ describe("defineCommand", () => {
 
 		describe("injected values", () => {
 			const reader = (values: any) => ({
-				readGroupOption: (optionName: string): any => values[optionName],
+				readGroupOption: (_schema: any, optionName: string): any =>
+					values[optionName],
 			});
 
 			it("need no registration and are shared by the whole injector tree", () => {
@@ -3630,6 +3631,22 @@ describe("defineCommand", () => {
 					device: "emulator-5554",
 					extra: true,
 				});
+			});
+
+			it("reports the listed groups, and not the inline or spread schemas", () => {
+				const Listed = runOptions();
+				const Spread = defineOptions({ spread: booleanOption() });
+				const command = createCommandFromDefinition(
+					defineCommand({
+						name: "dctest-grp-listed",
+						options: [Listed, { ...Spread.schema, extra: booleanOption() }],
+						run: (): void => undefined,
+					}),
+					createTestInjector(),
+				);
+
+				assert.deepEqual(command.optionGroupSchemas, [Listed.schema]);
+				assert.strictEqual(command.optionGroupSchemas[0], Listed.schema);
 			});
 
 			it("compiles every part into dashedOptions", () => {

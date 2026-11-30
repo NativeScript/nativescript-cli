@@ -19,6 +19,7 @@ import { IMigrateController } from "../definitions/migrate";
 import {
 	booleanOption,
 	CommandName,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	defineCommand,
 	stringOption,
@@ -33,18 +34,20 @@ import { ProjectData } from "../contracts/project-data";
  */
 type BuildPlatform = "iOS" | "Android" | "visionOS";
 
-const buildCommandOptions = {
-	...platformSigningOptions,
-	watch: booleanOption({ default: false }),
-	hmr: booleanOption({ default: false }),
-	force: booleanOption(),
-	release: booleanOption(),
-	...AndroidBundleOptions.schema,
-	keyStorePath: stringOption(),
-	keyStorePassword: stringOption(),
-	keyStoreAlias: stringOption(),
-	keyStoreAliasPassword: stringOption(),
-} satisfies CommandOptionsSchema;
+const buildCommandOptions = [
+	AndroidBundleOptions,
+	{
+		...platformSigningOptions,
+		watch: booleanOption({ default: false }),
+		hmr: booleanOption({ default: false }),
+		force: booleanOption(),
+		release: booleanOption(),
+		keyStorePath: stringOption(),
+		keyStorePassword: stringOption(),
+		keyStoreAlias: stringOption(),
+		keyStoreAliasPassword: stringOption(),
+	} satisfies CommandOptionsSchema,
+] satisfies CommandOptionsInput;
 
 const defineBuildCommand = <const TName extends CommandName>(
 	name: TName,

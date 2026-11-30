@@ -103,7 +103,12 @@ export type OptionsGroupSource = "commandLine" | "startup";
 
 /** What a group reads its values from; the options service implements it. */
 export interface OptionValueReader {
-	readGroupOption(optionName: string, source: OptionsGroupSource): any;
+	/** @param schema The group's schema, which identifies the group. */
+	readGroupOption(
+		schema: CommandOptionsSchema,
+		optionName: string,
+		source: OptionsGroupSource,
+	): any;
 }
 
 const spellingOf = (optionName: string): string =>
@@ -114,7 +119,9 @@ const spellingOf = (optionName: string): string =>
  * group under `options` and the parser fills it; a service injects the group
  * and reads the parsed values, typed from the same declaration. The group is
  * its own token and provides itself at the root, so it can be injected at any
- * time; its values can be read once the command line is parsed.
+ * time; its values can be read once the command line is parsed. Only a command
+ * that lists the group gives it values: two groups may use one spelling, so a
+ * group the typed command does not list reads as its defaults.
  */
 export class OptionsGroup<
 	TSchema extends CommandOptionsSchema = CommandOptionsSchema,
@@ -147,7 +154,7 @@ function createGroupValues<TSchema extends CommandOptionsSchema>(
 			get: () => {
 				const value = injector
 					.get<OptionValueReader>("options")
-					.readGroupOption(optionName, source);
+					.readGroupOption(schema, optionName, source);
 				return value === undefined ? schema[optionName].default : value;
 			},
 		});

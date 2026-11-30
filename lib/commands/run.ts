@@ -4,6 +4,7 @@ import {
 	booleanOption,
 	CommandContext,
 	CommandName,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	defineCommand,
 	stringOption,
@@ -29,16 +30,18 @@ import {
 import { platformSigningOptions, provideProject } from "./command-base";
 import { ProjectData } from "../contracts/project-data";
 
-const runCommandOptions = {
-	...platformSigningOptions,
-	force: booleanOption(),
-	release: booleanOption(),
-	...AndroidBundleOptions.schema,
-	keyStorePath: stringOption(),
-	keyStorePassword: stringOption(),
-	keyStoreAlias: stringOption(),
-	keyStoreAliasPassword: stringOption(),
-} satisfies CommandOptionsSchema;
+const runCommandOptions = [
+	AndroidBundleOptions,
+	{
+		...platformSigningOptions,
+		force: booleanOption(),
+		release: booleanOption(),
+		keyStorePath: stringOption(),
+		keyStorePassword: stringOption(),
+		keyStoreAlias: stringOption(),
+		keyStoreAliasPassword: stringOption(),
+	} satisfies CommandOptionsSchema,
+] satisfies CommandOptionsInput;
 
 type RunCommandContext = CommandContext<typeof runCommandOptions>;
 
