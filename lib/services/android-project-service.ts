@@ -6,7 +6,7 @@ import * as semver from "semver";
 import * as projectServiceBaseLib from "./platform-project-service-base";
 import { DeviceAndroidDebugBridge } from "../common/mobile/android/device-android-debug-bridge";
 import { Configurations, LiveSyncPaths } from "../common/constants";
-import { hook } from "../common/helpers";
+import { getUniqueAarNames, hook } from "../common/helpers";
 import { performanceLog } from ".././common/decorators";
 import {
 	IProjectData,
@@ -16,6 +16,7 @@ import {
 import {
 	IPlatformData,
 	IBuildOutputOptions,
+	INodeModulesDependenciesBuilder,
 	IPlatformEnvironmentRequirements,
 	IValidBuildOutputData,
 } from "../definitions/platform";
@@ -155,9 +156,15 @@ export class AndroidProjectService
 		private $gradleCommandService: IGradleCommandService,
 		private $gradleBuildService: IGradleBuildService,
 		private $analyticsService: IAnalyticsService,
+		private $nodeModulesDependenciesBuilder: INodeModulesDependenciesBuilder,
 	) {
 		super($fs, $projectDataService);
 	}
+
+	private pluginAarNames: {
+		projectDir: string;
+		names: Map<string, string>;
+	} = null;
 
 	private _platformData: IPlatformData = null;
 	public getPlatformData(projectData: IProjectData): IPlatformData {
@@ -695,15 +702,11 @@ export class AndroidProjectService
 			AndroidProjectService.ANDROID_PLATFORM_NAME,
 		);
 		if (this.$fs.exists(pluginPlatformsFolderPath)) {
-			const options: IPluginBuildOptions = {
-				gradlePath: this.$options.gradlePath,
-				gradleArgs: this.$options.gradleArgs,
-				projectDir: projectData.projectDir,
-				pluginName: pluginData.name,
-				platformsAndroidDirPath: pluginPlatformsFolderPath,
-				aarOutputDir: pluginPlatformsFolderPath,
-				tempPluginDirPath: path.join(projectData.platformsDir, "tempPlugin"),
-			};
+			const options = this.getPluginBuildOptions(
+				pluginData,
+				pluginPlatformsFolderPath,
+				projectData,
+			);
 
 			if (await this.$androidPluginBuildService.buildAar(options)) {
 				this.$logger.info(`Built aar for ${options.pluginName}`);
@@ -711,6 +714,102 @@ export class AndroidProjectService
 
 			this.$androidPluginBuildService.migrateIncludeGradle(options);
 		}
+	}
+
+	public shouldRepreparePlugin(
+		pluginData: IPluginData,
+		projectData: IProjectData,
+	): boolean {
+		if (!this.getPluginAarNames(projectData).has(pluginData.name)) {
+			return false;
+		}
+
+		return this.$androidPluginBuildService.hasOutdatedAar(
+			this.getPluginBuildOptions(
+				pluginData,
+				this.getPluginPlatformsFolderPath(
+					pluginData,
+					AndroidProjectService.ANDROID_PLATFORM_NAME,
+				),
+				projectData,
+			),
+		);
+	}
+
+	private getPluginBuildOptions(
+		pluginData: IPluginData,
+		pluginPlatformsFolderPath: string,
+		projectData: IProjectData,
+	): IPluginBuildOptions {
+		const options: IPluginBuildOptions = {
+			gradlePath: this.$options.gradlePath,
+			gradleArgs: this.$options.gradleArgs,
+			projectDir: projectData.projectDir,
+			pluginName: pluginData.name,
+			platformsAndroidDirPath: pluginPlatformsFolderPath,
+			aarOutputDir: pluginPlatformsFolderPath,
+			tempPluginDirPath: path.join(projectData.platformsDir, "tempPlugin"),
+		};
+
+		const aarName = this.getPluginAarNames(projectData).get(pluginData.name);
+		if (aarName) {
+			options.aarName = aarName;
+		}
+
+		return options;
+	}
+
+	/**
+	 * Normally computed by beforePrepareAllPlugins; computed here from the
+	 * project's production dependencies when a plugin is prepared without it.
+	 */
+	private getPluginAarNames(projectData: IProjectData): Map<string, string> {
+		if (this.pluginAarNames?.projectDir !== projectData.projectDir) {
+			this.setPluginAarNames(
+				projectData,
+				this.filterUniqueDependencies(
+					this.$nodeModulesDependenciesBuilder.getProductionDependencies(
+						projectData.projectDir,
+						projectData.ignoredDependencies,
+					),
+				),
+			);
+		}
+
+		return this.pluginAarNames.names;
+	}
+
+	/**
+	 * Names must be unique among every package preparePluginNativeCode builds
+	 * an aar for, not only those in dependencies.json, since they share
+	 * platforms/tempPlugin. Packages that only ship prebuilt aars take no name.
+	 */
+	private setPluginAarNames(
+		projectData: IProjectData,
+		dependencies: IDependencyData[],
+	): void {
+		const aarPluginNames = dependencies
+			.filter(
+				(dep) =>
+					dep.nativescript &&
+					this.$androidPluginBuildService.hasAarSources(
+						path.join(
+							dep.directory,
+							constants.PLATFORMS_DIR_NAME,
+							AndroidProjectService.ANDROID_PLATFORM_NAME,
+						),
+					),
+			)
+			.map((dep) => dep.name);
+
+		let names: Map<string, string>;
+		try {
+			names = getUniqueAarNames(aarPluginNames);
+		} catch (err) {
+			this.$errors.fail(err.message);
+		}
+
+		this.pluginAarNames = { projectDir: projectData.projectDir, names };
 	}
 
 	public async processConfigurationFilesFromAppResources(): Promise<void> {
@@ -730,6 +829,7 @@ export class AndroidProjectService
 	): Promise<IDependencyData[]> {
 		if (dependencies) {
 			dependencies = this.filterUniqueDependencies(dependencies);
+			this.setPluginAarNames(projectData, dependencies);
 			return this.provideDependenciesJson(projectData, dependencies);
 		}
 	}
