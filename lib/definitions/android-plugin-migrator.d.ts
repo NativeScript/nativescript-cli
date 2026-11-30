@@ -48,6 +48,12 @@ interface IAndroidPluginBuildService {
 	 * with aar sources; aars the package ships are not included.
 	 */
 	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[];
+	/**
+	 * Aars in `platformsAndroidDirPath` under a name the CLI builds or removes
+	 * for this plugin that differ from this project's last build of it, i.e.
+	 * the package ships them. Only meaningful for a plugin with aar sources.
+	 */
+	getShippedBuildOutputAars(options: IPluginBuildOptions): string[];
 }
 
 interface IStaleAar {

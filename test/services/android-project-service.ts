@@ -508,6 +508,7 @@ describe("androidProjectService plugin aar names", () => {
 			hasOutdatedAar: () => outdatedAar,
 			hasAarSources: (platformsAndroidDirPath: string) =>
 				fs.exists(path.join(platformsAndroidDirPath, "AndroidManifest.xml")),
+			getShippedBuildOutputAars: (): string[] => [],
 		});
 		for (const unused of [
 			"androidToolsInfo",

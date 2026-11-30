@@ -763,6 +763,10 @@ export class AndroidPluginBuildServiceStub implements IAndroidPluginBuildService
 	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[] {
 		return [];
 	}
+
+	getShippedBuildOutputAars(options: IPluginBuildOptions): string[] {
+		return [];
+	}
 }
 
 export class PlatformProjectServiceStub

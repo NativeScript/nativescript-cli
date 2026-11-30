@@ -334,6 +334,42 @@ dependencies {
 			assert.isFalse(spawnFromEventCalled);
 		});
 
+		it("rebuilds into an output dir the previous build was not copied to", async () => {
+			const config: IPluginBuildOptions = setup({ addManifest: true });
+			const mirrorConfig: IPluginBuildOptions = {
+				...config,
+				aarOutputDir: mkdtempSync(path.join(tmpdir(), "aar-mirror-")),
+				pluginBuildLocation: "platforms",
+			};
+
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+			assert.isTrue(await androidBuildPluginService.buildAar(mirrorConfig));
+			assert.isTrue(androidBuildPluginService.hasOutdatedAar(config));
+
+			spawnFromEventCalled = false;
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+			assert.isTrue(spawnFromEventCalled);
+			assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
+
+			spawnFromEventCalled = false;
+			assert.isFalse(await androidBuildPluginService.buildAar(config));
+			assert.isFalse(spawnFromEventCalled);
+		});
+
+		it("takes a build record without an output dir as a build into the plugin's platforms/android", async () => {
+			const config: IPluginBuildOptions = setup({
+				addManifest: true,
+				addPreviousBuildInfo: true,
+			});
+			assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
+
+			const otherOutputDir = mkdtempSync(path.join(tmpdir(), "aar-output-"));
+			fs.writeFile(path.join(otherOutputDir, `${shortPluginName}.aar`), "{}");
+			const otherConfig = { ...config, aarOutputDir: otherOutputDir };
+			assert.isTrue(androidBuildPluginService.hasOutdatedAar(otherConfig));
+			assert.isTrue(await androidBuildPluginService.buildAar(otherConfig));
+		});
+
 		it("builds aar with the latest runtime gradle versions when no project dir is specified", async () => {
 			const expectedGradleVersion = "4.4";
 			const expectedAndroidVersion = "4.5.6";
@@ -876,6 +912,92 @@ dependencies {
 				fs.writeFile(path.join(pluginFolder, `${qualifiedName}.aar`), "");
 				assert.isFalse(androidBuildPluginService.hasOutdatedAar(config));
 			});
+		});
+	});
+
+	describe("getShippedBuildOutputAars", () => {
+		const scopedPluginName = "@foo/my-plugin";
+		const qualifiedName = "foo_my_plugin";
+
+		function writePreviousOutput(name: string, content: string) {
+			fs.writeFile(
+				path.join(tempFolder, name, "build.gradle"),
+				`project.ext.PLUGIN_NAME = "${scopedPluginName}"\n`,
+			);
+			fs.writeFile(
+				path.join(
+					tempFolder,
+					name,
+					"build",
+					"outputs",
+					"aar",
+					`${name}-release.aar`,
+				),
+				content,
+			);
+		}
+
+		it("reports an aar under the name the CLI builds that is not its previous build", () => {
+			const config = setup({ addManifest: true });
+			const shippedAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+			fs.writeFile(shippedAar, "shipped");
+
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[shippedAar],
+			);
+		});
+
+		it("does not report the aar this project built", async () => {
+			const config = setup({ addManifest: true });
+			assert.isTrue(await androidBuildPluginService.buildAar(config));
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[],
+			);
+
+			assert.isFalse(await androidBuildPluginService.buildAar(config));
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[],
+			);
+		});
+
+		it("reports the short-name aar of a plugin built under its scope-qualified name", () => {
+			const config: IPluginBuildOptions = {
+				...setup({ addManifest: true }),
+				pluginName: scopedPluginName,
+				aarName: qualifiedName,
+			};
+			const shippedAar = path.join(pluginFolder, `${shortPluginName}.aar`);
+			fs.writeFile(shippedAar, "shipped");
+			writePreviousOutput(qualifiedName, "built");
+			fs.writeFile(path.join(pluginFolder, `${qualifiedName}.aar`), "built");
+
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[shippedAar],
+			);
+		});
+
+		it("reports a scope-qualified aar only once the CLI built the plugin under that name", () => {
+			const config: IPluginBuildOptions = {
+				...setup({ addManifest: true }),
+				pluginName: scopedPluginName,
+				aarName: shortPluginName,
+			};
+			const shippedAar = path.join(pluginFolder, `${qualifiedName}.aar`);
+			fs.writeFile(shippedAar, "shipped");
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[],
+			);
+
+			writePreviousOutput(qualifiedName, "built");
+			assert.deepStrictEqual(
+				androidBuildPluginService.getShippedBuildOutputAars(config),
+				[shippedAar],
+			);
 		});
 	});
 

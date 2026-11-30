@@ -1,6 +1,6 @@
 import { assert } from "chai";
 import * as path from "path";
-import { mkdtempSync, readFileSync, realpathSync, statSync } from "fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { createHash } from "crypto";
 import Ajv2020, { ValidateFunction } from "ajv/dist/2020";
@@ -20,6 +20,7 @@ import {
 } from "../../lib/definitions/android-plugin-migrator";
 import { INativeFileHashesMemo } from "../../lib/definitions/files-hash-service";
 import { INativeScriptGradleFacts } from "../../lib/definitions/gradle-facts";
+import { toFactsPath } from "../../lib/services/android/gradle-facts";
 import * as stubs from "../stubs";
 
 const schemaPath = path.resolve(
@@ -45,6 +46,7 @@ describe("android plugin layout and Gradle facts", () => {
 	let outdatedAar: boolean;
 	let buildAarError: Error;
 	let memo: INativeFileHashesMemo;
+	let logger: stubs.LoggerStub;
 
 	const validateFacts = (() => {
 		let validate: ValidateFunction;
@@ -111,6 +113,29 @@ describe("android plugin layout and Gradle facts", () => {
 		});
 	}
 
+	function writeTempBuild(name: string, builtFor: string, content: string) {
+		const tempProjectDir = path.join(
+			projectDir,
+			"platforms",
+			"tempPlugin",
+			name,
+		);
+		fs.writeFile(
+			path.join(tempProjectDir, "build.gradle"),
+			`project.ext.PLUGIN_NAME = "${builtFor}"\n`,
+		);
+		fs.writeFile(
+			path.join(
+				tempProjectDir,
+				"build",
+				"outputs",
+				"aar",
+				`${name}-release.aar`,
+			),
+			content,
+		);
+	}
+
 	const readFacts = (): INativeScriptGradleFacts =>
 		fs.readJson(path.join(platformDir, "nativescript-gradle.json"));
 	const readDependenciesJson = () =>
@@ -168,6 +193,10 @@ describe("android plugin layout and Gradle facts", () => {
 				(<IAndroidPluginBuildService>(
 					injector.resolve("realAndroidPluginBuildService")
 				)).getStaleAars(options, dir),
+			getShippedBuildOutputAars: (options: IPluginBuildOptions) =>
+				(<IAndroidPluginBuildService>(
+					injector.resolve("realAndroidPluginBuildService")
+				)).getShippedBuildOutputAars(options),
 		});
 		injector.register(
 			"realAndroidPluginBuildService",
@@ -197,7 +226,12 @@ describe("android plugin layout and Gradle facts", () => {
 
 		fs = injector.resolve("fs");
 		memo = injector.resolve("nativeFileHashesMemo");
+		logger = injector.resolve("logger");
 		service = injector.resolve("androidProjectService");
+	});
+
+	afterEach(() => {
+		rmSync(projectDir, { recursive: true, force: true });
 	});
 
 	function addFixturePlugins() {
@@ -733,29 +767,6 @@ describe("android plugin layout and Gradle facts", () => {
 					aar,
 				);
 
-			function writeTempBuild(name: string, builtFor: string, content: string) {
-				const tempProjectDir = path.join(
-					projectDir,
-					"platforms",
-					"tempPlugin",
-					name,
-				);
-				fs.writeFile(
-					path.join(tempProjectDir, "build.gradle"),
-					`project.ext.PLUGIN_NAME = "${builtFor}"\n`,
-				);
-				fs.writeFile(
-					path.join(
-						tempProjectDir,
-						"build",
-						"outputs",
-						"aar",
-						`${name}-release.aar`,
-					),
-					content,
-				);
-			}
-
 			const prepare = () =>
 				service.beforePrepareAllPlugins(
 					createProjectData("platforms"),
@@ -852,6 +863,130 @@ describe("android plugin layout and Gradle facts", () => {
 					);
 				});
 			}
+		});
+	});
+
+	describe("aars a package ships under a name the CLI builds", () => {
+		const manifest = { "AndroidManifest.xml": "<manifest/>" };
+		const shippedWarning = (pluginName: string, file: string) =>
+			`${pluginName} ships platforms/android/${file}, which looks like an aar the NativeScript CLI builds from the plugin's sources. The CLI replaces it with its own build. Plugin authors: leave it out of the published package (package.json "files" or .npmignore).\n`;
+
+		for (const pluginBuildLocation of ["node_modules", "platforms"]) {
+			it(`warns about a shipped short-name aar of a plugin with sources (${pluginBuildLocation})`, async () => {
+				addPlugin({
+					name: "plugin-x",
+					nativeFiles: { ...manifest, "plugin_x.aar": "shipped" },
+				});
+
+				await service.beforePrepareAllPlugins(
+					createProjectData(pluginBuildLocation),
+					dependencies,
+				);
+
+				assert.equal(
+					logger.warnOutput,
+					shippedWarning("plugin-x", "plugin_x.aar"),
+				);
+			});
+		}
+
+		it("does not warn about this project's previous build of the plugin", async () => {
+			addPlugin({
+				name: "plugin-x",
+				nativeFiles: { ...manifest, "plugin_x.aar": "built" },
+			});
+			writeTempBuild("plugin_x", "plugin-x", "built");
+
+			await service.beforePrepareAllPlugins(createProjectData(), dependencies);
+
+			assert.equal(logger.warnOutput, "");
+		});
+
+		it("does not warn about the aars of a plugin without sources to build", async () => {
+			addPlugin({
+				name: "plugin-x",
+				nativeFiles: { "plugin_x.aar": "shipped", "include.gradle": "" },
+			});
+
+			await service.beforePrepareAllPlugins(createProjectData(), dependencies);
+
+			assert.equal(logger.warnOutput, "");
+		});
+
+		it('compares the package, not its copy, with the previous build in "platforms" mode', async () => {
+			addPlugin({
+				name: "plugin-x",
+				nativeFiles: { ...manifest, "plugin_x.aar": "shipped" },
+			});
+			writeTempBuild("plugin_x", "plugin-x", "built");
+			fs.writeFile(
+				path.join(
+					platformDir,
+					".ns-plugins",
+					"plugin_x",
+					"platforms",
+					"android",
+					"plugin_x.aar",
+				),
+				"built",
+			);
+
+			await service.beforePrepareAllPlugins(
+				createProjectData("platforms"),
+				dependencies,
+			);
+
+			assert.equal(
+				logger.warnOutput,
+				shippedWarning("plugin-x", "plugin_x.aar"),
+			);
+		});
+
+		it("warns once about every such aar of a plugin", async () => {
+			addPlugin({
+				name: "@foo/plugin-x",
+				nativeFiles: {
+					...manifest,
+					"plugin_x.aar": "shipped",
+					"foo_plugin_x.aar": "shipped",
+				},
+			});
+			addPlugin({ name: "plugin-x", nativeFiles: manifest });
+
+			await service.beforePrepareAllPlugins(createProjectData(), dependencies);
+
+			assert.equal(
+				logger.warnOutput,
+				`@foo/plugin-x ships platforms/android/foo_plugin_x.aar and platforms/android/plugin_x.aar, which look like aars the NativeScript CLI builds from the plugin's sources. The CLI replaces them with its own build. Plugin authors: leave them out of the published package (package.json "files" or .npmignore).\n`,
+			);
+		});
+	});
+
+	describe("toFactsPath", () => {
+		it("is relative to the facts file, with forward slashes", () => {
+			assert.equal(
+				toFactsPath(
+					"C:\\app\\platforms\\android",
+					"C:\\app\\node_modules\\x",
+					path.win32,
+				),
+				"../../node_modules/x",
+			);
+		});
+
+		it("is absolute, with forward slashes, when there is no relative path", async () => {
+			const factsPath = toFactsPath(
+				"C:\\app\\platforms\\android",
+				"D:\\shared\\node_modules\\x",
+				path.win32,
+			);
+			assert.equal(factsPath, "D:/shared/node_modules/x");
+
+			addFixturePlugins();
+			await service.beforePrepareAllPlugins(createProjectData(), dependencies);
+			const facts = readFacts();
+			facts.plugins[0].packageDir = factsPath;
+			validateFacts(facts);
 		});
 	});
 

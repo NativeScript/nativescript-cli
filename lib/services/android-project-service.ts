@@ -1107,7 +1107,54 @@ export class AndroidProjectService
 		if (dependencies) {
 			dependencies = this.filterUniqueDependencies(dependencies);
 			this.setPluginAarNames(projectData, dependencies);
+			this.warnAboutShippedBuildOutputs(projectData, dependencies);
 			return this.provideDependenciesJson(projectData, dependencies);
+		}
+	}
+
+	/**
+	 * Must run before any plugin is built: a build replaces the temp project
+	 * the package's aars are compared with, and in "node_modules" mode
+	 * overwrites the package's aar.
+	 */
+	private warnAboutShippedBuildOutputs(
+		projectData: IProjectData,
+		dependencies: IDependencyData[],
+	): void {
+		const aarNames = this.getPluginAarNames(projectData);
+		const tempPluginDirPath = this.getTempPluginDirPath(projectData);
+		for (const dep of dependencies) {
+			const aarName = aarNames.get(dep.name);
+			if (!aarName) {
+				continue;
+			}
+
+			const nativeDir = path.join(
+				dep.directory,
+				constants.PLATFORMS_DIR_NAME,
+				AndroidProjectService.ANDROID_PLATFORM_NAME,
+			);
+			const files = this.$androidPluginBuildService
+				.getShippedBuildOutputAars({
+					pluginName: dep.name,
+					aarName,
+					platformsAndroidDirPath: nativeDir,
+					aarOutputDir: nativeDir,
+					tempPluginDirPath,
+				})
+				.map(
+					(aarPath) =>
+						`${constants.PLATFORMS_DIR_NAME}/${AndroidProjectService.ANDROID_PLATFORM_NAME}/${path.basename(aarPath)}`,
+				);
+			if (files.length === 1) {
+				this.$logger.warn(
+					`${dep.name} ships ${files[0]}, which looks like an aar the NativeScript CLI builds from the plugin's sources. The CLI replaces it with its own build. Plugin authors: leave it out of the published package (package.json "files" or .npmignore).`,
+				);
+			} else if (files.length > 1) {
+				this.$logger.warn(
+					`${dep.name} ships ${files.join(" and ")}, which look like aars the NativeScript CLI builds from the plugin's sources. The CLI replaces them with its own build. Plugin authors: leave them out of the published package (package.json "files" or .npmignore).`,
+				);
+			}
 		}
 	}
 
