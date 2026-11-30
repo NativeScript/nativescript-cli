@@ -84,7 +84,7 @@ export type DeferredCommandResult =
  * facade later is a provider swap for this token, not a consumer migration.
  * Members slated for replacement keep their deprecation markers.
  */
-@Contract()
+@Contract({ name: "commandRegistry" })
 export abstract class CommandRegistry {
 	/**
 	 * @deprecated Path-based command registration; use registerDeferredCommand,
