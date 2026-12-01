@@ -54,11 +54,9 @@ repositories {
     mavenCentral()
 }
 dependencies {
-    classpath "org.nativescript:gradle-api:<version>"
+    classpath "org.nativescript:gradle-api:0.2.0"
 }
 ```
-
-(No version is published yet; this README is part of the proposal.)
 
 Pin the **lowest** version that has what you need, never a range or `+`. Every plugin in an app adds
 the library to the same classpath and Gradle keeps the highest version, which is always backwards

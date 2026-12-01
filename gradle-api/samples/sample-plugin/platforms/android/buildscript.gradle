@@ -6,5 +6,5 @@ repositories {
 }
 
 dependencies {
-    classpath "org.nativescript:gradle-api:0.1.0"
+    classpath "org.nativescript:gradle-api:0.2.0"
 }
