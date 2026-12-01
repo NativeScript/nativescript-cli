@@ -54,7 +54,7 @@
     "@types/yauzl": "2.10.3",
     "chai": "5.3.3",
     "conventional-changelog-cli": "^5.0.0",
-    "rimraf": "6.1.2",
+    "rimraf": "6.1.4",
     "typescript": "~5.9.2",
     "vitest": "^4.1.10"
   },
