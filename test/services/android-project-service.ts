@@ -1,4 +1,8 @@
 import { AndroidProjectService } from "../../lib/services/android-project-service";
+import { provide } from "../../lib/common/di";
+import { NativeFileHashesMemo } from "../../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../../lib/services/native-file-hashes-memo";
+import { AndroidPluginMirrorService } from "../../lib/contracts/internal/android-plugin-mirror-service";
 import { Yok } from "../../lib/common/yok";
 import * as stubs from "../stubs";
 import { assert } from "chai";
@@ -69,6 +73,10 @@ const createTestInjector = (): IInjector => {
 	testInjector.register("staticConfig", {
 		TRACK_FEATURE_USAGE_SETTING_NAME: "TrackFeatureUsage",
 	});
+	testInjector.register({ provide: AndroidPluginMirrorService, useValue: {} });
+	testInjector.register(
+		provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+	);
 	return testInjector;
 };
 
@@ -426,6 +434,9 @@ describe("androidProjectService plugin aar names", () => {
 			projectDir,
 			platformsDir: path.join(projectDir, "platforms"),
 			ignoredDependencies: [],
+			getAppDirectoryPath: () => path.join(projectDir, "app"),
+			getAppResourcesDirectoryPath: () =>
+				path.join(projectDir, "App_Resources"),
 		});
 	}
 
@@ -485,7 +496,13 @@ describe("androidProjectService plugin aar names", () => {
 		testInjector.register("logger", stubs.LoggerStub);
 		testInjector.register("errors", stubs.ErrorsStub);
 		testInjector.register("options", {});
-		testInjector.register("projectDataService", {});
+		testInjector.register("projectDataService", {
+			getRuntimePackage: (): null => null,
+		});
+		testInjector.register("staticConfig", { version: "9.9.9" });
+		testInjector.register(
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+		);
 		testInjector.register("nodeModulesDependenciesBuilder", {
 			getProductionDependencies: () => dependencies,
 		});
@@ -498,6 +515,7 @@ describe("androidProjectService plugin aar names", () => {
 			hasOutdatedAar: () => outdatedAar,
 			hasAarSources: (platformsAndroidDirPath: string) =>
 				fs.exists(path.join(platformsAndroidDirPath, "AndroidManifest.xml")),
+			getShippedBuildOutputAars: (): string[] => [],
 		});
 		for (const unused of [
 			"androidToolsInfo",
@@ -511,6 +529,10 @@ describe("androidProjectService plugin aar names", () => {
 		]) {
 			testInjector.register(unused, {});
 		}
+		testInjector.register({
+			provide: AndroidPluginMirrorService,
+			useValue: {},
+		});
 		testInjector.register("androidProjectService", AndroidProjectService);
 
 		fs = testInjector.resolve("fs");
@@ -590,6 +612,7 @@ describe("androidProjectService plugin aar names", () => {
 				platformsAndroidDirPath: nativeDir,
 				aarOutputDir: nativeDir,
 				tempPluginDirPath: path.join(projectDir, "platforms", "tempPlugin"),
+				gradleFactsFile: path.join(platformDir, "nativescript-gradle.json"),
 				aarName: "core",
 			},
 		]);

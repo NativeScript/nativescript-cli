@@ -1,6 +1,9 @@
+import { provideLazy } from "./common/di";
 import { injector } from "./common/yok";
 import { registerBuiltInCommand } from "./common/services/command-definition-adapter";
 import type { fontsCommandDefinition } from "./commands/fonts";
+import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
+import { NativeFileHashesMemo } from "./contracts/internal/native-file-hashes-memo";
 
 require("./common/bootstrap");
 
@@ -47,6 +50,14 @@ injector.require(
 injector.require(
 	"gradleBuildArgsService",
 	"./services/android/gradle-build-args-service",
+);
+injector.register(
+	provideLazy(
+		AndroidPluginMirrorService,
+		() =>
+			require("./services/android/android-plugin-mirror-service")
+				.AndroidPluginMirrorServiceImpl,
+	),
 );
 injector.require(
 	"androidBundleToolService",
@@ -653,6 +664,13 @@ injector.requirePublic(
 );
 
 injector.require("filesHashService", "./services/files-hash-service");
+injector.register(
+	provideLazy(
+		NativeFileHashesMemo,
+		() =>
+			require("./services/native-file-hashes-memo").NativeFileHashesMemoImpl,
+	),
+);
 injector.require("logParserService", "./services/log-parser-service");
 injector.require(
 	"iOSDebuggerPortService",

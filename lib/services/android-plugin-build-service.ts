@@ -27,6 +27,7 @@ import {
 	IAndroidPluginBuildService,
 	IPluginBuildOptions,
 	IBuildAndroidPluginData,
+	IStaleAar,
 } from "../definitions/android-plugin-migrator";
 import {
 	IFileSystem,
@@ -44,13 +45,12 @@ import * as _ from "lodash";
 import { resolvePackageJSONPath } from "@rigor789/resolve-package-path";
 import { cwd } from "process";
 
-interface IStaleAar {
-	aarPath: string;
+interface IPluginBuildRecord {
 	/**
-	 * The CLI's earlier build output the aar must match to be deleted. Absent
-	 * when the aar is deleted whatever its content.
+	 * Resolved directory the aar built from `files` was copied to.
 	 */
-	previousOutputPath?: string;
+	aarOutputDir: string;
+	files: IStringDictionary;
 }
 
 export class AndroidPluginBuildService implements IAndroidPluginBuildService {
@@ -243,24 +243,33 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		const hasAarSources = this.hasAarSources(options.platformsAndroidDirPath);
 		const aarName = this.getAarName(options);
 		const pluginTempDir = path.join(options.tempPluginDirPath, aarName);
-		const staleAars =
-			options.aarName && hasAarSources
-				? this.getStaleAars(options, aarName)
-				: [];
+		const inMirror = options.pluginBuildLocation === "platforms";
+		const findStaleAars = (dir?: string) =>
+			options.aarName && hasAarSources ? this.getStaleAars(options, dir) : [];
+		const staleAars = findStaleAars();
+		// In a mirror the leftovers are in the copy, but the sources are read from
+		// the package, whose leftovers the mirror leaves out.
+		const staleSourceAars = inMirror
+			? findStaleAars(options.platformsAndroidDirPath)
+			: staleAars;
 		const pluginSourceFileHashesInfo = await this.getSourceFilesHashes(
 			options.platformsAndroidDirPath,
 			[
 				path.join(options.platformsAndroidDirPath, `${aarName}.aar`),
-				...staleAars.map((staleAar) => staleAar.aarPath),
+				...staleSourceAars.map((staleAar) => staleAar.aarPath),
 			],
 		);
-		this.ensureStaleAarsAreBuildOutputs(options.pluginName, staleAars);
+		// The mirror is CLI-owned, so nothing in it needs the user's decision.
+		if (!inMirror) {
+			this.ensureStaleAarsAreBuildOutputs(options.pluginName, staleAars);
+		}
 
 		const shouldBuildAar = await this.shouldBuildAar({
 			hasAarSources,
 			pluginTempDir,
 			aarPath: path.join(this.getAarOutputDir(options), `${aarName}.aar`),
 			fileHashesInfo: pluginSourceFileHashesInfo,
+			options,
 		});
 
 		if (shouldBuildAar) {
@@ -283,21 +292,33 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				options.pluginName,
 				aarName,
 			);
-			await this.buildPlugin({
+			const pluginBuildData: IBuildAndroidPluginData = {
 				gradlePath: options.gradlePath,
 				gradleArgs: options.gradleArgs,
 				pluginDir: pluginTempDir,
 				pluginName: options.pluginName,
 				projectDir: options.projectDir,
-			});
-			this.$watchIgnoreListService.addFileToIgnoreList(
-				path.join(options.aarOutputDir, `${aarName}.aar`),
-			);
+			};
+			if (inMirror) {
+				pluginBuildData.pluginBuildLocation = "platforms";
+			}
+			if (options.gradleFactsFile && this.$fs.exists(options.gradleFactsFile)) {
+				pluginBuildData.gradleFactsFile = path.resolve(options.gradleFactsFile);
+			}
+			await this.buildPlugin(pluginBuildData);
+			if (!inMirror) {
+				this.$watchIgnoreListService.addFileToIgnoreList(
+					path.join(options.aarOutputDir, `${aarName}.aar`),
+				);
+			}
 			this.copyAar(aarName, pluginTempDir, options.aarOutputDir);
-			this.writePluginHashInfo(pluginSourceFileHashesInfo, pluginTempDir);
+			this.writePluginBuildRecord(pluginTempDir, {
+				aarOutputDir: path.resolve(this.getAarOutputDir(options)),
+				files: pluginSourceFileHashesInfo,
+			});
 		}
 
-		this.removeStaleAars(staleAars);
+		this.removeStaleAars(staleAars, inMirror);
 
 		return shouldBuildAar;
 	}
@@ -319,7 +340,26 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		return (
 			!this.$fs.exists(
 				path.join(this.getAarOutputDir(options), `${aarName}.aar`),
-			) || this.getStaleAars(options, aarName).length > 0
+			) ||
+			this.getStaleAars(options).length > 0 ||
+			!this.hasBuildRecordFor(options)
+		);
+	}
+
+	/**
+	 * A build deletes the record before running Gradle, so a missing record
+	 * means the last build failed or never ran. The temp project is shared by
+	 * every aarOutputDir the plugin is built into, so a record only vouches for
+	 * the aar in the dir it was last copied to.
+	 */
+	private hasBuildRecordFor(options: IPluginBuildOptions): boolean {
+		const record = this.readPluginBuildRecord(
+			path.join(options.tempPluginDirPath, this.getAarName(options)),
+			options.platformsAndroidDirPath,
+		);
+		return (
+			!!record &&
+			record.aarOutputDir === path.resolve(this.getAarOutputDir(options))
 		);
 	}
 
@@ -336,15 +376,15 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	 * every build. A package may ship a scope-qualified name itself, so that one
 	 * only counts when its temp project was built for this plugin.
 	 */
-	private getStaleAars(
+	public getStaleAars(
 		options: IPluginBuildOptions,
-		aarName: string,
+		dir: string = this.getAarOutputDir(options),
 	): IStaleAar[] {
-		const aarOutputDir = this.getAarOutputDir(options);
+		const aarName = this.getAarName(options);
 		const shortName = getShortPluginName(options.pluginName);
 		const staleAars: IStaleAar[] = [];
 		for (const candidate of getCandidateAarNames(options.pluginName)) {
-			const aarPath = path.join(aarOutputDir, `${candidate}.aar`);
+			const aarPath = path.join(dir, `${candidate}.aar`);
 			if (candidate === aarName || !this.$fs.exists(aarPath)) {
 				continue;
 			}
@@ -354,23 +394,74 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 				continue;
 			}
 
-			const tempProjectDir = path.join(options.tempPluginDirPath, candidate);
-			const previousOutputPath = path.join(
-				tempProjectDir,
-				"build",
-				"outputs",
-				"aar",
-				`${candidate}-release.aar`,
+			const previousOutputPath = this.getPreviousBuildOutput(
+				options,
+				candidate,
 			);
-			if (
-				this.$fs.exists(previousOutputPath) &&
-				this.getTempProjectPluginName(tempProjectDir) === options.pluginName
-			) {
+			if (previousOutputPath) {
 				staleAars.push({ aarPath, previousOutputPath });
 			}
 		}
 
 		return staleAars;
+	}
+
+	public getShippedBuildOutputAars(options: IPluginBuildOptions): string[] {
+		const aarName = this.getAarName(options);
+		const shortName = getShortPluginName(options.pluginName);
+		const shippedAars: string[] = [];
+		for (const candidate of _.uniq([
+			aarName,
+			...getCandidateAarNames(options.pluginName),
+		])) {
+			const aarPath = path.join(
+				options.platformsAndroidDirPath,
+				`${candidate}.aar`,
+			);
+			if (!this.$fs.exists(aarPath)) {
+				continue;
+			}
+
+			const previousOutputPath = this.getPreviousBuildOutput(
+				options,
+				candidate,
+			);
+			if (
+				previousOutputPath
+					? this.isSameFileContent(aarPath, previousOutputPath)
+					: candidate !== aarName && candidate !== shortName
+			) {
+				// Either this project's own build, or a scope-qualified aar the CLI
+				// never built for the plugin, which stays in the app as the package's.
+				continue;
+			}
+
+			shippedAars.push(aarPath);
+		}
+
+		return shippedAars;
+	}
+
+	/**
+	 * The aar the CLI last built for this plugin under `name`, if the temp
+	 * project under that name was set up for this plugin.
+	 */
+	private getPreviousBuildOutput(
+		options: IPluginBuildOptions,
+		name: string,
+	): string | null {
+		const tempProjectDir = path.join(options.tempPluginDirPath, name);
+		const previousOutputPath = path.join(
+			tempProjectDir,
+			"build",
+			"outputs",
+			"aar",
+			`${name}-release.aar`,
+		);
+		return this.$fs.exists(previousOutputPath) &&
+			this.getTempProjectPluginName(tempProjectDir) === options.pluginName
+			? previousOutputPath
+			: null;
 	}
 
 	/**
@@ -412,9 +503,11 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 	 * duplicate its classes. Only call once the aar under the current name
 	 * exists, so a failed build leaves the plugin with its previous aar.
 	 */
-	private removeStaleAars(staleAars: IStaleAar[]): void {
+	private removeStaleAars(staleAars: IStaleAar[], inMirror: boolean): void {
 		for (const { aarPath } of staleAars) {
-			this.$watchIgnoreListService.addFileToIgnoreList(aarPath);
+			if (!inMirror) {
+				this.$watchIgnoreListService.addFileToIgnoreList(aarPath);
+			}
 			this.$logger.trace(`Removing stale plugin aar ${aarPath}`);
 			this.$fs.deleteFile(aarPath);
 		}
@@ -444,12 +537,43 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		return this.$filesHashService.generateHashes(pluginNativeDataFiles);
 	}
 
-	private writePluginHashInfo(
-		fileHashesInfo: IStringDictionary,
+	private writePluginBuildRecord(
 		pluginTempDir: string,
+		record: IPluginBuildRecord,
 	): void {
 		const buildDataFile = this.getPathToPluginBuildDataFile(pluginTempDir);
-		this.$fs.writeJson(buildDataFile, fileHashesInfo);
+		this.$fs.writeJson(buildDataFile, record);
+	}
+
+	/**
+	 * Records written before the output dir was recorded hold only the hashes,
+	 * and CLIs that wrote them always built into the package's platforms/android.
+	 */
+	private readPluginBuildRecord(
+		pluginTempDir: string,
+		platformsAndroidDirPath: string,
+	): IPluginBuildRecord | null {
+		const buildDataFile = this.getPathToPluginBuildDataFile(pluginTempDir);
+		let content: any;
+		try {
+			content = this.$fs.exists(buildDataFile)
+				? this.$fs.readJson(buildDataFile)
+				: null;
+		} catch (err) {
+			this.$logger.trace(
+				`Ignoring unreadable plugin build record ${buildDataFile}: ${err}`,
+			);
+		}
+		if (!content || typeof content !== "object") {
+			return null;
+		}
+
+		return typeof content.aarOutputDir === "string" && content.files
+			? content
+			: {
+					aarOutputDir: path.resolve(platformsAndroidDirPath),
+					files: content,
+				};
 	}
 
 	private async shouldBuildAar(opts: {
@@ -457,6 +581,7 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 		pluginTempDir: string;
 		aarPath: string;
 		fileHashesInfo: IStringDictionary;
+		options: IPluginBuildOptions;
 	}): Promise<boolean> {
 		let shouldBuildAar = opts.hasAarSources;
 
@@ -465,15 +590,18 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 			this.$fs.exists(opts.pluginTempDir) &&
 			this.$fs.exists(opts.aarPath)
 		) {
-			const buildDataFile = this.getPathToPluginBuildDataFile(
+			const record = this.readPluginBuildRecord(
 				opts.pluginTempDir,
+				opts.options.platformsAndroidDirPath,
 			);
-			if (this.$fs.exists(buildDataFile)) {
-				const oldHashes = this.$fs.readJson(buildDataFile);
-				shouldBuildAar = this.$filesHashService.hasChangesInShasums(
-					oldHashes,
-					opts.fileHashesInfo,
-				);
+			if (record) {
+				shouldBuildAar =
+					record.aarOutputDir !==
+						path.resolve(this.getAarOutputDir(opts.options)) ||
+					this.$filesHashService.hasChangesInShasums(
+						record.files,
+						opts.fileHashesInfo,
+					);
 			}
 		}
 
@@ -955,6 +1083,12 @@ export class AndroidPluginBuildService implements IAndroidPluginBuildService {
 			`-PappPath=${this.$projectData.getAppDirectoryPath()}`,
 			`-PappResourcesPath=${this.$projectData.getAppResourcesDirectoryPath()}`,
 		];
+
+		if (pluginBuildSettings.gradleFactsFile) {
+			localArgs.push(
+				`-Pnativescript.factsFile=${pluginBuildSettings.gradleFactsFile}`,
+			);
+		}
 
 		if (pluginBuildSettings.gradleArgs) {
 			localArgs.push(pluginBuildSettings.gradleArgs);

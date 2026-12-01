@@ -1,5 +1,6 @@
 import { IAndroidToolsInfoData } from "../declarations";
 import { IProjectDir } from "../common/declarations";
+import { AndroidPluginBuildLocation } from "./project";
 
 interface IPluginBuildOptions extends IAndroidBuildOptions {
 	projectDir?: string;
@@ -8,6 +9,15 @@ interface IPluginBuildOptions extends IAndroidBuildOptions {
 	 * Defaults to the plugin's short name.
 	 */
 	aarName?: string;
+	/**
+	 * When `"platforms"`, `aarOutputDir` is a CLI-owned copy of the plugin's
+	 * platforms/android. Absent means `"node_modules"`.
+	 */
+	pluginBuildLocation?: AndroidPluginBuildLocation;
+	/**
+	 * The project's nativescript-gradle.json, passed to the plugin's Gradle build when it exists.
+	 */
+	gradleFactsFile?: string;
 }
 
 interface IAndroidBuildOptions {
@@ -32,6 +42,40 @@ interface IAndroidPluginBuildService {
 	 * or still holds one the CLI built under another of its candidate names.
 	 */
 	hasOutdatedAar(options: IPluginBuildOptions): boolean;
+	/**
+	 * Aars in `dir` (default: `aarOutputDir`) that the CLI built for this plugin
+	 * under another of its candidate aar names. Only meaningful for a plugin
+	 * with aar sources; aars the package ships are not included.
+	 */
+	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[];
+	/**
+	 * Aars in `platformsAndroidDirPath` under a name the CLI builds or removes
+	 * for this plugin that differ from this project's last build of it, i.e.
+	 * the package ships them. Only meaningful for a plugin with aar sources.
+	 */
+	getShippedBuildOutputAars(options: IPluginBuildOptions): string[];
+}
+
+interface IStaleAar {
+	aarPath: string;
+	/**
+	 * The CLI's earlier build output the aar must match to be deleted. Absent
+	 * when the aar is deleted whatever its content.
+	 */
+	previousOutputPath?: string;
+}
+
+interface IAndroidPluginMirror {
+	pluginName: string;
+	/**
+	 * The installed npm package.
+	 */
+	packageDir: string;
+	mirrorDir: string;
+	/**
+	 * Paths relative to the package's platforms/android that are not copied.
+	 */
+	excludedNativeFiles?: string[];
 }
 
 /**
@@ -64,4 +108,14 @@ interface IBuildAndroidPluginData extends Partial<IProjectDir> {
 	 * Optional custom Gradle arguments.
 	 */
 	gradleArgs?: string;
+
+	/**
+	 * The project's `android.pluginBuildLocation`. Absent means `"node_modules"`.
+	 */
+	pluginBuildLocation?: AndroidPluginBuildLocation;
+
+	/**
+	 * Absolute path of the project's nativescript-gradle.json, when it exists.
+	 */
+	gradleFactsFile?: string;
 }
