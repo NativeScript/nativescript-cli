@@ -59,7 +59,7 @@
     "ios-device-lib": "0.10.0",
     "ios-mobileprovision-finder": "1.2.1",
     "ios-sim-portable": "4.5.4",
-    "jimp": "1.6.1",
+    "jimp": "1.7.0",
     "lodash": "4.18.1",
     "log4js": "6.9.1",
     "marked": "15.0.12",
