@@ -7,7 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import { ErrorsStub } from "../../stubs";
 import { IInjector } from "../../../lib/common/definitions/yok";
-import { IOSDeviceTunnelService } from "../../../lib/contracts/ios-device-tunnel-service";
+import { IOSDeviceTunnelService } from "../../../lib/contracts/internal/ios-device-tunnel-service";
 import {
 	BUNDLER_APP_RESTART_REQUESTED,
 	BUNDLER_COMPILATION_COMPLETE,

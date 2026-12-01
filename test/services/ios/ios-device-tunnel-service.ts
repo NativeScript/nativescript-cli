@@ -11,10 +11,10 @@ import {
 	Errors,
 	FileSystem,
 	HostInfo,
-	IOSDeviceTunnelService,
 	Logger,
 	TempService,
 } from "../../../lib/contracts";
+import { IOSDeviceTunnelService } from "../../../lib/contracts/internal/ios-device-tunnel-service";
 import { IOSDeviceTunnelServiceImpl } from "../../../lib/services/ios/ios-device-tunnel-service";
 import { ErrorsStub, LoggerStub, TempServiceStub } from "../../stubs";
 

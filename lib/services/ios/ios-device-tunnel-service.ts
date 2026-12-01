@@ -5,7 +5,7 @@ import { inject } from "../../common/di/inject";
 import { ChildProcess } from "../../contracts/child-process";
 import { FileSystem } from "../../contracts/file-system";
 import { HostInfo } from "../../contracts/host-info";
-import { IOSDeviceTunnelService } from "../../contracts/ios-device-tunnel-service";
+import { IOSDeviceTunnelService } from "../../contracts/internal/ios-device-tunnel-service";
 import { Logger } from "../../contracts/logger";
 import { TempService } from "../../contracts/temp-service";
 import { ICleanupService } from "../../definitions/cleanup-service";

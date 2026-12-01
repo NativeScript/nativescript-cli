@@ -25,7 +25,7 @@ import {
 } from "../common/declarations";
 import { IInjector } from "../common/definitions/yok";
 import { ViteHmrPortService } from "../contracts/vite-hmr-port-service";
-import { IOSDeviceTunnelService } from "../contracts/ios-device-tunnel-service";
+import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-service";
 import { injector } from "../common/yok";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 import { inject } from "../common/di/inject";

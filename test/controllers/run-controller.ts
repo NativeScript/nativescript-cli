@@ -16,7 +16,7 @@ import { PrepareController } from "../../lib/controllers/prepare-controller";
 import { LiveSyncProcessDataService } from "../../lib/services/livesync-process-data-service";
 import { IDictionary } from "../../lib/common/declarations";
 import { IInjector } from "../../lib/common/definitions/yok";
-import { IOSDeviceTunnelService } from "../../lib/contracts/ios-device-tunnel-service";
+import { IOSDeviceTunnelService } from "../../lib/contracts/internal/ios-device-tunnel-service";
 
 let isAttachToHmrStatusCalled = false;
 let prepareData: IPrepareData = null;

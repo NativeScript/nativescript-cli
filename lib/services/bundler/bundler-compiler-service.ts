@@ -35,7 +35,7 @@ import {
 } from "../../common/declarations";
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
-import { IOSDeviceTunnelService } from "../../contracts/ios-device-tunnel-service";
+import { IOSDeviceTunnelService } from "../../contracts/internal/ios-device-tunnel-service";
 import { injector } from "../../common/yok";
 import { inject } from "../../common/di/inject";
 import {

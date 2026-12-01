@@ -1,11 +1,11 @@
-import { Contract } from "../common/di/contract";
+import { Contract } from "../../common/di/contract";
 
 /**
  * Holds the CoreDevice tunnel of a USB-connected iOS 17+ / visionOS device
  * so an app can reach the Vite dev server on the Mac over the cable, without
  * Wi-Fi or the Local Network prompt.
  */
-@Contract({ name: "iOSDeviceTunnelService" })
+@Contract()
 export abstract class IOSDeviceTunnelService {
 	/**
 	 * Opens the device's CoreDevice tunnel and keeps it up until `close` or
