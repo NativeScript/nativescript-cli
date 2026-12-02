@@ -657,7 +657,7 @@ export class Yok extends Injector implements IInjector {
 	 * runtime-traced via reportDeprecation.
 	 */
 	public get dynamicCallRegex(): RegExp {
-		return /#{([^.]+)\.([^}]+?)(\((.+)\))*}/;
+		return /#{([^.]+)\.([^}]+?)(\((.+)\))?}/;
 	}
 
 	/**

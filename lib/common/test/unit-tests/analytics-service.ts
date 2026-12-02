@@ -3,7 +3,7 @@ import { Yok } from "../../yok";
 import { AnalyticsService } from "../../../services/analytics/analytics-service";
 import { setIsInteractive } from "../../helpers";
 import { HostInfo } from "../../host-info";
-import { OsInfo } from "../../os-info";
+import { OsInfoImpl } from "../../os-info";
 import { IInjector } from "../../definitions/yok";
 import { IAnalyticsService } from "../../declarations";
 import { assert } from "chai";
@@ -87,7 +87,7 @@ function createTestInjector(testScenario: ITestScenario): IInjector {
 		ANALYTICS_EXCEPTIONS_API_KEY: "AnalyticsExceptionsAPIKey",
 	});
 	testInjector.register("hostInfo", HostInfo);
-	testInjector.register("osInfo", OsInfo);
+	testInjector.register("osInfo", OsInfoImpl);
 	testInjector.register(
 		"userSettingsService",
 		new UserSettingsServiceStub(

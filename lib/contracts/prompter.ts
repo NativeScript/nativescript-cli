@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type {
 	IAllowEmpty,
 	IPrompterOptions,
@@ -8,7 +8,7 @@ import type {
 /**
  * Asks the user questions on the terminal.
  */
-@Contract({ name: "prompter" })
+@LegacyContract({ name: "prompter" })
 export abstract class Prompter {
 	/** Closes the Ctrl+C reader the prompter installs on stdin. */
 	abstract dispose(): void;

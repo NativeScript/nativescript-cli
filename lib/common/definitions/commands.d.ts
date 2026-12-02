@@ -16,6 +16,8 @@ interface ICommand extends ICommandOptions {
 	/** @deprecated Declared here, referenced nowhere. */
 	completionData?: string[];
 	dashedOptions?: IDictionary<IDashedOption>;
+	/** The option groups the command lists. */
+	optionGroups?: readonly object[];
 	isHierarchicalCommand?: boolean;
 
 	/**

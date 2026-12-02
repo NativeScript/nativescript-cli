@@ -3,10 +3,16 @@ import { Configurations } from "../../common/constants";
 import { IGradleBuildArgsService } from "../../definitions/gradle";
 import { IAndroidBuildData } from "../../definitions/build";
 import { IHooksService, IAnalyticsService } from "../../common/declarations";
+import { inject } from "../../common/di";
 import { injector } from "../../common/yok";
-import { IProjectDataService } from "../../definitions/project";
+import { FileSystem } from "../../contracts/file-system";
+import { IProjectData, IProjectDataService } from "../../definitions/project";
+import { PlatformTypes } from "../../constants";
+import { getGradleFactsFilePath } from "./gradle-facts";
 
 export class GradleBuildArgsService implements IGradleBuildArgsService {
+	private fs = inject(FileSystem);
+
 	constructor(
 		private $hooksService: IHooksService,
 		private $analyticsService: IAnalyticsService,
@@ -55,6 +61,12 @@ export class GradleBuildArgsService implements IGradleBuildArgsService {
 			`-PappPath=${projectData.getAppDirectoryPath()}`,
 			`-PappResourcesPath=${projectData.getAppResourcesDirectoryPath()}`,
 		);
+
+		const factsFile = this.getGradleFactsFile(projectData, buildData);
+		if (factsFile) {
+			args.push(`-Pnativescript.factsFile=${factsFile}`);
+		}
+
 		if (buildData.gradleArgs) {
 			args.push(buildData.gradleArgs);
 		}
@@ -70,6 +82,22 @@ export class GradleBuildArgsService implements IGradleBuildArgsService {
 		}
 
 		return args;
+	}
+
+	private getGradleFactsFile(
+		projectData: IProjectData,
+		buildData: IAndroidBuildData,
+	): string | null {
+		const platformDir =
+			buildData.hostProjectPath ||
+			(projectData.platformsDir &&
+				path.join(projectData.platformsDir, PlatformTypes.android));
+		if (!platformDir) {
+			return null;
+		}
+
+		const factsFile = getGradleFactsFilePath(platformDir);
+		return this.fs.exists(factsFile) ? factsFile : null;
 	}
 
 	private getBuildLoggingArgs(): string[] {

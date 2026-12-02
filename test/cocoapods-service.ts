@@ -810,6 +810,66 @@ end`,
 				);
 			});
 		});
+
+		describe("when the plugin path contains regular expression characters", () => {
+			const pnpmPluginData: any = {
+				name: "plugin1",
+				pluginPlatformsFolderPath: () =>
+					"node_modules/.pnpm/plugin1@1.0.0_a+b(peer@2.0.0)/pluginPlatformsFolderPath",
+			};
+
+			const projectPodfileWithHeader = (headerPath: string) => `use_frameworks!
+
+target "projectName" do
+# Begin Podfile - ${headerPath}
+
+pod 'GoogleAnalytics', '~> 3.1'
+
+# End Podfile
+
+end`;
+
+			it("removes the Podfile section added for the plugin", async () => {
+				const pluginPodfilePath =
+					cocoapodsService.getPluginPodfilePath(pnpmPluginData);
+				mockFileSystem(testInjector, "pod 'GoogleAnalytics', '~> 3.1'");
+				await cocoapodsService.applyPodfileToProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					mockPlatformData,
+				);
+				assert.include(newPodfileContent, pluginPodfilePath);
+
+				cocoapodsService.removePodfileFromProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					nativeProjectPath,
+				);
+
+				assert.isNull(newPodfileContent);
+			});
+
+			it("removes a Podfile section whose header has + escaped", async () => {
+				const pluginPodfilePath =
+					cocoapodsService.getPluginPodfilePath(pnpmPluginData);
+				mockFileSystem(
+					testInjector,
+					"",
+					projectPodfileWithHeader(pluginPodfilePath.split("+").join("\\+")),
+				);
+
+				cocoapodsService.removePodfileFromProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					nativeProjectPath,
+				);
+
+				assert.isNull(newPodfileContent);
+			});
+		});
 	});
 
 	describe("executePodInstall", () => {

@@ -339,12 +339,9 @@ end`.trim();
 
 		extensionsPodfile.forEach(({ targetName, podfilePath }) => {
 			// Remove the data between #Begin Podfile and #EndPodfile
-			const regExpToRemove = new RegExp(
-				`${this.getExtensionPodfileHeader(
-					podfilePath,
-					targetName,
-				)}[\\s\\S]*?${this.getExtensionPodfileEnd()}`,
-				"mg",
+			const regExpToRemove = this.getPodfileSectionRegExp(
+				this.getExtensionPodfileHeader(podfilePath, targetName),
+				this.getExtensionPodfileEnd(),
 			);
 			projectPodFileContent = projectPodFileContent.replace(regExpToRemove, "");
 
@@ -448,11 +445,9 @@ end`.trim();
 				this.getProjectPodfilePath(projectRoot),
 			);
 			// Remove the data between #Begin Podfile and #EndPodfile
-			const regExpToRemove = new RegExp(
-				`${this.getPluginPodfileHeader(
-					podfilePath,
-				)}[\\s\\S]*?${this.getPluginPodfileEnd()}`,
-				"mg",
+			const regExpToRemove = this.getPodfileSectionRegExp(
+				this.getPluginPodfileHeader(podfilePath),
+				this.getPluginPodfileEnd(),
 			);
 			projectPodFileContent = projectPodFileContent.replace(regExpToRemove, "");
 			projectPodFileContent = this.removePostInstallHook(
@@ -655,9 +650,16 @@ end`.trim();
 	}
 
 	private getPluginPodfileHeader(pluginPodFilePath: string): string {
-		// escape special + from the podfile path (pnpm)
-		pluginPodFilePath = pluginPodFilePath.replace(/\+/g, "\\+");
 		return `# Begin Podfile - ${pluginPodFilePath}`;
+	}
+
+	private getPodfileSectionRegExp(header: string, end: string): RegExp {
+		// Podfiles written by older CLI versions have "+" in the header path escaped as "\+".
+		const headerPattern = header
+			.split("+")
+			.map((part) => regExpEscape(part))
+			.join("\\\\?\\+");
+		return new RegExp(`${headerPattern}[\\s\\S]*?${regExpEscape(end)}`, "mg");
 	}
 
 	private getPluginPodfileEnd(): string {

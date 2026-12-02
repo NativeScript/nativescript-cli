@@ -67,6 +67,10 @@ import {
 	IOS_MAC_BUILD_DIR_NAME,
 	iOSRuntimeCanRunOnMac,
 } from "../common/mobile/ios/mac/ios-mac-constants";
+import {
+	metadataSectionFlag,
+	setMetadataSectionFlag,
+} from "./ios/embed-metadata-linker-flag";
 
 interface INativeSourceCodeGroup {
 	name: string;
@@ -836,10 +840,9 @@ export class IOSProjectService
 					this.$options.hostProjectPath,
 					buildFolderPath,
 				);
-				project.addToOtherLinkerFlags(
-					JSON.stringify(
-						`-sectcreate __DATA __TNSMetadata "${metadataPath}/metadata-arm64.bin"`,
-					),
+				setMetadataSectionFlag(
+					project,
+					metadataSectionFlag(`${metadataPath}/metadata-arm64.bin`),
 				);
 
 				// // no shorthand way to get UUID of build phase that i can tell
@@ -873,8 +876,8 @@ export class IOSProjectService
 
 				this.savePbxProj(project, projectData);
 			} catch (err) {
-				this.$logger.trace(
-					"Error adding NativeScript group to host project",
+				this.$logger.error(
+					`Error adding the NativeScript group to the host project ${this.$options.hostProjectPath}. The host project may be left partially configured.`,
 					err,
 				);
 			}

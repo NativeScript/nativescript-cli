@@ -1,6 +1,6 @@
 import * as constants from "../constants";
 import * as path from "path";
-import simpleGit, { SimpleGit } from "simple-git";
+import { simpleGit, SimpleGit } from "simple-git";
 import { exported } from "../common/decorators";
 import { Hooks } from "../constants";
 import { performanceLog } from "../common/decorators";

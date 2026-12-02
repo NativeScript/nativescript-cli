@@ -10,6 +10,7 @@ import type { Errors } from "../contracts/errors";
 import type { FileSystem } from "../contracts/file-system";
 import type { HostInfo } from "../contracts/host-info";
 import type { HttpClient } from "../contracts/http-client";
+import type { OsInfo } from "../contracts/internal/os-info";
 
 // tslint:disable-next-line:interface-name
 interface Object {
@@ -1132,34 +1133,8 @@ interface IDependencyInformation {
 	saveInDependencies?: boolean;
 }
 
-/**
- * Describes operating system-related utility methods
- */
-interface IOsInfo {
-	/**
-	 * Returns a string identifying the operating system name.
-	 * @return {string} A string identifying the operating system name.
-	 */
-	type(): string;
-
-	/**
-	 * Returns a string identifying the operating system release.
-	 * @return {string} A string identifying the operating system release.
-	 */
-	release(): string;
-
-	/**
-	 * Returns a string identifying the operating system bitness.
-	 * @return {string} A string identifying the operating system bitness.
-	 */
-	arch(): string;
-
-	/**
-	 * Returns a string identifying the operating system platform.
-	 * @return {string} A string identifying the operating system platform.
-	 */
-	platform(): string;
-}
+/** @deprecated Kept so existing annotations compile; use the {@link OsInfo} contract. */
+interface IOsInfo extends OsInfo {}
 
 interface IPromiseActions<T> {
 	resolve(value?: T | PromiseLike<T>): void;
