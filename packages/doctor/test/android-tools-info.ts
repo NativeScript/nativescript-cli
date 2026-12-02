@@ -157,35 +157,50 @@ describe("androidToolsInfo", () => {
 			assert.deepEqual(supportedTargets, expectedTargets);
 		};
 
-		it.each(["catalog:", "catalog:mobile"])(
-			"reads the installed Android runtime for %s",
-			(specifier) => {
-				const projectDir = mkdtempSync(join(tmpdir(), "doctor-catalog-"));
-				try {
-					const runtimeDir = join(projectDir, "node_modules", "@nativescript", "android");
-					mkdirSync(runtimeDir, { recursive: true });
-					writeFileSync(
-						join(projectDir, "package.json"),
-						JSON.stringify({ devDependencies: { "@nativescript/android": specifier } }),
-					);
-					writeFileSync(join(runtimeDir, "package.json"), JSON.stringify({ version: "8.1.0" }));
-					const childProcess = new ChildProcess();
-					const distTags = vi.spyOn(childProcess, "execSync").mockReturnValue("{}");
-					const hostInfo = new HostInfo(new WinReg());
-					const info = new AndroidToolsInfo(
-						childProcess,
-						new FileSystem(),
-						hostInfo,
-						new Helpers(hostInfo),
-					);
-					const targets = info.getSupportedTargets(projectDir);
-					assert.equal(targets[targets.length - 1], "android-30");
-					assert.lengthOf(distTags.mock.calls, 0);
-				} finally {
-					rmSync(projectDir, { recursive: true, force: true });
-				}
-			},
-		);
+		it.each([
+			"catalog:",
+			"catalog:mobile",
+			"workspace:*",
+			"file:../android",
+			"^8.0.0",
+		])("reads the installed Android runtime for %s", (specifier) => {
+			const projectDir = mkdtempSync(join(tmpdir(), "doctor-runtime-"));
+			try {
+				const runtimeDir = join(
+					projectDir,
+					"node_modules",
+					"@nativescript",
+					"android",
+				);
+				mkdirSync(runtimeDir, { recursive: true });
+				writeFileSync(
+					join(projectDir, "package.json"),
+					JSON.stringify({
+						devDependencies: { "@nativescript/android": specifier },
+					}),
+				);
+				writeFileSync(
+					join(runtimeDir, "package.json"),
+					JSON.stringify({ version: "8.1.0" }),
+				);
+				const childProcess = new ChildProcess();
+				const distTags = vi
+					.spyOn(childProcess, "execSync")
+					.mockReturnValue("{}");
+				const hostInfo = new HostInfo(new WinReg());
+				const info = new AndroidToolsInfo(
+					childProcess,
+					new FileSystem(),
+					hostInfo,
+					new Helpers(hostInfo),
+				);
+				const targets = info.getSupportedTargets(projectDir);
+				assert.equal(targets[targets.length - 1], "android-30");
+				assert.lengthOf(distTags.mock.calls, 0);
+			} finally {
+				rmSync(projectDir, { recursive: true, force: true });
+			}
+		});
 
 		it("runtime 6.0.0 should support android-17 - android-28", () => {
 			assertSupportedTargets(
