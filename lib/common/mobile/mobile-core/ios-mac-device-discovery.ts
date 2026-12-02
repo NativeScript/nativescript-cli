@@ -1,6 +1,10 @@
 import { DeviceDiscovery } from "./device-discovery";
 import { IIOSMacHardware, IOSMacDevice } from "../ios/mac/ios-mac-device";
-import { IOS_MAC_DEVICE_ALIAS } from "../ios/mac/ios-mac-constants";
+import {
+	IOS_MAC_DEVICE_ALIAS,
+	IOS_MAC_DEVICE_DISPLAY_NAME,
+} from "../ios/mac/ios-mac-constants";
+import { isNumberWithoutExponent } from "../../helpers";
 import { IChildProcess, IHostInfo } from "../../declarations";
 import { IInjector } from "../../definitions/yok";
 import { IOptions } from "../../../declarations";
@@ -49,10 +53,14 @@ export class IOSMacDeviceDiscovery extends DeviceDiscovery {
 			return;
 		}
 
+		// A numeric --device is an index into the `ns devices` list, which
+		// includes the Mac, so the Mac must be present for indexes to line up.
 		const requested = options?.deviceId ?? this.$options.device;
 		const isRequested =
 			requested === IOS_MAC_DEVICE_ALIAS ||
-			requested === hardware.provisioningUDID;
+			requested === IOS_MAC_DEVICE_DISPLAY_NAME ||
+			requested === hardware.provisioningUDID ||
+			isNumberWithoutExponent(requested);
 		if (!options?.fullDiscovery && !isRequested) {
 			return;
 		}
@@ -66,11 +74,13 @@ export class IOSMacDeviceDiscovery extends DeviceDiscovery {
 			return this.hardware;
 		}
 
-		this.hardware = null;
 		try {
 			// Intel Macs can't run iOS apps; Rosetta hides arm64 from process.arch.
-			const arm64 = await this.$childProcess.exec("sysctl -n hw.optional.arm64");
+			const arm64 = await this.$childProcess.exec(
+				"sysctl -n hw.optional.arm64",
+			);
 			if (arm64.toString().trim() !== "1") {
+				this.hardware = null;
 				return this.hardware;
 			}
 
@@ -87,18 +97,19 @@ export class IOSMacDeviceDiscovery extends DeviceDiscovery {
 			)
 				.toString()
 				.trim();
-			if (info?.provisioning_UDID) {
-				this.hardware = {
-					provisioningUDID: info.provisioning_UDID,
-					model: info.machine_model || "Mac",
-					osVersion,
-				};
-			}
+			this.hardware = info?.provisioning_UDID
+				? {
+						provisioningUDID: info.provisioning_UDID,
+						model: info.machine_model || "Mac",
+						osVersion,
+					}
+				: null;
+			return this.hardware;
 		} catch (err) {
+			// Not cached, so a later lookup retries.
 			this.$logger.trace(`Unable to read this Mac's hardware info: ${err}`);
+			return null;
 		}
-
-		return this.hardware;
 	}
 }
 

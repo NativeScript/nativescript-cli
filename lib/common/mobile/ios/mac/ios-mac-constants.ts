@@ -5,6 +5,8 @@ import * as semver from "semver";
  */
 export const IOS_MAC_DEVICE_ALIAS = "mac";
 
+export const IOS_MAC_DEVICE_DISPLAY_NAME = "My Mac (Designed for iPad)";
+
 /**
  * Mac builds get their own folder under DerivedData's Build/Products. They use
  * the iphoneos SDK like phone builds, and .nsbuildinfo only records prepare

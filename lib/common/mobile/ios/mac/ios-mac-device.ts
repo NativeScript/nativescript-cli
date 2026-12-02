@@ -17,6 +17,7 @@ import { IProjectDataService } from "../../../../definitions/project";
 import {
 	IOS_MAC_BUILD_DIR_NAME,
 	IOS_MAC_DEVICE_ALIAS,
+	IOS_MAC_DEVICE_DISPLAY_NAME,
 } from "./ios-mac-constants";
 
 export interface IIOSMacHardware {
@@ -54,15 +55,14 @@ export class IOSMacDevice extends IOSDeviceBase {
 		protected $logger: ILogger,
 	) {
 		super();
-		this.applicationManager = this.$injector.resolve(
-			IOSMacApplicationManager,
-			{ device: this },
-		);
+		this.applicationManager = this.$injector.resolve(IOSMacApplicationManager, {
+			device: this,
+		});
 		this.fileSystem = this.$injector.resolve(IOSMacFileSystem);
 		this.deviceInfo = {
 			imageIdentifier: IOS_MAC_DEVICE_ALIAS,
 			identifier: hardware.provisioningUDID,
-			displayName: "My Mac (Designed for iPad)",
+			displayName: IOS_MAC_DEVICE_DISPLAY_NAME,
 			model: hardware.model,
 			version: hardware.osVersion,
 			vendor: "Apple",
@@ -135,13 +135,15 @@ export class IOSMacDevice extends IOSDeviceBase {
 		// trailing newline as a partial line, so the newline is put back.
 		for (const stream of [this.logProcess.stdout, this.logProcess.stderr]) {
 			if (stream) {
-				readline.createInterface({ input: stream }).on("line", (line) =>
-					this.$deviceLogProvider.logData(
-						`${line}\n`,
-						this.$devicePlatformsConstants.iOS,
-						this.deviceInfo.identifier,
-					),
-				);
+				readline
+					.createInterface({ input: stream })
+					.on("line", (line) =>
+						this.$deviceLogProvider.logData(
+							`${line}\n`,
+							this.$devicePlatformsConstants.iOS,
+							this.deviceInfo.identifier,
+						),
+					);
 			}
 		}
 		this.logProcess.once("error", (err) =>

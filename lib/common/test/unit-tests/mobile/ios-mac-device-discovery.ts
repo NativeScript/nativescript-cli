@@ -22,7 +22,9 @@ function createTestInjector(opts: {
 	arm64?: boolean;
 	isDarwin?: boolean;
 	device?: string;
+	profilerFailures?: number;
 }): IInjector {
+	let profilerFailures = opts.profilerFailures ?? 0;
 	const injector = new Yok();
 	injector.register("injector", injector);
 	injector.register("fs", FileSystemStub);
@@ -49,6 +51,10 @@ function createTestInjector(opts: {
 				return opts.arm64 === false ? "0\n" : "1\n";
 			}
 			if (command.startsWith("system_profiler")) {
+				if (profilerFailures > 0) {
+					profilerFailures--;
+					throw new Error("system_profiler failed");
+				}
 				return JSON.stringify({
 					SPHardwareDataType: [
 						{ provisioning_UDID: provisioningUDID, machine_model: "Mac15,8" },
@@ -90,8 +96,13 @@ describe("iOSMacDeviceDiscovery", () => {
 		assert.equal(device.deviceInfo.platform, "iOS");
 	});
 
-	it("adds the Mac when --device is mac or its UDID", async () => {
-		for (const deviceOption of ["mac", provisioningUDID]) {
+	it("adds the Mac when --device is mac, its UDID, its name or an index", async () => {
+		for (const deviceOption of [
+			"mac",
+			provisioningUDID,
+			"My Mac (Designed for iPad)",
+			"1",
+		]) {
 			const found = await discover(
 				createTestInjector({ device: deviceOption }),
 				{ platform: "ios" },
@@ -105,6 +116,27 @@ describe("iOSMacDeviceDiscovery", () => {
 			platform: "ios",
 			deviceId: "mac",
 		});
+		assert.lengthOf(found, 1);
+	});
+
+	it("retries a hardware lookup that failed", async () => {
+		const injector = createTestInjector({ profilerFailures: 1 });
+		const discovery = injector.resolve<IOSMacDeviceDiscovery>(
+			"iOSMacDeviceDiscovery",
+		);
+		const found: Mobile.IDevice[] = [];
+		discovery.on(DeviceDiscoveryEventNames.DEVICE_FOUND, (d: Mobile.IDevice) =>
+			found.push(d),
+		);
+		const options = <Mobile.IDeviceLookingOptions>{
+			platform: "ios",
+			deviceId: "mac",
+		};
+
+		await discovery.startLookingForDevices(options);
+		assert.lengthOf(found, 0);
+
+		await discovery.startLookingForDevices(options);
 		assert.lengthOf(found, 1);
 	});
 
@@ -125,7 +157,11 @@ describe("iOSMacDeviceDiscovery", () => {
 				createTestInjector(injectorOptions),
 				lookingOptions,
 			);
-			assert.lengthOf(found, 0, JSON.stringify([injectorOptions, lookingOptions]));
+			assert.lengthOf(
+				found,
+				0,
+				JSON.stringify([injectorOptions, lookingOptions]),
+			);
 		}
 	});
 });

@@ -304,19 +304,25 @@ export class LiveSyncCommandHelper implements ILiveSyncCommandHelper {
 
 		await this.$deployController.deploy({ deviceDescriptors });
 
-		for (const deviceDescriptor of deviceDescriptors) {
-			const device = this.$devicesService.getDeviceByIdentifier(
-				deviceDescriptor.identifier,
-			);
-			await device.applicationManager.startApplication({
-				appId:
-					this.$projectData.projectIdentifiers[
-						device.deviceInfo.platform.toLowerCase()
-					],
-				projectName: this.$projectData.projectName,
-				projectDir: this.$projectData.projectDir,
-			});
-		}
+		// Same device selection as deploy, so a --device run launches only the
+		// device that received the app.
+		await this.$devicesService.execute(
+			(device: Mobile.IDevice) =>
+				device.applicationManager.startApplication({
+					appId:
+						this.$projectData.projectIdentifiers[
+							device.deviceInfo.platform.toLowerCase()
+						],
+					projectName: this.$projectData.projectName,
+					projectDir: this.$projectData.projectDir,
+				}),
+			(device: Mobile.IDevice) =>
+				_.some(
+					deviceDescriptors,
+					(deviceDescriptor) =>
+						deviceDescriptor.identifier === device.deviceInfo.identifier,
+				),
+		);
 	}
 
 	public async stop() {
