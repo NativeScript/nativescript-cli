@@ -1688,6 +1688,20 @@ describe("embed metadata linker flag", () => {
 		}
 	});
 
+	it("does not add $(inherited) to a host that left it out", async () => {
+		const unrelated = JSON.stringify("-ObjC");
+		const { prepare, flagsOfTarget, seedFlags } = setup();
+		seedFlags([unrelated]);
+
+		await prepare();
+
+		for (const flags of flagsOfTarget()) {
+			assert.lengthOf(metadataDirectives(flags), 1);
+			assert.include(flags, unrelated);
+			assert.notInclude(flags, '"$(inherited)"');
+		}
+	});
+
 	it("preserves repeated whitespace in unrelated flag arguments when stripping a directive", async () => {
 		const combined = JSON.stringify(
 			'-force_load "libs/My  Library.a" -sectcreate __DATA __TNSMetadata "../embedHost/metadata-arm64.bin"',
@@ -1699,10 +1713,7 @@ describe("embed metadata linker flag", () => {
 
 		for (const flags of flagsOfTarget()) {
 			assert.lengthOf(metadataDirectives(flags), 1);
-			assert.include(
-				flags,
-				JSON.stringify('-force_load "libs/My  Library.a"'),
-			);
+			assert.include(flags, JSON.stringify('-force_load "libs/My  Library.a"'));
 		}
 	});
 
@@ -1726,8 +1737,7 @@ describe("embed metadata linker flag", () => {
 		(<any>testInjector.resolve("options")).hostProjectPath = mkdtempSync(
 			path.join(tmpdir(), "embedMetadataBrokenHost-"),
 		);
-		// The host project's pbxproj exists but the group cannot be added to it —
-		// the failure mode that used to leave a half-configured host.
+		// The host project's pbxproj exists but the group cannot be added to it.
 		testInjector.resolve("xcprojService").findXcodeProject = () =>
 			(<any>testInjector.resolve("options")).hostProjectPath;
 		(<any>iOSProjectService).createPbxProj = (): any => ({

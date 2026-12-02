@@ -1,17 +1,7 @@
 /**
- * Keeps the host project's `-sectcreate __DATA __TNSMetadata` linker flag in a
- * sane state when a project is prepared for embedding.
- *
- * `ns embed ios` forces a prepare on every run, and `addToOtherLinkerFlags`
- * appends unconditionally — so every run added another copy of the directive,
- * and `ld` concatenates the referenced files, growing the host executable by a
- * full metadata copy (roughly 9–12 MB) per run. The runtime only reads from the
- * start of the section, which is why the extra copies went unnoticed.
- *
- * The flag therefore has to be set, not appended: drop every existing metadata
- * directive (stale ones naming another architecture or path, plus duplicates
- * left by earlier runs), keep all other linker flags intact, and append the
- * wanted directive once.
+ * `ld` accepts a repeated `-sectcreate` for the same section and concatenates
+ * the files, so the metadata directive must be set, never appended: each extra
+ * copy adds a full metadata file to the host executable.
  */
 
 /**
@@ -115,14 +105,10 @@ export function setMetadataSectionFlag(project: any, flag: string): void {
 			}
 		}
 
-		// The host's flags are usually inherited from an xcconfig file, so
-		// `$(inherited)` has to stay in the list; `addToOtherLinkerFlags` seeds it
-		// the same way whenever the setting is missing.
-		const hasInherited = kept.some(
-			(entry) => typeof entry === "string" && entry.includes(INHERITED),
-		);
-		if (!hasInherited) {
-			kept.unshift(JSON.stringify(INHERITED));
+		// Seed `$(inherited)` only when nothing else is set, as
+		// `addToOtherLinkerFlags` does: a host that left it out did so on purpose.
+		if (kept.length === 0) {
+			kept.push(JSON.stringify(INHERITED));
 		}
 
 		kept.push(flag);

@@ -794,10 +794,6 @@ export class IOSProjectService
 					this.$options.hostProjectPath,
 					buildFolderPath,
 				);
-				// Set the directive rather than append it: an embed forces a prepare
-				// on every run, so appending left one more copy in OTHER_LDFLAGS per
-				// run, and the linker concatenates the referenced files, adding a
-				// full metadata file to the host executable each time.
 				setMetadataSectionFlag(
 					project,
 					metadataSectionFlag(`${metadataPath}/metadata-arm64.bin`),
@@ -834,9 +830,6 @@ export class IOSProjectService
 
 				this.savePbxProj(project, projectData);
 			} catch (err) {
-				// A failure here leaves the host project partially set up — the
-				// NativeScript group may exist without its linker flag. Trace-only
-				// logging hid that, so surface it as an error.
 				this.$logger.error(
 					`Error adding the NativeScript group to the host project ${this.$options.hostProjectPath}. The host project may be left partially configured.`,
 					err,
