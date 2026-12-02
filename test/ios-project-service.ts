@@ -1688,6 +1688,24 @@ describe("embed metadata linker flag", () => {
 		}
 	});
 
+	it("preserves repeated whitespace in unrelated flag arguments when stripping a directive", async () => {
+		const combined = JSON.stringify(
+			'-force_load "libs/My  Library.a" -sectcreate __DATA __TNSMetadata "../embedHost/metadata-arm64.bin"',
+		);
+		const { prepare, flagsOfTarget, seedFlags } = setup();
+		seedFlags(['"$(inherited)"', combined]);
+
+		await prepare();
+
+		for (const flags of flagsOfTarget()) {
+			assert.lengthOf(metadataDirectives(flags), 1);
+			assert.include(
+				flags,
+				JSON.stringify('-force_load "libs/My  Library.a"'),
+			);
+		}
+	});
+
 	it("reports a broken host project instead of hiding it at trace level", async () => {
 		const logged: any[] = [];
 		const testInjector = createTestInjector(

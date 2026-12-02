@@ -40,12 +40,23 @@ export function metadataSectionFlag(metadataFilePath: string): string {
  * so unrelated spacing is never rewritten.
  */
 function stripMetadataDirectives(entry: string): string {
-	const without = entry.replace(METADATA_DIRECTIVE, " ");
-	if (without === entry) {
+	const directiveWithSurroundingSpace = new RegExp(
+		`([ \\t]*)${METADATA_DIRECTIVE.source}([ \\t]*)`,
+		"g",
+	);
+	let matched = false;
+	const without = entry.replace(
+		directiveWithSurroundingSpace,
+		(_match, before: string, after: string) => {
+			matched = true;
+			return before && after ? " " : "";
+		},
+	);
+	if (!matched) {
 		return entry;
 	}
 
-	return without.replace(/[ \t]{2,}/g, " ").trim();
+	return without.trim();
 }
 
 /** True when an entry held nothing but the directive once it was removed. */
