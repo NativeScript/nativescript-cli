@@ -140,6 +140,26 @@ describe("iOSMacDeviceDiscovery", () => {
 		assert.lengthOf(found, 1);
 	});
 
+	it("reports the Mac once when lookups overlap", async () => {
+		const discovery = createTestInjector({}).resolve<IOSMacDeviceDiscovery>(
+			"iOSMacDeviceDiscovery",
+		);
+		const found: Mobile.IDevice[] = [];
+		discovery.on(DeviceDiscoveryEventNames.DEVICE_FOUND, (d: Mobile.IDevice) =>
+			found.push(d),
+		);
+		const options = <Mobile.IDeviceLookingOptions>{
+			platform: "ios",
+			deviceId: "mac",
+		};
+
+		await Promise.all([
+			discovery.startLookingForDevices(options),
+			discovery.startLookingForDevices(options),
+		]);
+		assert.lengthOf(found, 1);
+	});
+
 	it("leaves the Mac out of a run that doesn't name it", async () => {
 		const found = await discover(createTestInjector({}), { platform: "ios" });
 		assert.lengthOf(found, 0);

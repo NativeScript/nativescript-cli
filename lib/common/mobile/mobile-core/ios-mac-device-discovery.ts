@@ -49,7 +49,8 @@ export class IOSMacDeviceDiscovery extends DeviceDiscovery {
 		}
 
 		const hardware = await this.getHardware();
-		if (!hardware) {
+		// An overlapping lookup may have added the Mac during the await.
+		if (!hardware || this.isDeviceAdded) {
 			return;
 		}
 
