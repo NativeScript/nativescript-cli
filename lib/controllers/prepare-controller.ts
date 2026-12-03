@@ -11,6 +11,7 @@ import {
 import { cache, performanceLog } from "../common/decorators";
 import { hook } from "../common/helpers";
 import { injector } from "../common/yok";
+import { IOS_LOG_FORMAT } from "../common/mobile/ios/ios-log-entry";
 import {
 	AnalyticsEventLabelDelimiter,
 	BUNDLER_COMPILATION_COMPLETE,
@@ -44,6 +45,8 @@ import { resolvePackageJSONPath } from "@rigor789/resolve-package-path";
 
 interface IPlatformWatcherData {
 	hasWebpackCompilerProcess: boolean;
+	/** Kept per platform: one process watches several of them at a time. */
+	bundlerCompilerHandler: (data: any) => void;
 	nativeFilesWatcher: FSWatcher;
 	prepareArguments: {
 		prepareData: IPrepareData;
@@ -59,7 +62,6 @@ export class PrepareController
 	private watchersData: IDictionary<IDictionary<IPlatformWatcherData>> = {};
 	private isInitialPrepareReady = false;
 	private persistedData: IFilesChangeEventData[] = [];
-	private webpackCompilerHandler: any = null;
 	private pausedFileWatch: boolean = false;
 
 	constructor(
@@ -126,13 +128,18 @@ export class PrepareController
 			this.watchersData[projectDir][platformLowerCase].hasWebpackCompilerProcess
 		) {
 			await this.$bundlerCompilerService.stopBundlerCompiler(platformLowerCase);
-			this.$bundlerCompilerService.removeListener(
-				BUNDLER_COMPILATION_COMPLETE,
-				this.webpackCompilerHandler,
-			);
 			this.watchersData[projectDir][
 				platformLowerCase
 			].hasWebpackCompilerProcess = false;
+		}
+
+		const watcherData = this.watchersData?.[projectDir]?.[platformLowerCase];
+		if (watcherData?.bundlerCompilerHandler) {
+			this.$bundlerCompilerService.removeListener(
+				BUNDLER_COMPILATION_COMPLETE,
+				watcherData.bundlerCompilerHandler,
+			);
+			watcherData.bundlerCompilerHandler = null;
 		}
 	}
 
@@ -237,6 +244,7 @@ export class PrepareController
 			] = {
 				nativeFilesWatcher: null,
 				hasWebpackCompilerProcess: false,
+				bundlerCompilerHandler: null,
 				prepareArguments: {
 					platformData,
 					projectData,
@@ -303,15 +311,17 @@ export class PrepareController
 				}
 			};
 
-			this.webpackCompilerHandler = handler.bind(this);
+			const watcherData =
+				this.watchersData[projectData.projectDir][
+					platformData.platformNameLowerCase
+				];
+			watcherData.bundlerCompilerHandler = handler.bind(this);
 			this.$bundlerCompilerService.on(
 				BUNDLER_COMPILATION_COMPLETE,
-				this.webpackCompilerHandler,
+				watcherData.bundlerCompilerHandler,
 			);
 
-			this.watchersData[projectData.projectDir][
-				platformData.platformNameLowerCase
-			].hasWebpackCompilerProcess = true;
+			watcherData.hasWebpackCompilerProcess = true;
 			await this.$bundlerCompilerService.compileWithWatch(
 				platformData,
 				projectData,
@@ -332,6 +342,7 @@ export class PrepareController
 			newNativeWatchStarted = await this.startNativeWatcher(
 				platformData,
 				projectData,
+				prepareData,
 			);
 		}
 
@@ -350,6 +361,7 @@ export class PrepareController
 	private async startNativeWatcher(
 		platformData: IPlatformData,
 		projectData: IProjectData,
+		prepareData: IPrepareData,
 	): Promise<boolean> {
 		if (
 			this.watchersData[projectData.projectDir][
@@ -379,7 +391,11 @@ export class PrepareController
 					this.$watchIgnoreListService.removeFileFromIgnoreList(filePath);
 				} else {
 					this.$logger.info(`Chokidar raised event ${event} for ${filePath}.`);
-					await this.writeRuntimePackageJson(projectData, platformData);
+					await this.writeRuntimePackageJson(
+						projectData,
+						platformData,
+						prepareData,
+					);
 					this.emitPrepareEvent({
 						files: [],
 						staleFiles: [],
@@ -515,6 +531,14 @@ export class PrepareController
 			}
 			delete packageData.android;
 		}
+		if (
+			this.$mobileHelper.isApplePlatform(platform) &&
+			prepareData &&
+			!prepareData.release
+		) {
+			packageData.logFormat = IOS_LOG_FORMAT;
+			packageData.forwardStdio = true;
+		}
 		if (platform === PlatformTypes.android) {
 			if (installedRuntimePackageJSON) {
 				packageData.android = packageData.android || {};
@@ -572,8 +596,14 @@ export class PrepareController
 			);
 		}
 
-		if (prepareData?.uniqueBundle) {
-			packageData.main = `${packageData.main}.${prepareData.uniqueBundle}`;
+		// The native watcher rewrites this file without a new bundler emit, so
+		// main can already carry the suffix.
+		const bundleSuffix = `.${prepareData?.uniqueBundle}`;
+		if (
+			prepareData?.uniqueBundle &&
+			!packageData.main?.endsWith(bundleSuffix)
+		) {
+			packageData.main = `${packageData.main}${bundleSuffix}`;
 		}
 
 		this.$fs.writeJson(packagePath, packageData);

@@ -75,6 +75,7 @@ import {
 } from "../lib/common/declarations";
 import {
 	IAndroidPluginBuildService,
+	IStaleAar,
 	IPluginBuildOptions,
 } from "../lib/definitions/android-plugin-migrator";
 import { IInjector } from "../lib/common/definitions/yok";
@@ -365,6 +366,11 @@ export class ErrorsStub implements IErrors {
 	): Promise<boolean> {
 		throw new Error("not supported");
 	}
+
+	async reportCommandError(
+		error: any,
+		printHelpCommand: () => Promise<void>,
+	): Promise<void> {}
 
 	executeAction(action: Function): any {
 		return action();
@@ -744,6 +750,22 @@ export class AndroidPluginBuildServiceStub implements IAndroidPluginBuildService
 
 	migrateIncludeGradle(options: IPluginBuildOptions): boolean {
 		return true;
+	}
+
+	hasOutdatedAar(options: IPluginBuildOptions): boolean {
+		return false;
+	}
+
+	hasAarSources(platformsAndroidDirPath: string): boolean {
+		return false;
+	}
+
+	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[] {
+		return [];
+	}
+
+	getShippedBuildOutputAars(options: IPluginBuildOptions): string[] {
+		return [];
 	}
 }
 
@@ -1303,6 +1325,7 @@ export class ProjectChangesService implements IProjectChangesService {
 
 export class CommandsService implements ICommandsService {
 	public currentCommandData = { commandName: "test", commandArguments: [""] };
+	public isExecutingInProcess = false;
 
 	public allCommands(opts: { includeDevCommands: boolean }): string[] {
 		return [];
@@ -1318,6 +1341,20 @@ export class CommandsService implements ICommandsService {
 	public executeCommandUnchecked(
 		commandName: string,
 		commandArguments: string[],
+	): Promise<boolean> {
+		return Promise.resolve(true);
+	}
+
+	public runCommand(
+		commandName: string,
+		commandArguments?: string[],
+	): Promise<void> {
+		return Promise.resolve();
+	}
+
+	public canExecuteCommand(
+		commandName: string,
+		commandArguments?: string[],
 	): Promise<boolean> {
 		return Promise.resolve(true);
 	}

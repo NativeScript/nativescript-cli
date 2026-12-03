@@ -1,9 +1,9 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 
 /**
  * Chooses the local port the Vite HMR dev server binds for a platform.
  */
-@Contract({ name: "viteHmrPortService" })
+@LegacyContract({ name: "viteHmrPortService" })
 export abstract class ViteHmrPortService {
 	/**
 	 * Resolves the port the Vite dev server for `platform` listens on: the

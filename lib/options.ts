@@ -11,25 +11,31 @@ import {
 import { OptionType } from "./common/enums";
 import { injector } from "./common/yok";
 import { APP_FOLDER_NAME } from "./constants";
-export class Options {
+import { inject } from "./common/di";
+import { CliOptions } from "./common/contracts/cli-options";
+import { COMMAND_LINE_EXPECTED } from "./common/contracts/command-line-expected";
+import {
+	compileOptionsSchema,
+	OptionsGroup,
+	OptionsGroupSource,
+	OptionValueReader,
+} from "./common/define-command";
+export class Options implements OptionValueReader {
 	private static DASHED_OPTION_REGEX = /(.+?)([A-Z])(.*)/;
 	private static NONDASHED_OPTION_REGEX = /(.+?)[-]([a-zA-Z])(.*)/;
 
 	private optionsWhiteList = ["_", "$0"]; // yargs artifacts, not options
 	private globalOptions: IDictionary<IDashedOption> = {
-		log: { type: OptionType.String, hasSensitiveValue: false },
-		verbose: { type: OptionType.Boolean, hasSensitiveValue: false },
-		version: { type: OptionType.Boolean, alias: "v", hasSensitiveValue: false },
-		help: { type: OptionType.Boolean, alias: "h", hasSensitiveValue: false },
-		profileDir: { type: OptionType.String, hasSensitiveValue: true },
-		analyticsClient: { type: OptionType.String, hasSensitiveValue: false },
-		path: { type: OptionType.String, alias: "p", hasSensitiveValue: true },
-		config: { type: OptionType.String, alias: "c", hasSensitiveValue: true },
+		...compileOptionsSchema(CliOptions.schema),
 		// This will parse all non-hyphenated values as strings.
 		_: { type: OptionType.String, hasSensitiveValue: false },
 	};
 
 	private initialArgv: yargs.Arguments;
+	private startupArgv: yargs.Arguments;
+	private commandLineArgv: yargs.Arguments;
+	private commandLineGroups: ReadonlySet<object>;
+	private commandLineExpected = inject(COMMAND_LINE_EXPECTED);
 	public argv: yargs.Arguments;
 	public options: IDictionary<IDashedOption>;
 
@@ -72,6 +78,7 @@ export class Options {
 	) {
 		this.options = _.extend({}, this.commonOptions, this.globalOptions);
 		this.setArgv();
+		this.startupArgv = _.cloneDeep(this.argv);
 	}
 
 	public get shorthands(): string[] {
@@ -260,6 +267,8 @@ export class Options {
 
 	public validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
+		allowUnknownOptions?: boolean,
+		commandLineGroups?: readonly object[],
 	): void {
 		this.setupOptions(commandSpecificDashedOptions);
 
@@ -287,11 +296,15 @@ export class Options {
 			validated.push(dedupeKey);
 
 			if (!this.isOptionSupported(optionName)) {
-				this.reportInvalidOption(
-					`The option '${this.getReportedOptionName(
-						originalOptionName,
-					)}' is not supported.`,
-				);
+				// A command that forwards its flags to another CLI cannot know
+				// them; its own declared options are still merged and checked.
+				if (!allowUnknownOptions) {
+					this.reportInvalidOption(
+						`The option '${this.getReportedOptionName(
+							originalOptionName,
+						)}' is not supported.`,
+					);
+				}
 				continue;
 			}
 
@@ -314,6 +327,53 @@ export class Options {
 				);
 			}
 		}
+
+		if (commandLineGroups) {
+			this.fixCommandLine(commandLineGroups);
+		}
+	}
+
+	public recordCommandLine(
+		commandSpecificDashedOptions: IDictionary<IDashedOption>,
+		commandLineGroups: readonly object[],
+	): void {
+		this.setupOptions(commandSpecificDashedOptions);
+		this.fixCommandLine(commandLineGroups);
+	}
+
+	private fixCommandLine(groups: readonly object[]): void {
+		if (!this.commandLineArgv) {
+			this.commandLineArgv = _.cloneDeep(this.argv);
+			this.commandLineGroups = new Set(groups);
+		}
+	}
+
+	/**
+	 * The value an option group reads: that of the command the user typed, fixed
+	 * when it was parsed. Undefined, so that the group reads its default, when
+	 * that command does not list the group, and in a process that uses the CLI
+	 * as a library and has no typed command.
+	 */
+	public readGroupOption(
+		group: OptionsGroup<any>,
+		optionName: string,
+		source: OptionsGroupSource,
+	): any {
+		if (source === "startup") {
+			return this.startupArgv[optionName];
+		}
+		if (!this.commandLineExpected) {
+			return undefined;
+		}
+		if (!this.commandLineArgv) {
+			throw new Error(
+				`The option '${optionName}' was read before the command line was parsed. ` +
+					`Inject the option group and read it when it is needed.`,
+			);
+		}
+		return this.commandLineGroups.has(group)
+			? this.commandLineArgv[optionName]
+			: undefined;
 	}
 
 	// The name every spelling of an option collapses to. Unknown options keep

@@ -1,16 +1,24 @@
 import { injector } from "../common/yok";
+import * as _ from "lodash";
+import {
+	getIOSLogScope,
+	IOS_LOG_PIECE_HEADER,
+	IOS_STDIO_SUBSYSTEM,
+} from "../common/mobile/ios/ios-log-entry";
 
 export class IOSLogFilter implements Mobile.IPlatformLogFilter {
 	// Used to recognize output related to the current project
-	// This looks for artifacts like: AppName[22432] or AppName(SomeTextHere)[23123]
-	private appOutputRegex: RegExp = /([^\s\(\)]+)(?:\(([^\s]+)\))?\[[0-9]+\]/;
+	// This looks for artifacts like: AppName[22432], AppName(SomeTextHere)[23123]
+	// or kernel()[0] - a header must be recognized even without an image name,
+	// or the line is treated as a continuation of the previous message.
+	private appOutputRegex: RegExp = /([^\s\(\)]+)(?:\(([^\s]*)\))?\[[0-9]+\]/;
 
 	// Used to trim the passed messages to a simpler output
 	// Example:
 	// This: "May 24 15:54:52 Dragons-iPhone NativeScript250(NativeScript)[356] <Notice>: CONSOLE ERROR file:///app/tns_modules/@angular/core/bundles/core.umd.js:3477:36: ORIGINAL STACKTRACE:"
 	// Becomes: CONSOLE ERROR file:///app/tns_modules/@angular/core/bundles/core.umd.js:3477:36: ORIGINAL STACKTRACE:
 	protected infoFilterRegex = new RegExp(
-		`^.*(?:<Notice>:[ \t]?|<Error>:[ \t]?|<Warning>:[ \t]?|\\(NativeScript\\)[ \t]?|${this.appOutputRegex.source}:[ \t]?){1}`
+		`^.*(?:<Notice>:[ \t]?|<Error>:[ \t]?|<Warning>:[ \t]?|\\(NativeScript\\)[ \t]?|${this.appOutputRegex.source}:[ \t]?){1}`,
 	);
 
 	// Used to post filter messages that slip through but are not coming from NativeScript itself.
@@ -21,15 +29,28 @@ export class IOSLogFilter implements Mobile.IPlatformLogFilter {
 	// we then use this to filter out non-NativeScript lines
 	protected postFilterRegex: RegExp = /^\((.+)\) \[com\.apple.+\]/;
 
+	// Only the structured logs reassemble split messages; here their pieces just
+	// lose the header and show as consecutive lines.
+	private pieceHeaderRegex: RegExp = IOS_LOG_PIECE_HEADER;
+
+	// Forwarded stdout and stderr lines carry their subsystem and category in
+	// front of the text, e.g. "[org.nativescript.stdio:stdout] printed".
+	private stdioTagRegex: RegExp = new RegExp(
+		`^\\[${_.escapeRegExp(IOS_STDIO_SUBSYSTEM)}:([^\\]]*)\\](?: |$)`,
+	);
+
 	private filterActive: boolean = true;
 
 	private partialLine: string = null;
 
-	constructor(private $loggingLevels: Mobile.ILoggingLevels) {}
+	constructor(
+		private $loggingLevels: Mobile.ILoggingLevels,
+		private $logger: ILogger,
+	) {}
 
 	public filterData(
 		data: string,
-		loggingOptions: Mobile.IDeviceLogOptions = <any>{}
+		loggingOptions: Mobile.IDeviceLogOptions = <any>{},
 	): string {
 		const specifiedLogLevel = (loggingOptions.logLevel || "").toUpperCase();
 
@@ -82,7 +103,23 @@ export class IOSLogFilter implements Mobile.IPlatformLogFilter {
 				currentLine = currentLine.replace(filteredLineInfo[0], "");
 			}
 
+			const stdioTag = this.stdioTagRegex.exec(currentLine);
+			if (stdioTag) {
+				// Like the structured logs, stdio shows along with native output.
+				if (!getIOSLogScope(this.$logger.getLevel(), false).includeNative) {
+					continue;
+				}
+
+				const text = currentLine
+					.slice(stdioTag[0].length)
+					.replace(this.pieceHeaderRegex, "")
+					.trimEnd();
+				output += `${stdioTag[1] || "stdout"}: ${text}\n`;
+				continue;
+			}
+
 			currentLine = currentLine
+				.replace(this.pieceHeaderRegex, "")
 				// remove lading space before CONSOLE
 				.replace(/^\s*CONSOLE/, "CONSOLE")
 				// trim trailing spaces only to preserve indentation

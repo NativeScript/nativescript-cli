@@ -1,6 +1,9 @@
 import { IOSDeviceLib as IOSDeviceLibModule } from "ios-device-lib";
 import { cache } from "../../../decorators";
-import { DEVICE_LOG_EVENT_NAME } from "../../../constants";
+import {
+	DEVICE_LOG_ENTRY_EVENT_NAME,
+	DEVICE_LOG_EVENT_NAME,
+} from "../../../constants";
 import * as _ from "lodash";
 import * as assert from "assert";
 import { EventEmitter } from "events";
@@ -10,6 +13,22 @@ import {
 	IDictionary,
 } from "../../../declarations";
 import { injector } from "../../../yok";
+
+// Other devices can still be arriving by then, and device indexes follow the
+// order they were discovered in.
+const MIN_DISCOVERY_WAIT_MS = 2000;
+
+export function isDeviceDiscoveryDone(
+	foundDevice: boolean,
+	waitedMs: number,
+	options?: Mobile.IDeviceLookingOptions,
+): boolean {
+	if (options?.isRequestedDeviceFound) {
+		return options.isRequestedDeviceFound();
+	}
+
+	return foundDevice && !options?.fullDiscovery && waitedMs >= MIN_DISCOVERY_WAIT_MS;
+}
 
 export class IOSDeviceOperations
 	extends EventEmitter
@@ -86,21 +105,20 @@ export class IOSDeviceOperations
 
 			// We need this because we need to make sure that we have devices.
 			await new Promise<void>((resolve, reject) => {
-				let iterationsCount = 0;
-				const maxIterationsCount = 3;
+				const pollInterval = 100;
+				const maxWait = 6000;
+				let waited = 0;
 
 				const intervalHandle: NodeJS.Timer = setInterval(() => {
-					if (foundDevice && !options.fullDiscovery) {
-						resolve();
-						return clearInterval(intervalHandle as unknown as number);
-					}
-
-					iterationsCount++;
-					if (iterationsCount >= maxIterationsCount) {
+					waited += pollInterval;
+					if (
+						waited >= maxWait ||
+						isDeviceDiscoveryDone(foundDevice, waited, options)
+					) {
 						clearInterval(intervalHandle as unknown as number);
 						return resolve();
 					}
-				}, 2000);
+				}, pollInterval);
 			});
 		}
 	}
@@ -116,6 +134,23 @@ export class IOSDeviceOperations
 		this.attacheDeviceLogDataHandler();
 
 		this.deviceLib.startDeviceLog([deviceIdentifier]);
+	}
+
+	public startDeviceLogStream(
+		deviceIdentifier: string,
+		processName: string,
+	): void {
+		this.assertIsInitialized();
+		this.setShouldDispose(false);
+		this.$logger.trace(
+			`Streaming structured logs of ${processName} on device with identifier: ${deviceIdentifier}.`,
+		);
+
+		this.attachDeviceLogEntryHandler();
+
+		this.deviceLib.startDeviceLogStream([
+			{ deviceId: deviceIdentifier, processName },
+		]);
 	}
 
 	public async apps(
@@ -227,7 +262,7 @@ export class IOSDeviceOperations
 	public async start(
 		startArray: IOSDeviceLib.IDdiApplicationData[],
 		errorHandler?: DeviceOperationErrorHandler,
-	): Promise<IOSDeviceResponse> {
+	): Promise<IDictionary<IOSDeviceLib.IStartApplicationResponse[]>> {
 		this.assertIsInitialized();
 
 		_.each(startArray, (s) => {
@@ -236,7 +271,7 @@ export class IOSDeviceOperations
 			);
 		});
 
-		return this.getMultipleResults<IOSDeviceLib.IDeviceResponse>(
+		return this.getMultipleResults<IOSDeviceLib.IStartApplicationResponse>(
 			() => this.deviceLib.start(startArray),
 			errorHandler,
 		);
@@ -363,6 +398,16 @@ export class IOSDeviceOperations
 
 	private assertIsInitialized(): void {
 		assert.ok(this.isInitialized, "iOS device operations not initialized.");
+	}
+
+	@cache()
+	private attachDeviceLogEntryHandler(): void {
+		this.deviceLib.on(
+			DEVICE_LOG_ENTRY_EVENT_NAME,
+			(response: IOSDeviceLib.IDeviceLogEntryData) => {
+				this.emit(DEVICE_LOG_ENTRY_EVENT_NAME, response);
+			},
+		);
 	}
 
 	@cache()

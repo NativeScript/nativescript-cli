@@ -6,6 +6,9 @@ import * as _ from "lodash";
 import { LoggerStub, ErrorsStub } from "./stubs";
 import { XcconfigService } from "../lib/services/xcconfig-service";
 import * as path from "path";
+import { mkdtempSync } from "fs";
+import { tmpdir } from "os";
+import { FileSystem } from "../lib/common/file-system";
 import { CocoaPodsPlatformManager } from "../lib/services/cocoapods-platform-manager";
 import { IPluginData } from "../lib/definitions/plugins";
 import { ICocoaPodsService, IProjectData } from "../lib/definitions/project";
@@ -27,10 +30,10 @@ interface IMergePodfileHooksTestCase {
 	pluginData?: IPluginData;
 }
 
-function createTestInjector(): IInjector {
+function createTestInjector(fs: any = {}): IInjector {
 	const testInjector: IInjector = new yok.Yok();
 
-	testInjector.register("fs", {});
+	testInjector.register("fs", fs);
 	testInjector.register("cocoapodsService", CocoaPodsService);
 	testInjector.register("childProcess", {});
 	testInjector.register("errors", ErrorsStub);
@@ -61,7 +64,7 @@ function changeNewLineCharacter(input: string): string {
 describe("Cocoapods service", () => {
 	if (require("os").platform() === "win32") {
 		console.log(
-			"Skipping 'Cocoapods service' tests. They can work only on macOS and Linux"
+			"Skipping 'Cocoapods service' tests. They can work only on macOS and Linux",
 		);
 		return;
 	}
@@ -92,7 +95,7 @@ describe("Cocoapods service", () => {
 		injector: IInjector,
 		podfileContent: string,
 		projectPodfileContent?: string,
-		appResourcesPodfileContent?: string
+		appResourcesPodfileContent?: string,
 	): void => {
 		const fs: IFileSystem = injector.resolve("fs");
 
@@ -567,21 +570,21 @@ end`,
 				mockFileSystem(
 					testInjector,
 					testCase.input,
-					testCase.projectPodfileContent
+					testCase.projectPodfileContent,
 				);
 
 				await cocoapodsService.applyPodfileToProject(
 					testCase.pluginData ? testCase.pluginData.name : mockPluginData.name,
 					cocoapodsService.getPluginPodfilePath(
-						testCase.pluginData || mockPluginData
+						testCase.pluginData || mockPluginData,
 					),
 					mockProjectData,
-					mockPlatformData
+					mockPlatformData,
 				);
 
 				assert.deepStrictEqual(
 					changeNewLineCharacter(newPodfileContent),
-					changeNewLineCharacter(testCase.output)
+					changeNewLineCharacter(testCase.output),
 				);
 			});
 		});
@@ -791,20 +794,80 @@ end`,
 				mockFileSystem(
 					testInjector,
 					testCase.input,
-					testCase.projectPodfileContent
+					testCase.projectPodfileContent,
 				);
 
 				cocoapodsService.removePodfileFromProject(
 					mockPluginData.name,
 					cocoapodsService.getPluginPodfilePath(mockPluginData),
 					mockProjectData,
-					nativeProjectPath
+					nativeProjectPath,
 				);
 
 				assert.deepStrictEqual(
 					changeNewLineCharacter(newPodfileContent),
-					changeNewLineCharacter(testCase.output)
+					changeNewLineCharacter(testCase.output),
 				);
+			});
+		});
+
+		describe("when the plugin path contains regular expression characters", () => {
+			const pnpmPluginData: any = {
+				name: "plugin1",
+				pluginPlatformsFolderPath: () =>
+					"node_modules/.pnpm/plugin1@1.0.0_a+b(peer@2.0.0)/pluginPlatformsFolderPath",
+			};
+
+			const projectPodfileWithHeader = (headerPath: string) => `use_frameworks!
+
+target "projectName" do
+# Begin Podfile - ${headerPath}
+
+pod 'GoogleAnalytics', '~> 3.1'
+
+# End Podfile
+
+end`;
+
+			it("removes the Podfile section added for the plugin", async () => {
+				const pluginPodfilePath =
+					cocoapodsService.getPluginPodfilePath(pnpmPluginData);
+				mockFileSystem(testInjector, "pod 'GoogleAnalytics', '~> 3.1'");
+				await cocoapodsService.applyPodfileToProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					mockPlatformData,
+				);
+				assert.include(newPodfileContent, pluginPodfilePath);
+
+				cocoapodsService.removePodfileFromProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					nativeProjectPath,
+				);
+
+				assert.isNull(newPodfileContent);
+			});
+
+			it("removes a Podfile section whose header has + escaped", async () => {
+				const pluginPodfilePath =
+					cocoapodsService.getPluginPodfilePath(pnpmPluginData);
+				mockFileSystem(
+					testInjector,
+					"",
+					projectPodfileWithHeader(pluginPodfilePath.split("+").join("\\+")),
+				);
+
+				cocoapodsService.removePodfileFromProject(
+					pnpmPluginData.name,
+					pluginPodfilePath,
+					mockProjectData,
+					nativeProjectPath,
+				);
+
+				assert.isNull(newPodfileContent);
 			});
 		});
 	});
@@ -818,7 +881,7 @@ end`,
 			childProcess.exec = async (
 				command: string,
 				options?: any,
-				execOptions?: IExecOptions
+				execOptions?: IExecOptions,
 			): Promise<any> => {
 				if (command.endsWith("pod --version")) {
 					// Native CocoaPods is available.
@@ -835,7 +898,7 @@ end`,
 				args: string[],
 				event: string,
 				options?: any,
-				spawnFromEventOptions?: ISpawnFromEventOptions
+				spawnFromEventOptions?: ISpawnFromEventOptions,
 			): Promise<ISpawnResult> => ({
 				stdout: "",
 				stderr: "",
@@ -857,7 +920,7 @@ end`,
 					args: string[],
 					event: string,
 					options?: any,
-					spawnFromEventOptions?: ISpawnFromEventOptions
+					spawnFromEventOptions?: ISpawnFromEventOptions,
 				): Promise<ISpawnResult> => {
 					commandCalled = command;
 					return {
@@ -943,7 +1006,7 @@ end`,
 				args: string[],
 				event: string,
 				options?: any,
-				spawnFromEventOptions?: ISpawnFromEventOptions
+				spawnFromEventOptions?: ISpawnFromEventOptions,
 			): Promise<ISpawnResult> => {
 				commandCalled = command;
 				assert.deepStrictEqual(args, ["install"]);
@@ -971,7 +1034,7 @@ end`,
 				args: string[],
 				event: string,
 				options?: any,
-				spawnFromEventOptions?: ISpawnFromEventOptions
+				spawnFromEventOptions?: ISpawnFromEventOptions,
 			): Promise<ISpawnResult> => {
 				return {
 					stdout: "",
@@ -982,7 +1045,7 @@ end`,
 
 			await assert.isRejected(
 				cocoapodsService.executePodInstall(projectRoot, xcodeProjPath),
-				"'pod install' command failed."
+				"'pod install' command failed.",
 			);
 		});
 
@@ -998,14 +1061,14 @@ end`,
 				args: string[],
 				event: string,
 				options?: any,
-				spawnFromEventOptions?: ISpawnFromEventOptions
+				spawnFromEventOptions?: ISpawnFromEventOptions,
 			): Promise<ISpawnResult> => {
 				return expectedResult;
 			};
 
 			const result = await cocoapodsService.executePodInstall(
 				projectRoot,
-				xcodeProjPath
+				xcodeProjPath,
 			);
 			assert.deepStrictEqual(result, expectedResult);
 		});
@@ -1147,13 +1210,13 @@ end`,
 						pod.name,
 						pod.path,
 						projectData,
-						platformData
+						platformData,
 					);
 				}
 
 				assert.deepStrictEqual(
 					projectPodfileContent,
-					testCase.expectedProjectPodfileContentAfterApply
+					testCase.expectedProjectPodfileContentAfterApply,
 				);
 
 				for (const pod of testCase.podsToRemove) {
@@ -1161,13 +1224,13 @@ end`,
 						pod.name,
 						pod.path,
 						projectData,
-						projectPodfilePath
+						projectPodfilePath,
 					);
 				}
 
 				assert.deepStrictEqual(
 					projectPodfileContent,
-					testCase.expectedProjectPodfileContentAfterRemove
+					testCase.expectedProjectPodfileContentAfterRemove,
 				);
 			});
 		});
@@ -1428,13 +1491,13 @@ end`,
 						pod.name,
 						pod.path,
 						projectData,
-						platformData
+						platformData,
 					);
 				}
 
 				assert.deepStrictEqual(
 					projectPodfileContent,
-					testCase.expectedProjectPodfileContent
+					testCase.expectedProjectPodfileContent,
 				);
 			});
 		});
@@ -1476,27 +1539,27 @@ end`,
 				testInjector,
 				testCase.pluginPodContent,
 				testCase.projectPodfileContent,
-				testCase.appResourcesPodContent
+				testCase.appResourcesPodContent,
 			);
 			await cocoapodsService.applyPodfileToProject(
 				mockPluginData.name,
 				cocoapodsService.getPluginPodfilePath(mockPluginData),
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedOutput)
+				changeNewLineCharacter(testCase.expectedOutput),
 			);
 			await cocoapodsService.applyPodfileFromAppResources(
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedFinalOutput)
+				changeNewLineCharacter(testCase.expectedFinalOutput),
 			);
 		});
 
@@ -1548,49 +1611,49 @@ end`,
 				testInjector,
 				testCase.pluginPodContent,
 				testCase.projectPodfileContent,
-				testCase.appResourcesPodContent
+				testCase.appResourcesPodContent,
 			);
 			await cocoapodsService.applyPodfileToProject(
 				mockPluginData.name,
 				cocoapodsService.getPluginPodfilePath(mockPluginData),
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedOutput)
+				changeNewLineCharacter(testCase.expectedOutput),
 			);
 			await cocoapodsService.applyPodfileFromAppResources(
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedIntermidiatOutput)
+				changeNewLineCharacter(testCase.expectedIntermidiatOutput),
 			);
 
 			mockFileSystem(
 				testInjector,
 				testCase.pluginPodContent,
 				testCase.projectPodfileContent,
-				testCase.updatedAppResourcesPodContent
+				testCase.updatedAppResourcesPodContent,
 			);
 			await cocoapodsService.applyPodfileToProject(
 				mockPluginData.name,
 				cocoapodsService.getPluginPodfilePath(mockPluginData),
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 			await cocoapodsService.applyPodfileFromAppResources(
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedFinalOutput)
+				changeNewLineCharacter(testCase.expectedFinalOutput),
 			);
 		});
 
@@ -1642,50 +1705,207 @@ end`,
 				testInjector,
 				testCase.pluginPodContent,
 				testCase.projectPodfileContent,
-				testCase.appResourcesPodContent
+				testCase.appResourcesPodContent,
 			);
 			await cocoapodsService.applyPodfileToProject(
 				mockPluginData.name,
 				cocoapodsService.getPluginPodfilePath(mockPluginData),
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedOutput)
+				changeNewLineCharacter(testCase.expectedOutput),
 			);
 			await cocoapodsService.applyPodfileFromAppResources(
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedIntermidiatOutput)
+				changeNewLineCharacter(testCase.expectedIntermidiatOutput),
 			);
 
 			mockFileSystem(
 				testInjector,
 				testCase.pluginPodContent,
 				testCase.projectPodfileContent,
-				testCase.updatedAppResourcesPodContent
+				testCase.updatedAppResourcesPodContent,
 			);
 			await cocoapodsService.applyPodfileToProject(
 				mockPluginData.name,
 				cocoapodsService.getPluginPodfilePath(mockPluginData),
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 			await cocoapodsService.applyPodfileFromAppResources(
 				projectDataMock,
-				mockPlatformData
+				mockPlatformData,
 			);
 
 			assert.deepStrictEqual(
 				changeNewLineCharacter(newPodfileContent),
-				changeNewLineCharacter(testCase.expectedFinalOutput)
+				changeNewLineCharacter(testCase.expectedFinalOutput),
 			);
 		});
+	});
+});
+
+describe("applyPodfileBuildSettings", () => {
+	const projectName = "projectName";
+
+	const pod = `pod 'Alamofire'`;
+
+	function setup(buildXcconfig: string, { withPodfile = true } = {}) {
+		const dir = mkdtempSync(path.join(tmpdir(), "podfile-deployment-target-"));
+		const testInjector = createTestInjector(FileSystem);
+		const fs: IFileSystem = testInjector.resolve("fs");
+		const cocoapodsService: ICocoaPodsService =
+			testInjector.resolve("cocoapodsService");
+		const projectData: any = {
+			projectDir: dir,
+			projectName,
+			appResourcesDirectoryPath: path.join(dir, "App_Resources"),
+			nsConfig: { overridePods: false },
+		};
+		const platformData: any = {
+			projectRoot: path.join(dir, "platforms", "ios"),
+			normalizedPlatformName: "iOS",
+		};
+		const podfilePath = path.join(platformData.projectRoot, "Podfile");
+		const xcconfigPath = path.join(
+			projectData.appResourcesDirectoryPath,
+			"iOS",
+			"build.xcconfig",
+		);
+		if (withPodfile) {
+			fs.writeFile(
+				podfilePath,
+				`use_frameworks!${EOL}${EOL}target "${projectName}" do${EOL}${EOL}${pod}${EOL}${EOL}end`,
+			);
+		}
+		fs.writeFile(xcconfigPath, buildXcconfig);
+		const apply = (buildSettings: Record<string, string> = null) =>
+			cocoapodsService.applyPodfileBuildSettings(
+				projectData,
+				platformData,
+				buildSettings,
+			);
+		return { fs, podfilePath, xcconfigPath, platformData, apply };
+	}
+
+	it("raises pods below the app's deployment target", async () => {
+		const { fs, podfilePath, platformData, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = 18.0;",
+		);
+
+		await apply();
+
+		const podfile = fs.readText(podfilePath);
+		assert.include(podfile, "# Begin Podfile - ");
+		assert.include(podfile, "Gem::Version.new('18.0')");
+		assert.include(podfile, "post_install do |installer|");
+		assert.isFalse(
+			fs.exists(path.join(platformData.projectRoot, "Podfile-build-settings")),
+		);
+	});
+
+	it("leaves a pod's non-numeric deployment target alone", async () => {
+		const { fs, podfilePath, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = 18.0;",
+		);
+
+		await apply();
+
+		assert.include(
+			fs.readText(podfilePath),
+			"current.nil? || (Gem::Version.correct?(current) && Gem::Version.new(current) < Gem::Version.new('18.0'))",
+		);
+	});
+
+	it("ignores a non-numeric deployment target in build.xcconfig", async () => {
+		const { fs, podfilePath, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = $(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET);",
+		);
+
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+
+		const podfile = fs.readText(podfilePath);
+		assert.notInclude(podfile, "Gem::Version");
+		assert.include(
+			podfile,
+			"config.build_settings['COMPILATION_CACHE_ENABLE_CACHING'] = 'YES'",
+		);
+	});
+
+	it("reaches pod targets in separate projects", async () => {
+		const { fs, podfilePath, apply } = setup("");
+
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+
+		assert.include(fs.readText(podfilePath), "installer.generated_projects");
+	});
+
+	it("sets the given build settings on every pod target", async () => {
+		const { fs, podfilePath, apply } = setup("");
+
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+
+		const podfile = fs.readText(podfilePath);
+		assert.include(
+			podfile,
+			"config.build_settings['COMPILATION_CACHE_ENABLE_CACHING'] = 'YES'",
+		);
+		assert.notInclude(podfile, "IPHONEOS_DEPLOYMENT_TARGET");
+	});
+
+	it("removes the section once build.xcconfig no longer sets a deployment target", async () => {
+		const { fs, podfilePath, xcconfigPath, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = 18.0;",
+		);
+		await apply();
+
+		fs.writeFile(xcconfigPath, "");
+		await apply();
+
+		const podfile = fs.readText(podfilePath);
+		assert.notInclude(podfile, "Podfile-build-settings");
+		assert.notInclude(podfile, "IPHONEOS_DEPLOYMENT_TARGET");
+	});
+
+	it("doesn't create a Podfile for an app without pods", async () => {
+		const { fs, podfilePath, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = 18.0;",
+			{ withPodfile: false },
+		);
+
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+
+		assert.isFalse(fs.exists(podfilePath));
+	});
+
+	it("deletes the Podfile once these settings are all that's left in it", async () => {
+		const { fs, podfilePath, apply } = setup(
+			"IPHONEOS_DEPLOYMENT_TARGET = 18.0;",
+		);
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+		fs.writeFile(podfilePath, fs.readText(podfilePath).replace(pod, ""));
+
+		await apply({ COMPILATION_CACHE_ENABLE_CACHING: "YES" });
+
+		assert.isFalse(fs.exists(podfilePath));
+	});
+
+	it("writes values as Ruby literals that aren't interpolated", async () => {
+		const { fs, podfilePath, apply } = setup("");
+
+		await apply({ COMPILATION_CACHE_CAS_PATH: `/a/#{x}/#$y/it's\\` });
+
+		assert.include(
+			fs.readText(podfilePath),
+			`config.build_settings['COMPILATION_CACHE_CAS_PATH'] = '/a/#{x}/#$y/it\\'s\\\\'`,
+		);
 	});
 });

@@ -614,9 +614,22 @@ interface IOptions
 		IGenerateOptions,
 		ITypingsOptions {
 	argv: IYargArgv;
+	/**
+	 * @param commandLineGroups Given for the command the user typed: the option
+	 * groups it lists, which take their values from this parse.
+	 */
 	validateOptions(
 		commandSpecificDashedOptions?: IDictionary<IDashedOption>,
-		projectData?: IProjectData,
+		allowUnknownOptions?: boolean,
+		commandLineGroups?: readonly object[],
+	): void;
+	/**
+	 * Parses the options of the command the user typed and fixes the values its
+	 * option groups read, without validating anything.
+	 */
+	recordCommandLine(
+		commandSpecificDashedOptions: IDictionary<IDashedOption>,
+		commandLineGroups: readonly object[],
 	): void;
 	options: IDictionary<IDashedOption>;
 	shorthands: string[];

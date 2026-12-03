@@ -1,6 +1,6 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 
-@Contract({ name: "projectNameService" })
+@LegacyContract({ name: "projectNameService" })
 export abstract class ProjectNameService {
 	/**
 	 * Ensures the passed project name is valid; prompts for action otherwise.

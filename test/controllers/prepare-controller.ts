@@ -151,6 +151,91 @@ describe("prepareController", () => {
 		});
 	});
 
+	describe("writeRuntimePackageJson", () => {
+		const writePackageJson = async (
+			platform: string,
+			release: boolean,
+			overrides: { emitted?: any; uniqueBundle?: number } = {},
+		) => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			let written: any;
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			_.assign(prepareController, {
+				$projectConfigService: {
+					detectProjectConfigs: () => ({ usingNSConfig: false }),
+					readConfig: () => ({}),
+				},
+				$fs: {
+					readJson: () => overrides.emitted ?? {},
+					writeJson: (filePath: string, data: any) => {
+						written = data;
+					},
+				},
+			});
+			await prepareController.writeRuntimePackageJson(
+				<any>{ projectDir, projectName: "app", packageJsonData: {} },
+				<any>{ platformNameLowerCase: platform, projectRoot: projectDir },
+				<any>{
+					...prepareData,
+					release,
+					uniqueBundle: overrides.uniqueBundle ?? prepareData.uniqueBundle,
+				},
+			);
+
+			return written;
+		};
+
+		it("adds the unique bundle suffix to the emitted main once", async () => {
+			const fresh = await writePackageJson("ios", false, {
+				emitted: { main: "bundle" },
+				uniqueBundle: 123,
+			});
+			assert.equal(fresh.main, "bundle.123");
+
+			const rewritten = await writePackageJson("ios", false, {
+				emitted: { main: "bundle.123" },
+				uniqueBundle: 123,
+			});
+			assert.equal(rewritten.main, "bundle.123");
+		});
+
+		it("asks for the structured log format and stdio in iOS and visionOS debug builds only", async () => {
+			assert.equal((await writePackageJson("ios", false)).logFormat, 1);
+			assert.equal((await writePackageJson("visionos", false)).logFormat, 1);
+			assert.isUndefined((await writePackageJson("ios", true)).logFormat);
+			assert.isUndefined((await writePackageJson("visionos", true)).logFormat);
+			assert.isTrue((await writePackageJson("ios", false)).forwardStdio);
+			assert.isTrue((await writePackageJson("visionos", false)).forwardStdio);
+			assert.isUndefined((await writePackageJson("ios", true)).forwardStdio);
+			assert.isUndefined((await writePackageJson("android", false)).logFormat);
+		});
+	});
+
+	describe("stopWatchers", () => {
+		it("detaches the bundler handler of a paused watcher", async () => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			const bundlerCompilerService = injector.resolve("bundlerCompilerService");
+			const attached: any[] = [];
+			bundlerCompilerService.on = (_event: string, handler: any) =>
+				attached.push(handler);
+			bundlerCompilerService.removeListener = (_event: string, handler: any) =>
+				_.pull(attached, handler);
+			bundlerCompilerService.stopBundlerCompiler =
+				async (): Promise<void> => {};
+
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			await prepareController.prepare({ ...prepareData, platform: "ios" });
+			assert.lengthOf(attached, 1);
+
+			await prepareController.toggleFileWatcher();
+			await prepareController.stopWatchers(projectDir, "ios");
+
+			assert.lengthOf(attached, 0);
+		});
+	});
+
 	describe("preparePlatform without watch", () => {
 		_.each(["ios", "android"], (platform) => {
 			it("shouldn't start the watcher when watch is false", async () => {

@@ -1,9 +1,9 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 
 /**
  * Describes the host operating system the CLI runs on.
  */
-@Contract({ name: "hostInfo" })
+@LegacyContract({ name: "hostInfo" })
 export abstract class HostInfo {
 	abstract isWindows: boolean;
 	abstract isWindows64: boolean;
