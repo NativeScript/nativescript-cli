@@ -601,6 +601,55 @@ describe("SPMPbxprojService", () => {
 				assert.lengthOf(embedPhaseFileUuids(parsePbxproj(projectRoot)), 0);
 			});
 
+			it("leaves copy entries it did not write for the same product", () => {
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{
+							targetName: TARGET_NAME,
+							package: { ...dynamicPackage, embed: [] },
+						},
+					]),
+				);
+				const project = parsePbxproj(projectRoot);
+				const objects = project.hash.project.objects;
+				const productRef = Object.keys(
+					objects["XCSwiftPackageProductDependency"],
+				).find(
+					(key) =>
+						objects["XCSwiftPackageProductDependency"][`${key}_comment`] ===
+						"DynamicProduct",
+				);
+				const userFileUuid = project.generateUuid();
+				objects["PBXBuildFile"][userFileUuid] = {
+					isa: "PBXBuildFile",
+					productRef,
+					productRef_comment: "DynamicProduct",
+				};
+				objects["PBXBuildFile"][`${userFileUuid}_comment`] =
+					"DynamicProduct in Copy Runtime Libraries";
+				objects["PBXCopyFilesBuildPhase"][EMBED_PHASE_ID].files.push({
+					value: userFileUuid,
+					comment: "DynamicProduct in Copy Runtime Libraries",
+				});
+				writeFileSync(
+					path.join(projectRoot, `${TARGET_NAME}.xcodeproj`, "project.pbxproj"),
+					project.writeSync(),
+				);
+
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{
+							targetName: TARGET_NAME,
+							package: { ...dynamicPackage, embed: [] },
+						},
+					]),
+				);
+
+				assert.deepEqual(embedPhaseFileUuids(parsePbxproj(projectRoot)), [
+					userFileUuid,
+				]);
+			});
+
 			it("keeps an embed entry another target still lists", () => {
 				const watchExtensionId = addTarget(
 					projectRoot,

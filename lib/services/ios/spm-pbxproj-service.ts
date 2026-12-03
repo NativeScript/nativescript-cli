@@ -319,7 +319,12 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			});
 
 			if (!embedLibs.has(lib)) {
-				this.removeEmbedEntries(project, target, spmProductDependencyUUID);
+				this.removeEmbedEntries(
+					project,
+					target,
+					spmProductDependencyUUID,
+					`${lib} in Embed Frameworks`,
+				);
 				continue;
 			}
 
@@ -360,19 +365,22 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 	}
 
 	/**
-	 * Drops a product from this target's Embed Frameworks phases, and its
-	 * build file once no other copy phase lists it.
+	 * Drops the embed entry this service wrote for a product from this
+	 * target's Embed Frameworks phases, and its build file once no other copy
+	 * phase lists it. Copy entries written by anyone else are left alone.
 	 */
 	private removeEmbedEntries(
 		project: any,
 		target: any,
 		productRef: string,
+		embedComment: string,
 	): void {
 		const buildFiles = project.hash.project.objects["PBXBuildFile"] ?? {};
 		const copyPhases =
 			project.hash.project.objects["PBXCopyFilesBuildPhase"] ?? {};
 		const isProductFile = (file: any) =>
-			buildFiles[file.value]?.productRef === productRef;
+			buildFiles[file.value]?.productRef === productRef &&
+			buildFiles[`${file.value}_comment`] === embedComment;
 
 		const removed = new Set<string>();
 		for (const phase of target.buildPhases ?? []) {
