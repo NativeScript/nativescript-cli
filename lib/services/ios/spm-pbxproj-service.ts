@@ -4,13 +4,22 @@ import { injector } from "../../common/yok";
 import { IFileSystem } from "../../common/declarations";
 
 /**
- * Extensions (widgets, watch extensions, ...) load embedded frameworks from the
- * host app's Frameworks folder through their `@executable_path/../../Frameworks`
- * runpath; App Store validation rejects a framework copied into an extension's
- * own bundle (ITMS-90206).
+ * Target types whose bundle carries its own Frameworks folder. App extensions
+ * and frameworks only link: they load embedded frameworks from the bundle that
+ * hosts them, and App Store validation rejects frameworks nested in an app
+ * extension (ITMS-90206) or another framework. A watchOS 2 app keeps its code,
+ * and so its frameworks, in its WatchKit extension.
  */
-function isExtensionTarget(target: any): boolean {
-	return /extension/.test(String(target?.productType ?? ""));
+const EMBEDDING_PRODUCT_TYPES = new Set([
+	"com.apple.product-type.application",
+	"com.apple.product-type.application.on-demand-install-capable",
+	"com.apple.product-type.watchkit2-extension",
+]);
+
+function canEmbedFrameworks(target: any): boolean {
+	return EMBEDDING_PRODUCT_TYPES.has(
+		String(target?.productType ?? "").replace(/^"|"$/g, ""),
+	);
 }
 
 /**
@@ -28,10 +37,10 @@ function isExtensionTarget(target: any): boolean {
  *      `packageProductDependencies`.
  *
  * A product listed in `embed` additionally gets a second `PBXBuildFile` in the
- * "Embed Frameworks" copy phase of each non-extension target, which is how
- * Xcode itself records a dynamic package product added through "Frameworks,
- * Libraries, and Embedded Content" — linking alone leaves the framework out of
- * the app bundle.
+ * "Embed Frameworks" copy phase of each target that can embed
+ * (`EMBEDDING_PRODUCT_TYPES`), which is how Xcode itself records a dynamic
+ * package product added through "Frameworks, Libraries, and Embedded Content"
+ * — linking alone leaves the framework out of the app bundle.
  *
  * Every entry is keyed by its pbxproj comment (e.g. `XCRemoteSwiftPackageReference
  * "Auth0"`), and an existing entry is updated in place rather than duplicated —
@@ -72,6 +81,8 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		project.parseSync();
 
 		let added = false;
+		const embeddedPackages = new Set<string>();
+		const linkOnlyTargets = new Map<string, string[]>();
 		for (const { targetName, package: pkg } of assignments) {
 			const targetId = this.findTargetId(project, targetName);
 			if (!targetId) {
@@ -83,6 +94,25 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 
 			if (this.addPackageToTarget(project, targetId, pkg, projectRoot)) {
 				added = true;
+				if (pkg.embed?.length) {
+					const target = project.pbxNativeTargetSection()[targetId];
+					if (canEmbedFrameworks(target)) {
+						embeddedPackages.add(pkg.name);
+					} else {
+						linkOnlyTargets.set(pkg.name, [
+							...(linkOnlyTargets.get(pkg.name) ?? []),
+							targetName,
+						]);
+					}
+				}
+			}
+		}
+
+		for (const [packageName, targetNames] of linkOnlyTargets) {
+			if (!embeddedPackages.has(packageName)) {
+				this.$logger.warn(
+					`SPM: package "${packageName}" lists products in embed, but its targets (${targetNames.join(", ")}) load frameworks from the app or WatchKit extension that hosts them. Add the package to that target too, or the products fail to load at launch.`,
+				);
 			}
 		}
 
@@ -226,9 +256,9 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 				);
 			}
 		}
-		if (embedLibs.size && isExtensionTarget(target)) {
+		if (embedLibs.size && !canEmbedFrameworks(target)) {
 			this.$logger.trace(
-				`SPM: linking ${[...embedLibs].join(", ")} into extension target ${target.name} without embedding; it loads them from the host app's bundle.`,
+				`SPM: linking ${[...embedLibs].join(", ")} into ${target.name} without embedding; it loads them from the bundle that hosts it.`,
 			);
 			embedLibs.clear();
 		}
@@ -289,6 +319,7 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			});
 
 			if (!embedLibs.has(lib)) {
+				this.removeEmbedEntries(project, target, spmProductDependencyUUID);
 				continue;
 			}
 
@@ -326,6 +357,49 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Drops a product from this target's Embed Frameworks phases, and its
+	 * build file once no other copy phase lists it.
+	 */
+	private removeEmbedEntries(
+		project: any,
+		target: any,
+		productRef: string,
+	): void {
+		const buildFiles = project.hash.project.objects["PBXBuildFile"] ?? {};
+		const copyPhases =
+			project.hash.project.objects["PBXCopyFilesBuildPhase"] ?? {};
+		const isProductFile = (file: any) =>
+			buildFiles[file.value]?.productRef === productRef;
+
+		const removed = new Set<string>();
+		for (const phase of target.buildPhases ?? []) {
+			const phaseObj = copyPhases[phase.value];
+			if (!phaseObj?.files || String(phaseObj.dstSubfolderSpec) !== "10") {
+				continue;
+			}
+			for (const file of phaseObj.files.filter(isProductFile)) {
+				removed.add(file.value);
+			}
+			phaseObj.files = phaseObj.files.filter(
+				(file: any) => !isProductFile(file),
+			);
+		}
+
+		const stillListed = new Set(
+			Object.keys(copyPhases)
+				.filter((key) => !key.endsWith("_comment"))
+				.flatMap((key) => copyPhases[key].files ?? [])
+				.map((file: any) => file.value),
+		);
+		for (const uuid of removed) {
+			if (!stillListed.has(uuid)) {
+				delete buildFiles[uuid];
+				delete buildFiles[`${uuid}_comment`];
+			}
+		}
 	}
 
 	/**

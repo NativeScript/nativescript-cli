@@ -111,10 +111,14 @@ function parsePbxproj(projectRoot: string): any {
 	return project;
 }
 
-/** Adds an app extension target with its own Frameworks phase to the fixture, returning its uuid. */
-function addExtensionTarget(projectRoot: string, name: string): string {
+/** Adds a target with its own Frameworks phase to the fixture, returning its uuid. */
+function addTarget(
+	projectRoot: string,
+	name: string,
+	type: "app_extension" | "framework" | "watch_extension",
+): string {
 	const project = parsePbxproj(projectRoot);
-	const target = project.addTarget(name, "app_extension", name);
+	const target = project.addTarget(name, type, name);
 	project.addBuildPhase(
 		[],
 		"PBXFrameworksBuildPhase",
@@ -126,6 +130,17 @@ function addExtensionTarget(projectRoot: string, name: string): string {
 		project.writeSync(),
 	);
 	return target.uuid;
+}
+
+/** The comments of the files in a target's Embed Frameworks copy phases. */
+function embeddedIn(project: any, targetId: string): string[] {
+	const target = project.pbxNativeTargetSection()[targetId];
+	const copyPhases = project.hash.project.objects["PBXCopyFilesBuildPhase"];
+	return (target.buildPhases as any[])
+		.map((phase) => copyPhases?.[phase.value])
+		.filter((phase) => phase && String(phase.dstSubfolderSpec) === "10")
+		.flatMap((phase) => phase.files ?? [])
+		.map((file: any) => file.comment);
 }
 
 /** The uuids of the build files in the fixture target's "Embed Frameworks" phase. */
@@ -479,7 +494,7 @@ describe("SPMPbxprojService", () => {
 			});
 
 			it("links an embedded product into an extension target without embedding it there", () => {
-				const extensionId = addExtensionTarget(projectRoot, "Widget");
+				const extensionId = addTarget(projectRoot, "Widget", "app_extension");
 
 				assert.isTrue(
 					service.addPackages(projectRoot, [
@@ -509,6 +524,113 @@ describe("SPMPbxprojService", () => {
 					"DynamicProduct in Frameworks",
 					"StaticProduct in Frameworks",
 				]);
+			});
+
+			it("links an embedded product into a framework target without embedding it there", () => {
+				const frameworkId = addTarget(projectRoot, "Module", "framework");
+
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: TARGET_NAME, package: dynamicPackage },
+						{ targetName: "Module", package: dynamicPackage },
+					]),
+				);
+
+				const project = parsePbxproj(projectRoot);
+				assert.deepEqual(embeddedIn(project, frameworkId), []);
+				assert.lengthOf(embedPhaseFileUuids(project), 1);
+				assert.isEmpty(warnings);
+			});
+
+			it("embeds into a WatchKit extension, which hosts the watch app's code", () => {
+				const watchExtensionId = addTarget(
+					projectRoot,
+					"WatchExtension",
+					"watch_extension",
+				);
+
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: "WatchExtension", package: dynamicPackage },
+					]),
+				);
+
+				assert.deepEqual(
+					embeddedIn(parsePbxproj(projectRoot), watchExtensionId),
+					["DynamicProduct in Embed Frameworks"],
+				);
+				assert.isEmpty(warnings);
+			});
+
+			it("warns when no target the package is applied to can embed it", () => {
+				addTarget(projectRoot, "Widget", "app_extension");
+
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: "Widget", package: dynamicPackage },
+					]),
+				);
+
+				assert.isTrue(
+					warnings.some(
+						(w) => w.includes("DynamicPkg") && w.includes("Widget"),
+					),
+					`expected a warning naming the package and target, got: ${warnings}`,
+				);
+				assert.notInclude(readPbxproj(projectRoot), "in Embed Frameworks");
+			});
+
+			it("removes the embed entry when a product leaves embed, and keeps it linked", () => {
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: TARGET_NAME, package: dynamicPackage },
+					]),
+				);
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{
+							targetName: TARGET_NAME,
+							package: { ...dynamicPackage, embed: [] },
+						},
+					]),
+				);
+
+				const contents = readPbxproj(projectRoot);
+				assert.notInclude(contents, "DynamicProduct in Embed Frameworks");
+				assert.include(contents, "DynamicProduct in Frameworks");
+				assert.lengthOf(embedPhaseFileUuids(parsePbxproj(projectRoot)), 0);
+			});
+
+			it("keeps an embed entry another target still lists", () => {
+				const watchExtensionId = addTarget(
+					projectRoot,
+					"WatchExtension",
+					"watch_extension",
+				);
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: TARGET_NAME, package: dynamicPackage },
+						{ targetName: "WatchExtension", package: dynamicPackage },
+					]),
+				);
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{
+							targetName: TARGET_NAME,
+							package: { ...dynamicPackage, embed: [] },
+						},
+					]),
+				);
+
+				const project = parsePbxproj(projectRoot);
+				assert.lengthOf(embedPhaseFileUuids(project), 0);
+				assert.deepEqual(embeddedIn(project, watchExtensionId), [
+					"DynamicProduct in Embed Frameworks",
+				]);
+				assert.include(
+					readPbxproj(projectRoot),
+					"DynamicProduct in Embed Frameworks */ = {",
+				);
 			});
 
 			it("warns about an embed entry that is not a linked lib, and skips it", () => {
