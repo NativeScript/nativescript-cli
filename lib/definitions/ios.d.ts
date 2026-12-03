@@ -54,7 +54,8 @@ declare global {
 		 * Products built as dynamic libraries (`.library(type: .dynamic)`) must
 		 * also be copied into the app bundle. Lists the subset of `libs` to
 		 * embed; a dynamic product that is linked but not embedded fails in dyld
-		 * at launch on devices.
+		 * at launch on devices. Extension `targets` only link these products and
+		 * load them from the app's bundle.
 		 */
 		embed?: string[];
 	}

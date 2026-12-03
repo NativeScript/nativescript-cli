@@ -111,6 +111,23 @@ function parsePbxproj(projectRoot: string): any {
 	return project;
 }
 
+/** Adds an app extension target with its own Frameworks phase to the fixture, returning its uuid. */
+function addExtensionTarget(projectRoot: string, name: string): string {
+	const project = parsePbxproj(projectRoot);
+	const target = project.addTarget(name, "app_extension", name);
+	project.addBuildPhase(
+		[],
+		"PBXFrameworksBuildPhase",
+		"Frameworks",
+		target.uuid,
+	);
+	writeFileSync(
+		path.join(projectRoot, `${TARGET_NAME}.xcodeproj`, "project.pbxproj"),
+		project.writeSync(),
+	);
+	return target.uuid;
+}
+
 /** The uuids of the build files in the fixture target's "Embed Frameworks" phase. */
 function embedPhaseFileUuids(project: any): string[] {
 	const targets = project.pbxNativeTargetSection();
@@ -459,6 +476,39 @@ describe("SPMPbxprojService", () => {
 				);
 
 				assert.notInclude(readPbxproj(projectRoot), "Embed Frameworks");
+			});
+
+			it("links an embedded product into an extension target without embedding it there", () => {
+				const extensionId = addExtensionTarget(projectRoot, "Widget");
+
+				assert.isTrue(
+					service.addPackages(projectRoot, [
+						{ targetName: TARGET_NAME, package: dynamicPackage },
+						{ targetName: "Widget", package: dynamicPackage },
+					]),
+				);
+
+				const project = parsePbxproj(projectRoot);
+				assert.lengthOf(embedPhaseFileUuids(project), 1);
+
+				const extension = project.pbxNativeTargetSection()[extensionId];
+				const phaseIds = (extension.buildPhases as any[]).map(
+					(phase) => phase.value,
+				);
+				const objects = project.hash.project.objects;
+				assert.isFalse(
+					phaseIds.some((id) => objects["PBXCopyFilesBuildPhase"]?.[id]),
+					"an extension target must not get a copy phase for package products",
+				);
+				const linked = phaseIds
+					.map((id) => objects["PBXFrameworksBuildPhase"]?.[id])
+					.filter(Boolean)
+					.flatMap((phase: any) => phase.files ?? [])
+					.map((file: any) => file.comment);
+				assert.includeMembers(linked, [
+					"DynamicProduct in Frameworks",
+					"StaticProduct in Frameworks",
+				]);
 			});
 
 			it("warns about an embed entry that is not a linked lib, and skips it", () => {

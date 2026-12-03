@@ -4,6 +4,16 @@ import { injector } from "../../common/yok";
 import { IFileSystem } from "../../common/declarations";
 
 /**
+ * Extensions (widgets, watch extensions, ...) load embedded frameworks from the
+ * host app's Frameworks folder through their `@executable_path/../../Frameworks`
+ * runpath; App Store validation rejects a framework copied into an extension's
+ * own bundle (ITMS-90206).
+ */
+function isExtensionTarget(target: any): boolean {
+	return /extension/.test(String(target?.productType ?? ""));
+}
+
+/**
  * Writes Swift Package references directly into an Xcode project's pbxproj.
  *
  * Adding a Swift package to a target means touching four places in the
@@ -18,9 +28,10 @@ import { IFileSystem } from "../../common/declarations";
  *      `packageProductDependencies`.
  *
  * A product listed in `embed` additionally gets a second `PBXBuildFile` in the
- * target's "Embed Frameworks" copy phase, which is how Xcode itself records a
- * dynamic package product added through "Frameworks, Libraries, and Embedded
- * Content" — linking alone leaves the framework out of the app bundle.
+ * "Embed Frameworks" copy phase of each non-extension target, which is how
+ * Xcode itself records a dynamic package product added through "Frameworks,
+ * Libraries, and Embedded Content" — linking alone leaves the framework out of
+ * the app bundle.
  *
  * Every entry is keyed by its pbxproj comment (e.g. `XCRemoteSwiftPackageReference
  * "Auth0"`), and an existing entry is updated in place rather than duplicated —
@@ -214,6 +225,12 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 					`SPM: package "${pkg.name}" lists "${lib}" in embed but not in libs — only linked products can be embedded; skipping.`,
 				);
 			}
+		}
+		if (embedLibs.size && isExtensionTarget(target)) {
+			this.$logger.trace(
+				`SPM: linking ${[...embedLibs].join(", ")} into extension target ${target.name} without embedding; it loads them from the host app's bundle.`,
+			);
+			embedLibs.clear();
 		}
 		let embedBuildPhaseFiles: any[] | null = null;
 		if (embedLibs.size) {

@@ -115,7 +115,8 @@ interface IOSSPMPackageBase {
 	 * Optional: products built as dynamic libraries (`.library(type: .dynamic)`)
 	 * must also be copied into the app bundle. List the subset of `libs` to
 	 * embed; a dynamic product that is linked but not embedded builds fine but
-	 * fails in dyld at launch on a device.
+	 * fails in dyld at launch on a device. Extensions listed in `targets` only
+	 * link these products and load them from the app's bundle.
 	 *
 	 * A `.library(...)` without a type is static and is compiled into the app
 	 * executable, so it needs no embedding.
