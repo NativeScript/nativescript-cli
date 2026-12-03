@@ -1213,6 +1213,10 @@ declare global {
 			platform: string;
 			fullDiscovery?: boolean;
 			/**
+			 * The device requested by index, identifier or name, if any.
+			 */
+			deviceId?: string;
+			/**
 			 * Ends the wait for physical devices once the device requested on the
 			 * command line has been found by any discovery.
 			 */

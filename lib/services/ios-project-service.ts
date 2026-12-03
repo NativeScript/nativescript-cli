@@ -64,6 +64,10 @@ import {
 	getDerivedDataPath,
 } from "./ios/ios-build-paths";
 import {
+	IOS_MAC_BUILD_DIR_NAME,
+	iOSRuntimeCanRunOnMac,
+} from "../common/mobile/ios/mac/ios-mac-constants";
+import {
 	metadataSectionFlag,
 	setMetadataSectionFlag,
 } from "./ios/embed-metadata-linker-flag";
@@ -83,7 +87,10 @@ const FRAMEWORK_EXTENSIONS = [".framework", ".xcframework"];
 
 const getPlatformSdkName = (buildData: IBuildData): string => {
 	const forDevice =
-		!buildData || buildData.buildForDevice || buildData.buildForAppStore;
+		!buildData ||
+		buildData.buildForDevice ||
+		buildData.buildForMac ||
+		buildData.buildForAppStore;
 	const isvisionOS = injector
 		.resolve("devicePlatformsConstants")
 		.isvisionOS(buildData.platform);
@@ -189,12 +196,17 @@ export class IOSProjectService
 						getDerivedDataPath(projectRoot, projectData.projectName),
 						"Build",
 						"Products",
+						...(options?.buildForMac ? [IOS_MAC_BUILD_DIR_NAME] : []),
 						`${config}-${getPlatformSdkName(options)}`,
 					);
 				},
 				getValidBuildOutputData: (
 					buildOptions: IBuildData,
 				): IValidBuildOutputData => {
+					if (buildOptions?.buildForMac) {
+						return { packageNames: [`${projectData.projectName}.app`] };
+					}
+
 					const forDevice =
 						!buildOptions ||
 						!!buildOptions.buildForDevice ||
@@ -461,7 +473,29 @@ export class IOSProjectService
 			this.emit(constants.BUILD_OUTPUT_EVENT_NAME, data);
 		};
 
-		if (buildData.buildForDevice) {
+		if (buildData.buildForMac) {
+			this.warnIfRuntimeCannotRunOnMac(projectData);
+			if (buildData.iCloudContainerEnvironment) {
+				this.$logger.warn(
+					"--i-cloud-container-environment has no effect when building for the Mac: it is applied when exporting an archive, and Mac builds aren't archived.",
+				);
+			}
+			await this.$iOSSigningService.setupSigningForDevice(
+				projectRoot,
+				projectData,
+				buildData,
+			);
+			await attachAwaitDetach(
+				constants.BUILD_OUTPUT_EVENT_NAME,
+				this.$childProcess,
+				handler,
+				this.$xcodebuildService.buildForMac(
+					platformData,
+					projectData,
+					<any>buildData,
+				),
+			);
+		} else if (buildData.buildForDevice) {
 			await this.$iOSSigningService.setupSigningForDevice(
 				projectRoot,
 				projectData,
@@ -502,6 +536,18 @@ export class IOSProjectService
 		}
 
 		this.validateApplicationIdentifier(projectData);
+	}
+
+	private warnIfRuntimeCannotRunOnMac(projectData: IProjectData): void {
+		const { version } = this.$projectDataService.getRuntimePackage(
+			projectData.projectDir,
+			constants.PlatformTypes.ios,
+		);
+		if (!iOSRuntimeCanRunOnMac(version)) {
+			this.$logger.warn(
+				`@nativescript/ios ${version} stops at launch on a Mac. Use @nativescript/ios 9.1.1 or later, or @nativescript/ios@next.`,
+			);
+		}
 	}
 
 	public isPlatformPrepared(
