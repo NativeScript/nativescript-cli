@@ -78,7 +78,9 @@ export class CocoaPodsService implements ICocoaPodsService {
 				});
 			} catch (err) {
 				if (
-					!/Bad CPU type in executable|Exec format error/i.test(err.message)
+					!/Bad CPU type in executable|Exec format error/i.test(
+						String(err?.message ?? err),
+					)
 				) {
 					throw err;
 				}
