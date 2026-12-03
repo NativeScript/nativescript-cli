@@ -698,7 +698,7 @@ injector.require(
 injector.register(
 	provideLazy(
 		IOSDeviceTunnelService,
-		(): typeof import("./services/ios/ios-device-tunnel-service").IOSDeviceTunnelServiceImpl =>
+		() =>
 			require("./services/ios/ios-device-tunnel-service")
 				.IOSDeviceTunnelServiceImpl,
 	),

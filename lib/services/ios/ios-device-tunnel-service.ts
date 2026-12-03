@@ -1,7 +1,7 @@
 import * as os from "os";
 import * as semver from "semver";
 import { IDictionary } from "../../common/declarations";
-import { inject } from "../../common/di/inject";
+import { inject } from "../../common/di";
 import { ChildProcess } from "../../contracts/child-process";
 import { FileSystem } from "../../contracts/file-system";
 import { HostInfo } from "../../contracts/host-info";

@@ -28,7 +28,7 @@ import { ViteHmrPortService } from "../contracts/vite-hmr-port-service";
 import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-service";
 import { injector } from "../common/yok";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
-import { inject } from "../common/di/inject";
+import { inject } from "../common/di";
 
 export class RunController extends EventEmitter implements IRunController {
 	private iOSDeviceTunnelService = inject(IOSDeviceTunnelService);
