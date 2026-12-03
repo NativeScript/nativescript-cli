@@ -750,12 +750,10 @@ export class BundlerCompilerService
 
 			const options: { [key: string]: any } = {
 				cwd: projectData.projectDir,
-				// Logs stream straight to the user. The IPC channel only carries
-				// app-restart requests; a server that never sends one behaves as
-				// with plain "inherit".
-				// Vite reads a terminal stdin for shortcuts of its own, which would
-				// take the keys meant for the CLI's; otherwise its shortcuts are the
-				// only ones the terminal has.
+				// Logs stream straight to the user; the IPC channel carries
+				// app-restart requests. Vite reads a terminal stdin for shortcuts of
+				// its own, which would take the keys meant for the CLI's; otherwise
+				// its shortcuts are the only ones the terminal has.
 				stdio: [
 					commandShortcutsOwnTerminal() ? "ignore" : "inherit",
 					"inherit",

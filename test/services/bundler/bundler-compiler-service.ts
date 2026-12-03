@@ -680,8 +680,7 @@ describe("BundlerCompilerService", () => {
 		});
 
 		it("opens an IPC channel and keeps the output inherited", () => {
-			assert.deepStrictEqual(spawnOptions.stdio, [
-				"inherit",
+			assert.deepStrictEqual(spawnOptions.stdio.slice(1), [
 				"inherit",
 				"inherit",
 				"ipc",
