@@ -97,11 +97,12 @@ export class DeviceInstallAppService implements IDeviceInstallAppService {
 		device: Mobile.IDevice,
 		buildData: IBuildData,
 		packageFile?: string,
-	): Promise<void> {
+	): Promise<boolean> {
 		const shouldInstall = await this.shouldInstall(device, buildData);
 		if (shouldInstall) {
 			await this.installOnDevice(device, buildData, packageFile);
 		}
+		return shouldInstall;
 	}
 
 	public async shouldInstall(

@@ -610,6 +610,90 @@ describe("RunController", () => {
 			);
 		});
 
+		describe("when a failed fast sync reinstalls the app", () => {
+			let watchActions: number;
+			let afterInstall: string[];
+			let reinstalls: boolean;
+
+			const syncChange = async (device: any) => {
+				const projectData = injector
+					.resolve("projectDataService")
+					.getProjectData(projectDir);
+				await (<any>runController).syncChangedDataOnDevices(
+					{
+						files: ["/project/platforms/app/bundle.mjs"],
+						staleFiles: [],
+						hasOnlyHotUpdateFiles: false,
+						hasNativeChanges: false,
+						hmrData: null,
+						platform: device.deviceInfo.platform,
+					},
+					projectData,
+					hmrLiveSyncInfo,
+				);
+			};
+
+			beforeEach(() => {
+				watchActions = 0;
+				afterInstall = [];
+				reinstalls = true;
+				injector.resolve("deviceInstallAppService").installOnDeviceIfNeeded =
+					async () => reinstalls;
+				for (const name of ["iOSLiveSyncService", "androidLiveSyncService"]) {
+					const liveSyncService = injector.resolve(name);
+					liveSyncService.liveSyncWatchAction = async (
+						device: Mobile.IDevice,
+					) => {
+						if (++watchActions === 1) {
+							throw new Error("app not running");
+						}
+						return {
+							modifiedFilesData: <any[]>[],
+							isFullSync: false,
+							useHotModuleReload: true,
+							deviceAppData: {
+								appIdentifier,
+								device,
+								platform: device.deviceInfo.platform,
+							},
+						};
+					};
+					liveSyncService.syncAfterInstall = async (device: Mobile.IDevice) => {
+						afterInstall.push(device.deviceInfo.identifier);
+					};
+				}
+			});
+
+			for (const target of [androidEmulator, iOSSimulator, iOSDevice]) {
+				it(`delivers dev-server.json again to ${target.deviceInfo.identifier}`, async () => {
+					await run([target]);
+
+					await syncChange(target);
+
+					assert.deepStrictEqual(afterInstall, [target.deviceInfo.identifier]);
+					assert.equal(watchActions, 2);
+				});
+			}
+
+			it("delivers nothing when nothing was reinstalled", async () => {
+				reinstalls = false;
+				await run([iOSSimulator]);
+
+				await syncChange(iOSSimulator);
+
+				assert.deepStrictEqual(afterInstall, []);
+			});
+
+			it("delivers nothing for a @nativescript/vite without dev-server.json", async () => {
+				devServerFilePlatforms = [];
+				await run([iOSSimulator]);
+
+				await syncChange(iOSSimulator);
+
+				assert.deepStrictEqual(afterInstall, []);
+			});
+		});
+
 		it("skips adb reverse when the user opts out", async () => {
 			process.env.NS_HMR_NO_ADB_REVERSE = "1";
 

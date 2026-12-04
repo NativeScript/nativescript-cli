@@ -1337,10 +1337,17 @@ export class RunController extends EventEmitter implements IRunController {
 						}
 					}
 
-					await this.$deviceInstallAppService.installOnDeviceIfNeeded(
-						device,
-						deviceDescriptor.buildData,
-					);
+					const reinstalled =
+						await this.$deviceInstallAppService.installOnDeviceIfNeeded(
+							device,
+							deviceDescriptor.buildData,
+						);
+					if (
+						reinstalled &&
+						this.usesDevServerFile(device, projectData, liveSyncInfo)
+					) {
+						await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+					}
 					watchInfo.connectTimeout = null;
 					await watchAction();
 				}
