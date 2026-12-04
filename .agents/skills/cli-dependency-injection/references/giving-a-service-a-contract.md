@@ -61,7 +61,8 @@ effects, so it never imports `lib/common/yok` or an implementation.
    declaration file. A `.d.ts` without any `import` or `export` is ambient, and
    the import turns it into a module: wrap **everything** in it in
    `declare global { … }`, as `lib/definitions/prompter.d.ts` does.
-3. Rename the class to `ThingImpl implements Thing` and fix imports of the class,
+3. Rename the class to `ThingImpl implements Thing` (not `extends`; see the skill) and
+   fix imports of the class,
    tests included. A class with `@performanceLog` methods keeps its name: the
    decorator reports it. The old class export disappears for deep `require()`s;
    say so in the pull request.

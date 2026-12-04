@@ -20,6 +20,10 @@ same instance, so a class may mix them for as long as it needs to.
 - A new service declares `@Contract()` in `lib/contracts/internal/`, with no name, an
   implementation called `*Impl`, and a lazy registration in the bootstrap:
   `injector.register(provideLazy(Thing, () => require("./path").ThingImpl))`.
+- An implementation `implements` its contract. A contract holds only abstract members,
+  so there is nothing to inherit, and the class stays free to extend its own base.
+  `extends` is for a contract that carries shared code; adding code to a contract is a
+  decision to ask about. A test stub may extend one.
 - A value that is not a class takes an `InjectionToken`; give it a `factory` if it can
   provide itself.
 - Do not bundle services into one object that is passed around.
