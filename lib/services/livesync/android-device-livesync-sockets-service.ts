@@ -13,6 +13,9 @@ import { IInjector } from "../../common/definitions/yok";
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ISpawnCommandInfo } from "../../detached-processes/cleanup-process-definitions";
 import { ITempService } from "../../definitions/temp-service";
+import { inject } from "../../common/di";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
+import { DEV_SERVER_FILE_NAME } from "../../constants";
 
 /**
  * Whether a file sync asks the app to refresh itself in place. Never under
@@ -36,6 +39,7 @@ export class AndroidDeviceSocketsLiveSyncService
 		IAndroidNativeScriptDeviceLiveSyncService,
 		INativeScriptDeviceLiveSyncService
 {
+	private devServerOriginService = inject(DevServerOriginService);
 	private livesyncTool: IAndroidLivesyncTool;
 	private static STATUS_UPDATE_INTERVAL = 10000;
 	private static MINIMAL_VERSION_LONG_LIVING_CONNECTION = "0.2.0";
@@ -141,7 +145,21 @@ export class AndroidDeviceSocketsLiveSyncService
 
 		let result = { operationId, didRefresh: true };
 
-		if (liveSyncInfo.modifiedFilesData.length) {
+		const devServerFile = liveSyncInfo.isFullSync
+			? this.devServerOriginService.getDevServerFile(
+					this.device.deviceInfo.identifier,
+				)
+			: null;
+		if (devServerFile) {
+			await this.livesyncTool.sendFileFromBuffer(
+				DEV_SERVER_FILE_NAME,
+				Buffer.from(devServerFile),
+			);
+		}
+
+		// The runtime acknowledges only DO_SYNC, after it has written every
+		// file sent before it.
+		if (liveSyncInfo.modifiedFilesData.length || devServerFile) {
 			const canExecuteFastSync =
 				refreshesInPlaceOnSync(liveSyncInfo, projectData) &&
 				this.canExecuteFastSyncForPaths(
