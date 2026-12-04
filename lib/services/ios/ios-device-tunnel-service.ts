@@ -28,7 +28,7 @@ interface ITunnel {
 	closed: boolean;
 }
 
-export class IOSDeviceTunnelServiceImpl extends IOSDeviceTunnelService {
+export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 	private childProcess = inject(ChildProcess);
 	private cleanupService = inject<ICleanupService>("cleanupService");
 	private fs = inject(FileSystem);
