@@ -31,9 +31,13 @@ import { injector } from "../common/yok";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 import { inject } from "../common/di";
 
+const TUNNEL_REOPEN_INTERVAL_MS = 60_000;
+
 export class RunController extends EventEmitter implements IRunController {
 	private devServerOriginService = inject(DevServerOriginService);
 	private iOSDeviceTunnelService = inject(IOSDeviceTunnelService);
+	private pendingSyncAfterInstall = new Set<string>();
+	private lastTunnelReopen: IDictionary<number> = {};
 	private prepareReadyEventHandler: any = null;
 	private appRestartRequestHandler: (
 		request: IBundlerAppRestartRequest,
@@ -143,6 +147,8 @@ export class RunController extends EventEmitter implements IRunController {
 				this.appRestartRequestHandler,
 			);
 		}
+		// A tunnel can drop during the initial sync.
+		this.attachTunnelLostHandler();
 		await this.syncInitialDataOnDevices(
 			projectData,
 			liveSyncInfo,
@@ -150,7 +156,6 @@ export class RunController extends EventEmitter implements IRunController {
 		);
 
 		this.attachDeviceLostHandler();
-		this.attachTunnelLostHandler();
 	}
 
 	public async stop(data: IStopRunData): Promise<void> {
@@ -175,6 +180,8 @@ export class RunController extends EventEmitter implements IRunController {
 			).map((descriptor) => descriptor.identifier);
 
 			for (const deviceIdentifier of removedDeviceIdentifiers) {
+				this.pendingSyncAfterInstall.delete(deviceIdentifier);
+				delete this.lastTunnelReopen[deviceIdentifier];
 				this.devServerOriginService.forget(deviceIdentifier);
 				await this.iOSDeviceTunnelService.close(deviceIdentifier);
 			}
@@ -680,6 +687,7 @@ export class RunController extends EventEmitter implements IRunController {
 					}
 					const device =
 						this.$devicesService.getDeviceByIdentifier(deviceIdentifier);
+					await this.reopenUsbTunnel(device);
 					const origin = await this.devServerOriginService.chooseOrigin(device);
 					if (origin === previous) {
 						return false;
@@ -714,6 +722,48 @@ export class RunController extends EventEmitter implements IRunController {
 				});
 			}
 		}
+	}
+
+	/**
+	 * A device still on USB gets a new tunnel, so it doesn't fall back to the
+	 * LAN. At most once a minute per device: a holder that keeps exiting
+	 * would otherwise reopen and lose the tunnel in a loop.
+	 */
+	private async reopenUsbTunnel(device: Mobile.IDevice): Promise<void> {
+		if (!this.shouldUseUsbTunnel(device)) {
+			return;
+		}
+		const id = device.deviceInfo.identifier;
+		const now = Date.now();
+		if (now - (this.lastTunnelReopen[id] ?? 0) < TUNNEL_REOPEN_INTERVAL_MS) {
+			return;
+		}
+		this.lastTunnelReopen[id] = now;
+		await this.iOSDeviceTunnelService.open(device);
+	}
+
+	private shouldUseUsbTunnel(device: Mobile.IDevice): boolean {
+		return (
+			!this.$mobileHelper.isAndroidPlatform(device.deviceInfo.platform) &&
+			!device.isEmulator &&
+			!isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST) &&
+			!process.env.NS_HMR_HOST?.trim()
+		);
+	}
+
+	/**
+	 * Delivers `dev-server.json` after an install. A device whose delivery
+	 * failed gets it on its next sync instead of the fast path.
+	 */
+	private async syncAfterInstall(
+		platformLiveSyncService: IPlatformLiveSyncService,
+		device: Mobile.IDevice,
+		watchInfo: ILiveSyncWatchInfo,
+	): Promise<void> {
+		const id = device.deviceInfo.identifier;
+		this.pendingSyncAfterInstall.add(id);
+		await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+		this.pendingSyncAfterInstall.delete(id);
 	}
 
 	private async syncInitialDataOnDevices(
@@ -943,7 +993,11 @@ export class RunController extends EventEmitter implements IRunController {
 		let adbReverse = false;
 		let port: number;
 		if (this.$mobileHelper.isAndroidPlatform(platform)) {
-			if (!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) && !preferLan) {
+			if (
+				!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) &&
+				!preferLan &&
+				!process.env.NS_HMR_HOST?.trim()
+			) {
 				port = await this.$viteHmrPortService.getPort(platform);
 				try {
 					adbReverse = await this.ensureAndroidReverse(
@@ -957,11 +1011,7 @@ export class RunController extends EventEmitter implements IRunController {
 					);
 				}
 			}
-		} else if (
-			!device.isEmulator &&
-			!preferLan &&
-			!process.env.NS_HMR_HOST?.trim()
-		) {
+		} else if (this.shouldUseUsbTunnel(device)) {
 			await this.iOSDeviceTunnelService.open(device);
 		}
 
@@ -1220,7 +1270,11 @@ export class RunController extends EventEmitter implements IRunController {
 						rebuiltInformation[platformData.platformNameLowerCase]
 							.packageFilePath,
 					);
-					await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+					await this.syncAfterInstall(
+						platformLiveSyncService,
+						device,
+						watchInfo,
+					);
 					await this.refreshApplication(
 						projectData,
 						{
@@ -1320,6 +1374,14 @@ export class RunController extends EventEmitter implements IRunController {
 						);
 					};
 
+					if (this.pendingSyncAfterInstall.has(device.deviceInfo.identifier)) {
+						await this.syncAfterInstall(
+							platformLiveSyncService,
+							device,
+							watchInfo,
+						);
+					}
+
 					if (liveSyncInfo.useHotModuleReload) {
 						try {
 							this.$logger.trace(
@@ -1346,7 +1408,11 @@ export class RunController extends EventEmitter implements IRunController {
 						reinstalled &&
 						this.usesDevServerFile(device, projectData, liveSyncInfo)
 					) {
-						await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+						await this.syncAfterInstall(
+							platformLiveSyncService,
+							device,
+							watchInfo,
+						);
 					}
 					watchInfo.connectTimeout = null;
 					await watchAction();

@@ -675,6 +675,33 @@ describe("RunController", () => {
 				});
 			}
 
+			it("delivers dev-server.json on the next sync when the delivery after a reinstall failed", async () => {
+				await run([androidEmulator]);
+				const deliver = injector.resolve(
+					"androidLiveSyncService",
+				).syncAfterInstall;
+				let failDelivery = true;
+				injector.resolve("androidLiveSyncService").syncAfterInstall = async (
+					device: Mobile.IDevice,
+				) => {
+					await deliver(device);
+					if (failDelivery) {
+						throw new Error("socket closed");
+					}
+				};
+
+				await syncChange(androidEmulator);
+				reinstalls = false;
+				failDelivery = false;
+				await syncChange(androidEmulator);
+				await syncChange(androidEmulator);
+
+				assert.deepStrictEqual(afterInstall, [
+					"emulator-5554",
+					"emulator-5554",
+				]);
+			});
+
 			it("delivers nothing when nothing was reinstalled", async () => {
 				reinstalls = false;
 				await run([iOSSimulator]);
@@ -732,7 +759,7 @@ describe("RunController", () => {
 			assert.deepStrictEqual(filesAtFullSync, { myiOSDevice: null });
 		});
 
-		it("rewrites the file of a device whose tunnel drops and restarts only its app", async () => {
+		it("opens a new tunnel for a device whose tunnel drops, rewrites its file and restarts only its app", async () => {
 			await run([iOSDevice, secondIOSDevice]);
 			restarted = [];
 			const before = injector
@@ -742,13 +769,72 @@ describe("RunController", () => {
 			delete tunnelAddresses.myiOSDevice;
 			await tunnelLost("myiOSDevice");
 
+			assert.deepStrictEqual(openedFor, [
+				"myiOSDevice",
+				"mySecondiOSDevice",
+				"myiOSDevice",
+			]);
 			assert.lengthOf(rewritten, 1);
 			assert.equal(rewritten[0].device, "myiOSDevice");
-			assert.notInclude(JSON.parse(rewritten[0].file).origin, "fd00::1");
+			assert.equal(
+				JSON.parse(rewritten[0].file).origin,
+				"http://[fd00::3]:5173",
+			);
 			assert.deepStrictEqual(restarted, ["myiOSDevice"]);
 			assert.equal(
 				injector.get(DevServerOriginService).getOrigin("mySecondiOSDevice"),
 				before,
+			);
+		});
+
+		it("moves a device to the LAN when no new tunnel comes up", async () => {
+			await run([iOSDevice]);
+			restarted = [];
+			injector.get(IOSDeviceTunnelService).open = async () => null;
+
+			delete tunnelAddresses.myiOSDevice;
+			await tunnelLost("myiOSDevice");
+
+			assert.equal(
+				JSON.parse(rewritten[0].file).origin,
+				`http://${lanAddress}:5173`,
+			);
+			assert.deepStrictEqual(restarted, ["myiOSDevice"]);
+		});
+
+		it("opens at most one new tunnel a minute for a device, then uses the LAN", async () => {
+			await run([iOSDevice]);
+
+			delete tunnelAddresses.myiOSDevice;
+			await tunnelLost("myiOSDevice");
+			delete tunnelAddresses.myiOSDevice;
+			await tunnelLost("myiOSDevice");
+
+			assert.deepStrictEqual(openedFor, ["myiOSDevice", "myiOSDevice"]);
+			assert.deepStrictEqual(
+				rewritten.map((r) => JSON.parse(r.file).origin),
+				["http://[fd00::2]:5173", `http://${lanAddress}:5173`],
+			);
+		});
+
+		it("acts on a tunnel lost during the initial sync", async () => {
+			let lossDuringSync: Promise<void>;
+			const iOSLiveSyncService = injector.resolve("iOSLiveSyncService");
+			const fullSync = iOSLiveSyncService.fullSync;
+			iOSLiveSyncService.fullSync = async (syncInfo: IFullSyncInfo) => {
+				const result = await fullSync(syncInfo);
+				injector.get(IOSDeviceTunnelService).open = async () => null;
+				delete tunnelAddresses.myiOSDevice;
+				lossDuringSync = tunnelLost("myiOSDevice");
+				return result;
+			};
+
+			await run([iOSDevice]);
+			await lossDuringSync;
+
+			assert.equal(
+				JSON.parse(rewritten[0].file).origin,
+				`http://${lanAddress}:5173`,
 			);
 		});
 
