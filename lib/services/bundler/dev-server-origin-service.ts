@@ -16,6 +16,8 @@ const ANDROID_EMULATOR_HOST = "10.0.2.2";
 
 export interface IDevServerOriginInputs {
 	port: number;
+	/** The dev server serves https. */
+	https?: boolean;
 	/** `NS_HMR_HOST` as the user set it. */
 	envHost?: string;
 	isAndroid: boolean;
@@ -32,11 +34,21 @@ export interface IDevServerOriginInputs {
  * serialized through a URL parser.
  */
 export function chooseDevServerOrigin(inputs: IDevServerOriginInputs): string {
+	const scheme = inputs.https ? "https" : "http";
 	const envHost = inputs.envHost?.trim();
 	if (envHost) {
-		return formatDevServerOrigin(envHost, inputs.port);
+		return formatDevServerOrigin(envHost, inputs.port, scheme);
 	}
-	return formatDevServerOrigin(chooseDevServerHost(inputs), inputs.port);
+	return formatDevServerOrigin(
+		chooseDevServerHost(inputs),
+		inputs.port,
+		scheme,
+	);
+}
+
+/** Mirrors how `@nativescript/vite` decides to serve https. */
+export function isDevServerHttps(env: NodeJS.ProcessEnv): boolean {
+	return env.NS_HTTPS === "1" || env.NS_HTTPS === "true";
 }
 
 function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
@@ -59,29 +71,33 @@ function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
 }
 
 /**
- * `http://<host>:<port>`, with an IPv6 host bracketed. `host` may carry its
- * own port (`host:port`, `[v6]:port`), which then wins over `port`.
+ * `<scheme>://<host>:<port>`, with an IPv6 host bracketed. `host` may carry
+ * its own port (`host:port`, `[v6]:port`), which then wins over `port`.
  */
-export function formatDevServerOrigin(host: string, port: number): string {
+export function formatDevServerOrigin(
+	host: string,
+	port: number,
+	scheme: "http" | "https" = "http",
+): string {
 	if (host.startsWith("[")) {
 		const closing = host.indexOf("]");
 		if (closing !== -1) {
 			const bracketed = host.slice(0, closing + 1);
 			const explicitPort = parsePort(host.slice(closing + 1));
-			return `http://${bracketed}:${explicitPort ?? port}`;
+			return `${scheme}://${bracketed}:${explicitPort ?? port}`;
 		}
 	}
 	if (net.isIPv6(host)) {
-		return `http://[${host}]:${port}`;
+		return `${scheme}://[${host}]:${port}`;
 	}
 	const colon = host.indexOf(":");
 	if (colon !== -1 && colon === host.lastIndexOf(":")) {
 		const explicitPort = parsePort(host.slice(colon));
 		if (explicitPort !== undefined) {
-			return `http://${host.slice(0, colon)}:${explicitPort}`;
+			return `${scheme}://${host.slice(0, colon)}:${explicitPort}`;
 		}
 	}
-	return `http://${host}:${port}`;
+	return `${scheme}://${host}:${port}`;
 }
 
 function parsePort(suffix: string): number | undefined {
@@ -144,6 +160,7 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 		const isAndroid = this.mobileHelper.isAndroidPlatform(platform);
 		const inputs: IDevServerOriginInputs = {
 			port: await this.viteHmrPortService.getPort(platform),
+			https: isDevServerHttps(process.env),
 			envHost: process.env.NS_HMR_HOST,
 			isAndroid,
 			isEmulator: device.isEmulator,

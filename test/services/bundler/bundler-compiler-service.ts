@@ -423,6 +423,29 @@ describe("BundlerCompilerService", () => {
 				);
 			});
 
+			it("hands over the token in two-process mode too", async () => {
+				const previous = process.env.NS_VITE_SINGLE_PROCESS;
+				process.env.NS_VITE_SINGLE_PROCESS = "0";
+				try {
+					assert.equal(
+						(
+							await (<any>bundlerCompilerService).getViteChildEnv(
+								"ios",
+								{ watch: true, hmr: true },
+								{ projectDir },
+							)
+						).NS_HMR_TOKEN,
+						"token-ios",
+					);
+				} finally {
+					if (previous === undefined) {
+						delete process.env.NS_VITE_SINGLE_PROCESS;
+					} else {
+						process.env.NS_VITE_SINGLE_PROCESS = previous;
+					}
+				}
+			});
+
 			it("passes no token for a platform the package does not list", async () => {
 				assert.notProperty(
 					await (<any>bundlerCompilerService).getViteChildEnv(

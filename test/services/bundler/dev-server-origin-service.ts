@@ -10,6 +10,7 @@ import {
 	DevServerOriginServiceImpl,
 	formatDevServerOrigin,
 	guessLanAddress,
+	isDevServerHttps,
 	IDevServerOriginInputs,
 } from "../../../lib/services/bundler/dev-server-origin-service";
 import { ErrorsStub, LoggerStub } from "../../stubs";
@@ -109,6 +110,17 @@ describe("chooseDevServerOrigin", () => {
 		assert.equal(origin({ lanAddress: undefined }), "http://127.0.0.1:5173");
 	});
 
+	it("uses https when the dev server serves it", () => {
+		assert.equal(
+			origin({ https: true, tunnelAddress: "fd00::2" }),
+			"https://[fd00::2]:5173",
+		);
+		assert.equal(
+			origin({ https: true, envHost: "dev.example.test:8443" }),
+			"https://dev.example.test:8443",
+		);
+	});
+
 	it("uses the platform's port", () => {
 		assert.equal(
 			origin({ port: 5174, isEmulator: true }),
@@ -130,6 +142,16 @@ describe("formatDevServerOrigin", () => {
 			formatDevServerOrigin("::ffff:192.168.1.10", 5173),
 			"http://[::ffff:192.168.1.10]:5173",
 		);
+	});
+});
+
+describe("isDevServerHttps", () => {
+	it("follows NS_HTTPS the way @nativescript/vite reads it", () => {
+		assert.isTrue(isDevServerHttps({ NS_HTTPS: "1" }));
+		assert.isTrue(isDevServerHttps({ NS_HTTPS: "true" }));
+		assert.isFalse(isDevServerHttps({ NS_HTTPS: "yes" }));
+		assert.isFalse(isDevServerHttps({ NS_HTTPS: "0" }));
+		assert.isFalse(isDevServerHttps({}));
 	});
 });
 
@@ -159,6 +181,7 @@ describe("guessLanAddress", () => {
 
 describe("DevServerOriginService", () => {
 	const previousHost = process.env.NS_HMR_HOST;
+	const previousHttps = process.env.NS_HTTPS;
 	let service: DevServerOriginServiceImpl;
 	let tunnelAddresses: Record<string, string>;
 	let interfaces: object;
@@ -176,6 +199,7 @@ describe("DevServerOriginService", () => {
 
 	beforeEach(() => {
 		delete process.env.NS_HMR_HOST;
+		delete process.env.NS_HTTPS;
 		tunnelAddresses = {};
 		warnings = [];
 		interfaces = {
@@ -218,6 +242,20 @@ describe("DevServerOriginService", () => {
 		} else {
 			process.env.NS_HMR_HOST = previousHost;
 		}
+		if (previousHttps === undefined) {
+			delete process.env.NS_HTTPS;
+		} else {
+			process.env.NS_HTTPS = previousHttps;
+		}
+	});
+
+	it("writes an https origin when NS_HTTPS is set", async () => {
+		process.env.NS_HTTPS = "1";
+
+		assert.equal(
+			await service.chooseOrigin(device("sim", "iOS", true)),
+			"https://127.0.0.1:5173",
+		);
 	});
 
 	it("keeps one URL-safe token per platform", () => {
