@@ -99,6 +99,10 @@ export class DoctorServiceImpl implements DoctorService {
 				this.getInfos({ forceCheck: configOptions.forceCheck }, getInfosData),
 		);
 
+		if (!infos) {
+			return;
+		}
+
 		const warnings = infos.filter(
 			(info) => info.type === constants.WARNING_TYPE_NAME,
 		);

@@ -561,5 +561,18 @@ const Observable = require("tns-core-modules-widgets/data/observable").Observabl
 			);
 			assert.isTrue(deletedPath.indexOf("doctor-cache.json") !== -1);
 		});
+
+		it("does not throw when getInfos fails and spinner returns null", async () => {
+			const testInjector = createTestInjector();
+			const terminalSpinnerService =
+				testInjector.resolve<ITerminalSpinnerService>("terminalSpinnerService");
+			terminalSpinnerService.execute = async (): Promise<any> => null;
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+			const logger = testInjector.resolve<LoggerStub>("logger");
+
+			await doctorService.printWarnings();
+			assert.isTrue(logger.output.indexOf("No issues were detected.") === -1);
+		});
 	});
 });

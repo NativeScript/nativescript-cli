@@ -118,6 +118,13 @@ describe("androidToolsInfo", () => {
 			assert.equal(toolsInfo.compileSdkVersion, 36);
 		});
 
+		it("runtime * - does not throw and returns latest", () => {
+			const androidToolsInfo = getAndroidToolsInfo("*");
+			const toolsInfo = androidToolsInfo.getToolsInfo({ projectDir: "test" });
+
+			assert.equal(toolsInfo.compileSdkVersion, 36);
+		});
+
 		it("resolves android-37 from minor-versioned SDK directories", () => {
 			const androidToolsInfo = getAndroidToolsInfo("8.2.0", [
 				"android-36",
