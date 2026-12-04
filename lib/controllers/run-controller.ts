@@ -981,6 +981,9 @@ export class RunController extends EventEmitter implements IRunController {
 	 * Set up `adb reverse tcp:<port> tcp:<port>` for an Android device
 	 * when the project bundles with Vite in HMR/watch mode, then export
 	 * the result to the bundler subprocess via environment variables.
+	 * Only for a `@nativescript/vite` that bakes the origin into
+	 * `bundle.mjs`; see `chooseDevServerOrigin` for one that reads
+	 * `dev-server.json`.
 	 *
 	 * The Vite dev-host helper prefers an ADB tunnel (device-side
 	 * `127.0.0.1:<port>` → host) over the emulator's flaky slirp NAT

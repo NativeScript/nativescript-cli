@@ -868,10 +868,11 @@ export class BundlerCompilerService
 	 * Environment both Vite children (the build watcher and the dev server)
 	 * must share for a platform: the staging directory, and — for HMR
 	 * sessions — the dev-server port. The port is resolved here, once, and
-	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the URLs baked into
-	 * `bundle.mjs`, the server's bind and the `adb reverse` tunnel all match.
-	 * When the devices read their origin from `dev-server.json`, the server
-	 * also gets the token the CLI writes into that file.
+	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the server's bind,
+	 * the device origins and the `adb reverse` tunnel all match. When the
+	 * devices read their origin from `dev-server.json`, the server also gets
+	 * the token the CLI writes into that file; otherwise the package bakes
+	 * the origin into `bundle.mjs`.
 	 */
 	private async getViteChildEnv(
 		platform: string,
@@ -902,11 +903,11 @@ export class BundlerCompilerService
 	 * baked into the app. Historically users wired this up themselves with
 	 * `concurrently`/`wait-on`, which left two uncoordinated processes both
 	 * touching adb during cold start (the source of the Android
-	 * "Searching for devices…" freeze). By spawning it here as a child of
-	 * the CLI, the dev server inherits the CLI's environment — crucially
-	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` set by the
-	 * run-controller — so the CLI is the single adb owner and the dev
-	 * server never spawns adb itself.
+	 * "Searching for devices…" freeze). The CLI is the single adb owner. A
+	 * `@nativescript/vite` that reads `dev-server.json` knows no device
+	 * origin and never runs adb; an older one inherits the
+	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` the
+	 * run-controller sets, so it doesn't spawn adb either.
 	 *
 	 * No-op unless bundler is vite, HMR is on, watch mode, and not release.
 	 * Best-effort: failures are logged, never thrown — a dev-server hiccup
