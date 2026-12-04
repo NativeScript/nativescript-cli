@@ -45,7 +45,7 @@
     "@foxt/js-srp": "0.0.3-patch2",
     "@nativescript/doctor": "2.0.18",
     "@nativescript/hook": "3.0.5",
-    "@npmcli/arborist": "9.1.8",
+    "@npmcli/arborist": "10.0.5",
     "@rigor789/resolve-package-path": "1.0.7",
     "axios": "1.21.1",
     "byline": "5.0.0",
@@ -71,7 +71,7 @@
     "nativescript-dev-xcode": "0.8.2",
     "open": "8.4.2",
     "ora": "5.4.1",
-    "pacote": "21.5.1",
+    "pacote": "22.0.2",
     "pbxproj-dom": "1.2.0",
     "plist": "3.1.0",
     "prettier": "3.9.9",
@@ -85,7 +85,7 @@
     "simple-git": "4.1.0",
     "simple-plist": "1.4.0",
     "source-map": "0.8.0",
-    "tar": "7.5.22",
+    "tar": "8.1.2",
     "ts-morph": "28.0.0",
     "tunnel": "0.0.6",
     "typescript": "5.7.3",
@@ -143,7 +143,7 @@
   "analyze": true,
   "license": "Apache-2.0",
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
   },
   "lint-staged": {
     "*.ts": "prettier --write"
