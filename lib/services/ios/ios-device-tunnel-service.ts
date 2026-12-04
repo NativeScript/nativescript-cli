@@ -41,6 +41,7 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 	private hostAddresses: IDictionary<string> = {};
 	private tunnelReadyTimeoutMs = 10000;
 	private tunnelPollIntervalMs = 500;
+	private listTimeoutMs = 10000;
 
 	public open(device: Mobile.IDevice): Promise<string | null> {
 		const id = device.deviceInfo.identifier;
@@ -148,14 +149,13 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 		deviceIdentifier: string,
 		jsonPath: string,
 	): Promise<ICoreDeviceConnection | null> {
-		const result = await this.childProcess.trySpawnFromCloseEvent("xcrun", [
-			"devicectl",
-			"list",
-			"devices",
-			"--quiet",
-			"--json-output",
-			jsonPath,
-		]);
+		// A wedged CoreDevice service can leave devicectl running indefinitely.
+		const result = await this.childProcess.trySpawnFromCloseEvent(
+			"xcrun",
+			["devicectl", "list", "devices", "--quiet", "--json-output", jsonPath],
+			{},
+			{ throwError: false, timeout: this.listTimeoutMs },
+		);
 		if (result.exitCode !== 0 || !this.fs.exists(jsonPath)) {
 			return null;
 		}

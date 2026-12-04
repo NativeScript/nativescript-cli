@@ -109,6 +109,7 @@ function iPhone(
 describe("IOSDeviceTunnelService", () => {
 	let devicectlListings: object[][];
 	let listCalls: number;
+	let listTimeouts: number[];
 	let spawned: { args: string[]; holder: FakeHolder }[];
 	let warnings: string[];
 	let isDarwin: boolean;
@@ -117,6 +118,7 @@ describe("IOSDeviceTunnelService", () => {
 	beforeEach(() => {
 		devicectlListings = [];
 		listCalls = 0;
+		listTimeouts = [];
 		spawned = [];
 		warnings = [];
 		isDarwin = true;
@@ -126,8 +128,14 @@ describe("IOSDeviceTunnelService", () => {
 		injector.register({
 			provide: ChildProcess,
 			useValue: {
-				trySpawnFromCloseEvent: async () => {
+				trySpawnFromCloseEvent: async (
+					_command: string,
+					_args: string[],
+					_options: object,
+					spawnFromEventOptions?: { timeout?: number },
+				) => {
 					listCalls++;
+					listTimeouts.push(spawnFromEventOptions?.timeout);
 					if (devicectlListings.length) {
 						lastListing = devicectlListings.shift();
 					}
@@ -200,6 +208,21 @@ describe("IOSDeviceTunnelService", () => {
 			UDID,
 		]);
 		assert.isFalse(spawned[0].holder.killed);
+	});
+
+	it("bounds every devicectl listing", async () => {
+		devicectlListings = [
+			[coreDevice(wiredDisconnected)],
+			[coreDevice({ ...wiredConnected, tunnelState: "connecting" })],
+			[coreDevice(wiredConnected)],
+		];
+
+		await service.open(iPhone());
+
+		assert.equal(listCalls, 3);
+		for (const timeout of listTimeouts) {
+			assert.isAbove(timeout, 0);
+		}
 	});
 
 	it("opens one tunnel per device however often it is asked", async () => {
