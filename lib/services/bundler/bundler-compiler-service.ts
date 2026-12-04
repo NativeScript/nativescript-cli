@@ -89,6 +89,8 @@ interface ViteDevServerHooks {
 	onSpawn?: (childProcess: child_process.ChildProcess) => void;
 	onMessage?: (message: unknown) => void;
 	onExit?: (code: number) => void;
+	/** The child could not be spawned or signalled; `exit` may never follow. */
+	onError?: (err: Error) => void;
 }
 
 export class BundlerCompilerService
@@ -553,6 +555,12 @@ export class BundlerCompilerService
 						);
 					}
 				},
+				onError: (err) => {
+					if (isInitialBuild) {
+						this.forgetBundlerProcess(platform, childProcess);
+						reject(err);
+					}
+				},
 			}).catch(reject);
 		});
 	}
@@ -991,6 +999,11 @@ export class BundlerCompilerService
 		childProcess.on("message", (message: unknown) => {
 			hooks.onMessage?.(message);
 			this.handleViteServeMessage(message, key, projectData.projectDir);
+		});
+
+		childProcess.on("error", (err: Error) => {
+			this.$logger.trace(`Vite dev server for ${key} failed: ${err}`);
+			hooks.onError?.(err);
 		});
 
 		childProcess.once("exit", (code: number) => {
