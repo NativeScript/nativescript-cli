@@ -15,6 +15,9 @@ import { GradleCommandService } from "../../lib/services/android/gradle-command-
 import { GradleBuildService } from "../../lib/services/android/gradle-build-service";
 import { GradleBuildArgsService } from "../../lib/services/android/gradle-build-args-service";
 import { IBuildConfig, IProjectData } from "../../lib/definitions/project";
+import { DEV_CLEARTEXT_MARKER } from "../../lib/services/android/dev-cleartext-manifest";
+import { IPlatformData } from "../../lib/definitions/platform";
+import { IProjectChangesInfo } from "../../lib/definitions/project-changes";
 import {
 	IAndroidToolsInfo,
 	IAndroidToolsInfoData,
@@ -416,6 +419,149 @@ describe("androidProjectService", () => {
 					libsPath,
 				]);
 			});
+		});
+	});
+});
+
+describe("androidProjectService dev server cleartext", () => {
+	const projectRoot = path.join("project", "platforms", "android");
+	const debugManifest = path.join(
+		projectRoot,
+		"app",
+		"src",
+		"debug",
+		"AndroidManifest.xml",
+	);
+	const appOwnManifest =
+		'<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n\t<application android:label="own"/>\n</manifest>\n';
+	const viteHmrDebug = { hmr: true, release: false };
+
+	let injector: IInjector;
+	let service: AndroidProjectService;
+	let projectData: IProjectData;
+	let options: { hostProjectModuleName: string; hostProjectPath?: string };
+	let files: IDictionary<string>;
+	let writes: string[];
+	let deletes: string[];
+
+	beforeEach(() => {
+		injector = createTestInjector();
+		options = injector.resolve("options");
+		options.hostProjectPath = undefined;
+		files = {};
+		writes = [];
+		deletes = [];
+		const fs = injector.resolve<IFileSystem>("fs");
+		fs.exists = (p: string) => p in files;
+		fs.readText = (p: string) => files[p];
+		fs.writeFile = (p: string, content: string) => {
+			files[p] = content;
+			writes.push(p);
+		};
+		fs.deleteFile = (p: string) => {
+			delete files[p];
+			deletes.push(p);
+		};
+		service = injector.resolve("androidProjectService");
+		sinon
+			.stub(service, "getPlatformData")
+			.returns(<IPlatformData>{ projectRoot });
+		projectData = injector.resolve("projectData");
+		projectData.bundler = "vite";
+	});
+
+	const prepare = (prepareData: { hmr?: boolean; release?: boolean }) =>
+		service.prepareDevServerAccess(projectData, <IPrepareData>prepareData);
+
+	const changesFor = async (prepareData: {
+		hmr?: boolean;
+		release?: boolean;
+	}) => {
+		const changes = <IProjectChangesInfo>{ appResourcesChanged: false };
+		await service.checkForChanges(
+			changes,
+			<IPrepareData>prepareData,
+			projectData,
+		);
+		return changes.appResourcesChanged;
+	};
+
+	describe("prepareDevServerAccess", () => {
+		it("writes a marked debug manifest for a Vite debug HMR run without one", () => {
+			prepare(viteHmrDebug);
+			assert.deepEqual(writes, [debugManifest]);
+			assert.include(files[debugManifest], DEV_CLEARTEXT_MARKER);
+			assert.include(
+				files[debugManifest],
+				'android:usesCleartextTraffic="true"',
+			);
+		});
+
+		it("adds the permission to the app's own debug manifest and keeps its content", () => {
+			files[debugManifest] = appOwnManifest;
+			prepare(viteHmrDebug);
+			assert.include(files[debugManifest], DEV_CLEARTEXT_MARKER);
+			assert.include(files[debugManifest], 'android:label="own"');
+		});
+
+		it("leaves a manifest it already marked alone", () => {
+			prepare(viteHmrDebug);
+			writes = [];
+			prepare(viteHmrDebug);
+			assert.deepEqual(writes, []);
+		});
+
+		for (const [name, prepareData] of [
+			["a release build", { hmr: true, release: true }],
+			["a run without HMR", { hmr: false, release: false }],
+		] as const) {
+			it(`removes the marked manifest for ${name}`, () => {
+				prepare(viteHmrDebug);
+				prepare(prepareData);
+				assert.deepEqual(deletes, [debugManifest]);
+				assert.notProperty(files, debugManifest);
+			});
+
+			it(`never touches the app's own manifest for ${name}`, () => {
+				files[debugManifest] = appOwnManifest;
+				prepare(prepareData);
+				assert.deepEqual(writes, []);
+				assert.deepEqual(deletes, []);
+				assert.equal(files[debugManifest], appOwnManifest);
+			});
+		}
+
+		it("does nothing for a webpack project", () => {
+			projectData.bundler = "webpack";
+			prepare(viteHmrDebug);
+			assert.deepEqual(writes, []);
+			assert.deepEqual(deletes, []);
+		});
+	});
+
+	describe("checkForChanges", () => {
+		it("asks for a rebuild when the permission is needed but missing", async () => {
+			assert.isTrue(await changesFor(viteHmrDebug));
+		});
+
+		it("asks for a rebuild when the CLI's permission must go", async () => {
+			prepare(viteHmrDebug);
+			assert.isTrue(await changesFor({ hmr: true, release: true }));
+		});
+
+		it("asks for nothing when the manifest already matches", async () => {
+			prepare(viteHmrDebug);
+			assert.isFalse(await changesFor(viteHmrDebug));
+		});
+
+		it("asks for nothing on a release build with only the app's own manifest", async () => {
+			files[debugManifest] = appOwnManifest;
+			assert.isFalse(await changesFor({ hmr: true, release: true }));
+		});
+
+		it("skips host projects, whose native prepare writes no manifest", async () => {
+			options.hostProjectPath = "host";
+			assert.isFalse(await changesFor(viteHmrDebug));
 		});
 	});
 });
