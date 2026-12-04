@@ -326,6 +326,20 @@ describe("IOSDeviceTunnelService", () => {
 		assert.include(warnings[0], "fd6f:72e:8d34::2");
 	});
 
+	it("tells listeners about a tunnel that closed on its own, not about a closed one", async () => {
+		const lost: string[] = [];
+		service.onTunnelLost((id) => lost.push(id));
+		devicectlListings = [[coreDevice(wiredConnected)]];
+		await service.open(iPhone());
+		await service.close(UDID);
+		await service.open(iPhone());
+
+		spawned[1].holder.emit("exit", 1, null);
+		await new Promise((resolve) => setImmediate(resolve));
+
+		assert.deepEqual(lost, [UDID]);
+	});
+
 	it("forgets a tunnel that closed on its own, so the next open holds a new one", async () => {
 		devicectlListings = [[coreDevice(wiredConnected)]];
 		await service.open(iPhone());

@@ -311,6 +311,15 @@ declare global {
 			device: Mobile.IDevice,
 			liveSyncInfo: ILiveSyncWatchInfo,
 		): Promise<void>;
+		/**
+		 * Writes the device's current `dev-server.json` into the app already on
+		 * it, outside a full sync. The app reads it when it next starts.
+		 */
+		syncDevServerFile?(
+			device: Mobile.IDevice,
+			projectData: IProjectData,
+			liveSyncDeviceData: ILiveSyncDeviceDescriptor,
+		): Promise<void>;
 	}
 
 	interface IRestartApplicationInfo {

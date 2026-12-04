@@ -6,6 +6,7 @@ import { APP_FOLDER_NAME, DEV_SERVER_FILE_NAME } from "../../constants";
 import { LiveSyncPaths } from "../../common/constants";
 import { performanceLog } from "../../common/decorators";
 import { IPlatformsDataService } from "../../definitions/platform";
+import { IProjectData } from "../../definitions/project";
 import {
 	IFileSystem,
 	IProjectFilesManager,
@@ -268,6 +269,22 @@ export class IOSLiveSyncService
 				useHotModuleReload: liveSyncInfo.useHotModuleReload,
 			});
 		}
+	}
+
+	public async syncDevServerFile(
+		device: Mobile.IDevice,
+		projectData: IProjectData,
+		liveSyncDeviceData: ILiveSyncDeviceDescriptor,
+	): Promise<void> {
+		await this.writeDevServerFile(
+			await this.getAppData({
+				projectData,
+				device,
+				liveSyncDeviceData,
+				watch: true,
+				useHotModuleReload: true,
+			}),
+		);
 	}
 
 	/**

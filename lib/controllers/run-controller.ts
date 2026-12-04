@@ -150,6 +150,7 @@ export class RunController extends EventEmitter implements IRunController {
 		);
 
 		this.attachDeviceLostHandler();
+		this.attachTunnelLostHandler();
 	}
 
 	public async stop(data: IStopRunData): Promise<void> {
@@ -646,6 +647,73 @@ export class RunController extends EventEmitter implements IRunController {
 				}
 			},
 		);
+	}
+
+	@cache()
+	private attachTunnelLostHandler(): void {
+		this.iOSDeviceTunnelService.onTunnelLost((deviceIdentifier) =>
+			this.switchDevServerOrigin(deviceIdentifier),
+		);
+	}
+
+	/**
+	 * Points the device's `dev-server.json` at the origin it can use now and
+	 * restarts only its app, so it reconnects there.
+	 */
+	private async switchDevServerOrigin(deviceIdentifier: string): Promise<void> {
+		const previous = this.devServerOriginService.getOrigin(deviceIdentifier);
+		if (!previous) {
+			return;
+		}
+		for (const projectDir in this.$liveSyncProcessDataService.getAllPersistedData()) {
+			const descriptor = _.find(
+				this.$liveSyncProcessDataService.getDeviceDescriptors(projectDir),
+				(d) => d.identifier === deviceIdentifier,
+			);
+			if (!descriptor) {
+				continue;
+			}
+			const switched = await this.addActionToChain(projectDir, async () => {
+				try {
+					if (!this.devServerOriginService.getOrigin(deviceIdentifier)) {
+						return false;
+					}
+					const device =
+						this.$devicesService.getDeviceByIdentifier(deviceIdentifier);
+					const origin = await this.devServerOriginService.chooseOrigin(device);
+					if (origin === previous) {
+						return false;
+					}
+					const platformLiveSyncService =
+						this.$liveSyncServiceResolver.resolveLiveSyncService(
+							device.deviceInfo.platform,
+						);
+					if (!platformLiveSyncService.syncDevServerFile) {
+						return false;
+					}
+					this.$logger.info(
+						`Switching ${device.deviceInfo.displayName || deviceIdentifier} to the Vite dev server at ${origin} and restarting the app.`,
+					);
+					await platformLiveSyncService.syncDevServerFile(
+						device,
+						this.$projectDataService.getProjectData(projectDir),
+						descriptor,
+					);
+					return true;
+				} catch (err) {
+					this.$logger.warn(
+						`Unable to point ${deviceIdentifier} at another Vite dev server origin: ${err.message || err}. Restart the run to reconnect.`,
+					);
+					return false;
+				}
+			});
+			if (switched) {
+				await this.restartApplication({
+					projectDir,
+					deviceIdentifiers: [deviceIdentifier],
+				});
+			}
+		}
 	}
 
 	private async syncInitialDataOnDevices(

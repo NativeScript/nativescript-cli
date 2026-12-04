@@ -21,4 +21,10 @@ export abstract class IOSDeviceTunnelService {
 	abstract getHostAddress(deviceIdentifier: string): string | undefined;
 
 	abstract close(deviceIdentifier: string): Promise<void>;
+
+	/**
+	 * Calls `listener` with the device's identifier when an open tunnel goes
+	 * down without `close`, after `getHostAddress` stopped returning it.
+	 */
+	abstract onTunnelLost(listener: (deviceIdentifier: string) => void): void;
 }

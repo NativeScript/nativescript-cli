@@ -151,6 +151,7 @@ function createTestInjector() {
 			open: async (): Promise<string> => null,
 			getHostAddress: (): string => undefined,
 			close: async () => ({}),
+			onTunnelLost: (): void => undefined,
 		},
 	});
 	injector.register({
@@ -335,6 +336,9 @@ describe("RunController", () => {
 		let filesAtFullSync: IDictionary<string> = null;
 		let devServerFilePlatforms: string[];
 		let reverseWorks: boolean;
+		let tunnelLost: (deviceIdentifier: string) => Promise<void>;
+		let rewritten: { device: string; file: string }[];
+		let restarted: string[];
 
 		let syncFailures: string[];
 
@@ -397,6 +401,15 @@ describe("RunController", () => {
 				return tunnelAddresses[id];
 			};
 			tunnelService.getHostAddress = (id: string) => tunnelAddresses[id];
+			tunnelLost = null;
+			tunnelService.onTunnelLost = (listener: any) => {
+				tunnelLost = listener;
+			};
+			rewritten = [];
+			restarted = [];
+			injector.resolve("devicesService").getDeviceByIdentifier = (
+				identifier: string,
+			) => map[identifier]?.device;
 			tunnelService.close = async (identifier: string) => {
 				closed.push(identifier);
 			};
@@ -437,9 +450,28 @@ describe("RunController", () => {
 					};
 				};
 				liveSyncService.shouldRestart = async () => true;
-				liveSyncService.restartApplication = async (): Promise<void> =>
-					undefined;
+				liveSyncService.restartApplication = async (
+					_projectData: any,
+					result: ILiveSyncResultInfo,
+				) => {
+					restarted.push(result.deviceAppData.device.deviceInfo.identifier);
+				};
+				liveSyncService.getAppData = async (syncInfo: IFullSyncInfo) => ({
+					appIdentifier,
+					device: syncInfo.device,
+					platform: syncInfo.device.deviceInfo.platform,
+				});
 			}
+			injector.resolve("iOSLiveSyncService").syncDevServerFile = async (
+				device: Mobile.IDevice,
+			) => {
+				rewritten.push({
+					device: device.deviceInfo.identifier,
+					file: devServerOriginService.getDevServerFile(
+						device.deviceInfo.identifier,
+					),
+				});
+			};
 		});
 
 		afterEach(() => {
@@ -571,6 +603,48 @@ describe("RunController", () => {
 
 			assert.deepStrictEqual(openedFor, []);
 			assert.deepStrictEqual(filesAtFullSync, { myiOSDevice: null });
+		});
+
+		it("rewrites the file of a device whose tunnel drops and restarts only its app", async () => {
+			await run([iOSDevice, secondIOSDevice]);
+			restarted = [];
+			const before = injector
+				.get(DevServerOriginService)
+				.getOrigin("mySecondiOSDevice");
+
+			delete tunnelAddresses.myiOSDevice;
+			await tunnelLost("myiOSDevice");
+
+			assert.lengthOf(rewritten, 1);
+			assert.equal(rewritten[0].device, "myiOSDevice");
+			assert.notInclude(JSON.parse(rewritten[0].file).origin, "fd00::1");
+			assert.deepStrictEqual(restarted, ["myiOSDevice"]);
+			assert.equal(
+				injector.get(DevServerOriginService).getOrigin("mySecondiOSDevice"),
+				before,
+			);
+		});
+
+		it("leaves a device alone when its origin does not change", async () => {
+			process.env.NS_HMR_HOST = "dev.example.test";
+			await run([iOSDevice]);
+			restarted = [];
+
+			await tunnelLost("myiOSDevice");
+
+			assert.deepStrictEqual(rewritten, []);
+			assert.deepStrictEqual(restarted, []);
+		});
+
+		it("ignores a tunnel loss for a device on the bundle-baked origin", async () => {
+			devServerFilePlatforms = [];
+			await run([iOSDevice]);
+			restarted = [];
+
+			await tunnelLost("myiOSDevice");
+
+			assert.deepStrictEqual(rewritten, []);
+			assert.deepStrictEqual(restarted, []);
 		});
 
 		it("forgets the origin and closes the tunnel of a device that stops", async () => {

@@ -38,6 +38,7 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 
 	private tunnels: IDictionary<ITunnel> = {};
 	private hostAddresses: IDictionary<string> = {};
+	private tunnelLostListeners: ((deviceIdentifier: string) => void)[] = [];
 	private tunnelReadyTimeoutMs = 10000;
 	private tunnelPollIntervalMs = 500;
 	private listTimeoutMs = 10000;
@@ -61,6 +62,10 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 
 	public getHostAddress(deviceIdentifier: string): string | undefined {
 		return this.hostAddresses[deviceIdentifier];
+	}
+
+	public onTunnelLost(listener: (deviceIdentifier: string) => void): void {
+		this.tunnelLostListeners.push(listener);
 	}
 
 	public async close(deviceIdentifier: string): Promise<void> {
@@ -206,8 +211,11 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 					delete this.hostAddresses[deviceIdentifier];
 				}
 				this.logger.warn(
-					`The USB tunnel to ${deviceIdentifier} closed, so the app can no longer reach the Vite dev server at ${address}. Restart the run to reconnect.`,
+					`The USB tunnel to ${deviceIdentifier} closed, so the app can no longer reach the Vite dev server at ${address}.`,
 				);
+				for (const listener of this.tunnelLostListeners) {
+					listener(deviceIdentifier);
+				}
 			});
 		});
 		if (holder.pid) {
