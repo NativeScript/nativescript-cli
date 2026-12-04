@@ -23,6 +23,12 @@ export const RSPACK_PLUGIN_NAME = "@nativescript/rspack";
 // and tells `@nativescript/vite` where via `NS_VITE_DIST_DIR`; the package's
 // own fallback (`.ns-vite-build`) only applies to standalone `vite` runs.
 export const VITE_DIST_FOLDER_NAME = ".ns-vite-build";
+/**
+ * Per-device file next to `bundle.mjs` that tells a Vite HMR app the dev
+ * server's origin and token. Never part of the shared platforms app folder:
+ * the origin differs between devices.
+ */
+export const DEV_SERVER_FILE_NAME = "dev-server.json";
 export const TNS_CORE_MODULES_WIDGETS_NAME = "tns-core-modules-widgets";
 export const UI_MOBILE_BASE_NAME = "@nativescript/ui-mobile-base";
 export const TNS_ANDROID_RUNTIME_NAME = "tns-android";

@@ -7,6 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import { ErrorsStub } from "../../stubs";
 import { IInjector } from "../../../lib/common/definitions/yok";
+import { DevServerOriginService } from "../../../lib/contracts/internal/dev-server-origin-service";
 import {
 	BUNDLER_APP_RESTART_REQUESTED,
 	BUNDLER_COMPILATION_COMPLETE,
@@ -91,6 +92,10 @@ function createTestInjector(
 	});
 	testInjector.register("viteHmrPortService", {
 		getPort: async () => 5173,
+	});
+	testInjector.register({
+		provide: DevServerOriginService,
+		useValue: { getToken: (): string => "token" },
 	});
 
 	return testInjector;
@@ -373,6 +378,95 @@ describe("BundlerCompilerService", () => {
 				}),
 				{ NS_VITE_DIST_DIR: ".ns-vite-build/ios" },
 			);
+		});
+
+		describe("when the devices read dev-server.json", () => {
+			let projectDir: string;
+			beforeEach(() => {
+				projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-dsf-"));
+				const dir = path.join(
+					projectDir,
+					"node_modules",
+					"@nativescript",
+					"vite",
+				);
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(
+					path.join(dir, "package.json"),
+					JSON.stringify({
+						name: "@nativescript/vite",
+						nativescriptCli: { devServerFile: ["ios"] },
+					}),
+				);
+				testInjector.resolve("fs").readJson = (file: string) =>
+					JSON.parse(fs.readFileSync(file, "utf8"));
+				testInjector.get(DevServerOriginService).getToken = (
+					platform: string,
+				) => `token-${platform}`;
+			});
+			afterEach(() => {
+				fs.rmSync(projectDir, { recursive: true, force: true });
+			});
+
+			it("hands the dev server the platform's token", async () => {
+				assert.deepEqual(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
+					{
+						NS_VITE_DIST_DIR: ".ns-vite-build/ios",
+						NS_HMR_PORT: "5173",
+						NS_HMR_TOKEN: "token-ios",
+					},
+				);
+			});
+
+			it("hands over the token in two-process mode too", async () => {
+				const previous = process.env.NS_VITE_SINGLE_PROCESS;
+				process.env.NS_VITE_SINGLE_PROCESS = "0";
+				try {
+					assert.equal(
+						(
+							await (<any>bundlerCompilerService).getViteChildEnv(
+								"ios",
+								{ watch: true, hmr: true },
+								{ projectDir },
+							)
+						).NS_HMR_TOKEN,
+						"token-ios",
+					);
+				} finally {
+					if (previous === undefined) {
+						delete process.env.NS_VITE_SINGLE_PROCESS;
+					} else {
+						process.env.NS_VITE_SINGLE_PROCESS = previous;
+					}
+				}
+			});
+
+			it("passes no token for a platform the package does not list", async () => {
+				assert.notProperty(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"android",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
+				);
+			});
+
+			it("passes no token to a build that runs no dev server", async () => {
+				assert.notProperty(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true, release: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
+				);
+			});
 		});
 	});
 
@@ -987,6 +1081,42 @@ describe("BundlerCompilerService", () => {
 			});
 			process.env.NS_VITE_SINGLE_PROCESS = "0";
 			assert.isFalse(supports("ios"));
+		});
+
+		it("reads the platforms whose devices use dev-server.json, opted out of single-process or not", () => {
+			const uses = (platform: string) =>
+				bundlerCompilerService.usesDevServerFile(platform, <any>{
+					projectDir,
+				});
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { singleProcessDev: ["ios"] },
+			});
+			assert.isFalse(uses("iOS"));
+
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: {
+					singleProcessDev: ["ios"],
+					devServerFile: ["ios", "android"],
+				},
+			});
+			process.env.NS_VITE_SINGLE_PROCESS = "0";
+			assert.isTrue(uses("iOS"));
+			assert.isTrue(uses("android"));
+			assert.isFalse(uses("visionOS"));
+		});
+
+		it("never applies to webpack", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { devServerFile: ["ios"] },
+			});
+			(<any>bundlerCompilerService).getBundler = () => "webpack";
+
+			assert.isFalse(
+				bundlerCompilerService.usesDevServerFile("ios", <any>{ projectDir }),
+			);
 		});
 	});
 

@@ -35,7 +35,9 @@ import {
 } from "../../common/declarations";
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 import { injector } from "../../common/yok";
+import { inject } from "../../common/di";
 import {
 	resolvePackagePath,
 	resolvePackageJSONPath,
@@ -97,6 +99,7 @@ export class BundlerCompilerService
 	extends EventEmitter
 	implements IBundlerCompilerService
 {
+	private devServerOriginService = inject(DevServerOriginService);
 	private bundlerProcesses: IDictionary<child_process.ChildProcess> = {};
 	// Vite-only: the long-lived `vite serve` dev server the device fetches
 	// modules and HMR updates from. Keyed by platform, managed by this CLI
@@ -748,6 +751,7 @@ export class BundlerCompilerService
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
 						prepareData,
+						projectData,
 					)
 				: {}),
 		};
@@ -804,19 +808,45 @@ export class BundlerCompilerService
 		if (process.env[VITE_SINGLE_PROCESS_ENV] === "0") {
 			return false;
 		}
+		return this.getViteCliCapabilityPlatforms(
+			"singleProcessDev",
+			projectData,
+		).includes(platform);
+	}
+
+	public usesDevServerFile(
+		platform: string,
+		projectData: IProjectData,
+	): boolean {
+		return (
+			this.getBundler() === "vite" &&
+			this.getViteCliCapabilityPlatforms("devServerFile", projectData).includes(
+				platform.toLowerCase(),
+			)
+		);
+	}
+
+	/**
+	 * The platforms the installed `@nativescript/vite` lists under
+	 * `nativescriptCli.<capability>` in its package.json.
+	 */
+	private getViteCliCapabilityPlatforms(
+		capability: "singleProcessDev" | "devServerFile",
+		projectData: IProjectData,
+	): string[] {
 		try {
 			const packageJSONPath = resolvePackageJSONPath(
 				this.getBundlerPackageName(),
 				{ paths: [projectData.projectDir] },
 			);
 			if (!packageJSONPath) {
-				return false;
+				return [];
 			}
 			const platforms =
-				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.singleProcessDev;
-			return Array.isArray(platforms) && platforms.includes(platform);
+				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.[capability];
+			return Array.isArray(platforms) ? platforms : [];
 		} catch {
-			return false;
+			return [];
 		}
 	}
 
@@ -838,12 +868,16 @@ export class BundlerCompilerService
 	 * Environment both Vite children (the build watcher and the dev server)
 	 * must share for a platform: the staging directory, and — for HMR
 	 * sessions — the dev-server port. The port is resolved here, once, and
-	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the URLs baked into
-	 * `bundle.mjs`, the server's bind and the `adb reverse` tunnel all match.
+	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the server's bind,
+	 * the device origins and the `adb reverse` tunnel all match. When the
+	 * devices read their origin from `dev-server.json`, the server also gets
+	 * the token the CLI writes into that file; otherwise the package bakes
+	 * the origin into `bundle.mjs`.
 	 */
 	private async getViteChildEnv(
 		platform: string,
 		prepareData: IPrepareData,
+		projectData: IProjectData,
 	): Promise<IStringDictionary> {
 		const env: IStringDictionary = {
 			NS_VITE_DIST_DIR: this.getViteDistRelativeDir(platform),
@@ -852,6 +886,9 @@ export class BundlerCompilerService
 			env.NS_HMR_PORT = String(
 				await this.$viteHmrPortService.getPort(platform),
 			);
+			if (this.usesDevServerFile(platform, projectData)) {
+				env.NS_HMR_TOKEN = this.devServerOriginService.getToken(platform);
+			}
 		}
 		return env;
 	}
@@ -866,11 +903,11 @@ export class BundlerCompilerService
 	 * baked into the app. Historically users wired this up themselves with
 	 * `concurrently`/`wait-on`, which left two uncoordinated processes both
 	 * touching adb during cold start (the source of the Android
-	 * "Searching for devices…" freeze). By spawning it here as a child of
-	 * the CLI, the dev server inherits the CLI's environment — crucially
-	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` set by the
-	 * run-controller — so the CLI is the single adb owner and the dev
-	 * server never spawns adb itself.
+	 * "Searching for devices…" freeze). The CLI is the single adb owner. A
+	 * `@nativescript/vite` that reads `dev-server.json` knows no device
+	 * origin and never runs adb; an older one inherits the
+	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` the
+	 * run-controller sets, so it doesn't spawn adb either.
 	 *
 	 * No-op unless bundler is vite, HMR is on, watch mode, and not release.
 	 * Best-effort: failures are logged, never thrown — a dev-server hiccup
@@ -926,7 +963,7 @@ export class BundlerCompilerService
 		hooks: ViteDevServerHooks = {},
 	): Promise<{ childProcess: child_process.ChildProcess; port: number }> {
 		const key = platformData.platformNameLowerCase;
-		const viteEnv = await this.getViteChildEnv(key, prepareData);
+		const viteEnv = await this.getViteChildEnv(key, prepareData, projectData);
 		const port = Number(viteEnv.NS_HMR_PORT);
 
 		const envData = this.buildEnvData(
