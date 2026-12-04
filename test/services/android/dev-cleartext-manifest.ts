@@ -96,5 +96,35 @@ describe("dev-cleartext-manifest", () => {
 				/<application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" \/>\n<\/manifest>/,
 			);
 		});
+
+		it("expands a self-closing manifest root to add the application element", () => {
+			const result = withDevCleartext(
+				'<manifest xmlns:android="http://schemas.android.com/apk/res/android" />',
+			);
+			assert.match(
+				result,
+				/<manifest xmlns:tools="http:\/\/schemas.android.com\/tools" xmlns:android="http:\/\/schemas.android.com\/apk\/res\/android">\n\t<application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" \/>\n<\/manifest>$/,
+			);
+			assert.isTrue(hasDevCleartext(result));
+		});
+
+		it("leaves a manifest it can't complete unmarked", () => {
+			const manifest =
+				'<manifest xmlns:android="http://schemas.android.com/apk/res/android">';
+			assert.equal(withDevCleartext(manifest), manifest);
+		});
+
+		it("rewrites single-quoted attributes instead of duplicating them", () => {
+			const result = withDevCleartext(
+				"<manifest xmlns:android='http://schemas.android.com/apk/res/android' xmlns:tools='http://schemas.android.com/tools'><application android:usesCleartextTraffic='false' tools:replace='android:label'/></manifest>",
+			);
+			assert.equal(result.match(/usesCleartextTraffic=/g).length, 1);
+			assert.include(result, 'android:usesCleartextTraffic="true"');
+			assert.equal(result.match(/tools:replace=/g).length, 1);
+			assert.include(
+				result,
+				"tools:replace='android:label,android:usesCleartextTraffic'",
+			);
+		});
 	});
 });

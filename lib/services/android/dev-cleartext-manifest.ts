@@ -59,34 +59,44 @@ export function withDevCleartext(manifest: string): string {
 
 	const applicationTag = /<application\b[^>]*?(\/?)>/.exec(result);
 	if (!applicationTag) {
-		result = result.replace(
-			/<\/manifest>/,
-			`\t<application ${CLEARTEXT_ATTRIBUTE}="true" tools:replace="${CLEARTEXT_ATTRIBUTE}" />\n</manifest>`,
-		);
+		const application = `\t<application ${CLEARTEXT_ATTRIBUTE}="true" tools:replace="${CLEARTEXT_ATTRIBUTE}" />`;
+		const root = /<manifest\b[^>]*>/.exec(result)[0];
+		if (root.endsWith("/>")) {
+			result = result.replace(
+				root,
+				`${root.slice(0, -2).trimEnd()}>\n${application}\n</manifest>`,
+			);
+		} else if (/<\/manifest>/.test(result)) {
+			result = result.replace(/<\/manifest>/, `${application}\n</manifest>`);
+		} else {
+			// Without the marker, the next prepare tries again.
+			return manifest;
+		}
 	} else {
 		let tag = applicationTag[0];
-		const value = new RegExp(`${CLEARTEXT_ATTRIBUTE}\\s*=\\s*"[^"]*"`);
+		const value = /android:usesCleartextTraffic\s*=\s*(?:"[^"]*"|'[^']*')/;
 		tag = value.test(tag)
 			? tag.replace(value, `${CLEARTEXT_ATTRIBUTE}="true"`)
 			: tag.replace(
 					/^<application\b/,
 					`<application ${CLEARTEXT_ATTRIBUTE}="true"`,
 				);
-		const replace = /tools:replace\s*=\s*"([^"]*)"/.exec(tag);
+		const replace = /tools:replace\s*=\s*(["'])(.*?)\1/.exec(tag);
 		if (!replace) {
 			tag = tag.replace(
 				/^<application\b/,
 				`<application tools:replace="${CLEARTEXT_ATTRIBUTE}"`,
 			);
 		} else if (
-			!replace[1]
+			!replace[2]
 				.split(",")
 				.map((name) => name.trim())
 				.includes(CLEARTEXT_ATTRIBUTE)
 		) {
+			const [, quote, names] = replace;
 			tag = tag.replace(
 				replace[0],
-				`tools:replace="${replace[1]},${CLEARTEXT_ATTRIBUTE}"`,
+				`tools:replace=${quote}${names},${CLEARTEXT_ATTRIBUTE}${quote}`,
 			);
 		}
 		result = result.replace(applicationTag[0], tag);
