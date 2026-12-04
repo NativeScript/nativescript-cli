@@ -35,7 +35,7 @@ import {
 } from "../../common/declarations";
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
-import { IOSDeviceTunnelService } from "../../contracts/internal/ios-device-tunnel-service";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 import { injector } from "../../common/yok";
 import { inject } from "../../common/di";
 import {
@@ -99,7 +99,7 @@ export class BundlerCompilerService
 	extends EventEmitter
 	implements IBundlerCompilerService
 {
-	private iOSDeviceTunnelService = inject(IOSDeviceTunnelService);
+	private devServerOriginService = inject(DevServerOriginService);
 	private bundlerProcesses: IDictionary<child_process.ChildProcess> = {};
 	// Vite-only: the long-lived `vite serve` dev server the device fetches
 	// modules and HMR updates from. Keyed by platform, managed by this CLI
@@ -751,6 +751,7 @@ export class BundlerCompilerService
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
 						prepareData,
+						projectData,
 					)
 				: {}),
 		};
@@ -807,25 +808,32 @@ export class BundlerCompilerService
 		if (process.env[VITE_SINGLE_PROCESS_ENV] === "0") {
 			return false;
 		}
-		return this.getViteSingleProcessPlatforms(projectData).includes(platform);
+		return this.getViteCliCapabilityPlatforms(
+			"singleProcessDev",
+			projectData,
+		).includes(platform);
 	}
 
-	/**
-	 * Older `@nativescript/vite` releases bind the dev server to
-	 * `NS_HMR_HOST` and put an IPv6 literal into URLs unbracketed. The fix
-	 * shipped together with single-process dev, so its platform list is the
-	 * capability marker.
-	 */
-	public acceptsIPv6DevHost(
+	public usesDevServerFile(
 		platform: string,
 		projectData: IProjectData,
 	): boolean {
-		return this.getViteSingleProcessPlatforms(projectData).includes(
-			platform.toLowerCase(),
+		return (
+			this.getBundler() === "vite" &&
+			this.getViteCliCapabilityPlatforms("devServerFile", projectData).includes(
+				platform.toLowerCase(),
+			)
 		);
 	}
 
-	private getViteSingleProcessPlatforms(projectData: IProjectData): string[] {
+	/**
+	 * The platforms the installed `@nativescript/vite` lists under
+	 * `nativescriptCli.<capability>` in its package.json.
+	 */
+	private getViteCliCapabilityPlatforms(
+		capability: "singleProcessDev" | "devServerFile",
+		projectData: IProjectData,
+	): string[] {
 		try {
 			const packageJSONPath = resolvePackageJSONPath(
 				this.getBundlerPackageName(),
@@ -835,7 +843,7 @@ export class BundlerCompilerService
 				return [];
 			}
 			const platforms =
-				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.singleProcessDev;
+				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.[capability];
 			return Array.isArray(platforms) ? platforms : [];
 		} catch {
 			return [];
@@ -862,12 +870,13 @@ export class BundlerCompilerService
 	 * sessions — the dev-server port. The port is resolved here, once, and
 	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the URLs baked into
 	 * `bundle.mjs`, the server's bind and the `adb reverse` tunnel all match.
-	 * When the platform's only device has a USB tunnel open, its Mac address
-	 * becomes `NS_HMR_HOST`, unless the user set one.
+	 * When the devices read their origin from `dev-server.json`, the server
+	 * also gets the token the CLI writes into that file.
 	 */
 	private async getViteChildEnv(
 		platform: string,
 		prepareData: IPrepareData,
+		projectData: IProjectData,
 	): Promise<IStringDictionary> {
 		const env: IStringDictionary = {
 			NS_VITE_DIST_DIR: this.getViteDistRelativeDir(platform),
@@ -876,9 +885,8 @@ export class BundlerCompilerService
 			env.NS_HMR_PORT = String(
 				await this.$viteHmrPortService.getPort(platform),
 			);
-			const tunnelHost = this.iOSDeviceTunnelService.getHostAddress(platform);
-			if (tunnelHost && !process.env.NS_HMR_HOST) {
-				env.NS_HMR_HOST = tunnelHost;
+			if (this.usesDevServerFile(platform, projectData)) {
+				env.NS_HMR_TOKEN = this.devServerOriginService.getToken(platform);
 			}
 		}
 		return env;
@@ -954,7 +962,7 @@ export class BundlerCompilerService
 		hooks: ViteDevServerHooks = {},
 	): Promise<{ childProcess: child_process.ChildProcess; port: number }> {
 		const key = platformData.platformNameLowerCase;
-		const viteEnv = await this.getViteChildEnv(key, prepareData);
+		const viteEnv = await this.getViteChildEnv(key, prepareData, projectData);
 		const port = Number(viteEnv.NS_HMR_PORT);
 
 		const envData = this.buildEnvData(

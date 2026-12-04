@@ -26,11 +26,13 @@ import {
 import { IInjector } from "../common/definitions/yok";
 import { ViteHmrPortService } from "../contracts/vite-hmr-port-service";
 import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-service";
+import { DevServerOriginService } from "../contracts/internal/dev-server-origin-service";
 import { injector } from "../common/yok";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 import { inject } from "../common/di";
 
 export class RunController extends EventEmitter implements IRunController {
+	private devServerOriginService = inject(DevServerOriginService);
 	private iOSDeviceTunnelService = inject(IOSDeviceTunnelService);
 	private prepareReadyEventHandler: any = null;
 	private appRestartRequestHandler: (
@@ -172,6 +174,7 @@ export class RunController extends EventEmitter implements IRunController {
 			).map((descriptor) => descriptor.identifier);
 
 			for (const deviceIdentifier of removedDeviceIdentifiers) {
+				this.devServerOriginService.forget(deviceIdentifier);
 				await this.iOSDeviceTunnelService.close(deviceIdentifier);
 			}
 
@@ -655,14 +658,6 @@ export class RunController extends EventEmitter implements IRunController {
 			platform: string;
 			isEmulator: boolean;
 		}> = {};
-		// Snapshot before any device action: a device whose sync fails leaves
-		// the session but must still count as a target of its platform.
-		const sessionDeviceDescriptors = [
-			...this.$liveSyncProcessDataService.getDeviceDescriptors(
-				projectData.projectDir,
-			),
-		];
-
 		const deviceAction = async (device: Mobile.IDevice) => {
 			const deviceDescriptor = _.find(
 				deviceDescriptors,
@@ -681,25 +676,26 @@ export class RunController extends EventEmitter implements IRunController {
 				},
 			);
 
-			// For Android + Vite HMR, own the `adb reverse` ourselves —
-			// with our SDK-resolved adb, scoped to this exact serial, and
-			// only after the device is up — then hand the bundler the
-			// result via env vars. This MUST run before `prepare` (which
-			// spawns the Vite bundler that inherits `process.env`) so the
-			// bundler trusts the tunnel instead of racing us to spawn its
-			// own adb during config-load. See packages/vite hardening.
-			await this.setupAndroidViteHmrReverse(
+			const usesDevServerFile = this.usesDevServerFile(
 				device,
 				projectData,
 				liveSyncInfo,
-				"pre-build",
 			);
-			await this.openIOSViteHmrTunnel(
-				device,
-				projectData,
-				liveSyncInfo,
-				sessionDeviceDescriptors,
-			);
+			if (!usesDevServerFile) {
+				// For Android + Vite HMR, own the `adb reverse` ourselves —
+				// with our SDK-resolved adb, scoped to this exact serial, and
+				// only after the device is up — then hand the bundler the
+				// result via env vars. This MUST run before `prepare` (which
+				// spawns the Vite bundler that inherits `process.env`) so the
+				// bundler trusts the tunnel instead of racing us to spawn its
+				// own adb during config-load. See packages/vite hardening.
+				await this.setupAndroidViteHmrReverse(
+					device,
+					projectData,
+					liveSyncInfo,
+					"pre-build",
+				);
+			}
 
 			const prepareResultData =
 				await this.$prepareController.prepare(prepareData);
@@ -766,6 +762,10 @@ export class RunController extends EventEmitter implements IRunController {
 					this.$liveSyncServiceResolver.resolveLiveSyncService(
 						platformData.platformNameLowerCase,
 					);
+				if (usesDevServerFile) {
+					await this.chooseDevServerOrigin(device);
+				}
+
 				const { force, useHotModuleReload, skipWatcher } = liveSyncInfo;
 				const liveSyncResultInfo = await platformLiveSyncService.fullSync({
 					force,
@@ -776,16 +776,18 @@ export class RunController extends EventEmitter implements IRunController {
 					liveSyncDeviceData: deviceDescriptor,
 				});
 
-				// Re-establish the adb reverse on the CURRENT transport right
-				// before launch — the transport can change during build/install
-				// and drop the mapping set in `pre-build`, which would leave the
-				// app unable to reach the Vite dev server at 127.0.0.1.
-				await this.setupAndroidViteHmrReverse(
-					device,
-					projectData,
-					liveSyncInfo,
-					"pre-launch",
-				);
+				if (!usesDevServerFile) {
+					// Re-establish the adb reverse on the CURRENT transport right
+					// before launch — the transport can change during build/install
+					// and drop the mapping set in `pre-build`, which would leave the
+					// app unable to reach the Vite dev server at 127.0.0.1.
+					await this.setupAndroidViteHmrReverse(
+						device,
+						projectData,
+						liveSyncInfo,
+						"pre-launch",
+					);
+				}
 
 				await this.refreshApplication(
 					projectData,
@@ -842,64 +844,69 @@ export class RunController extends EventEmitter implements IRunController {
 	}
 
 	/**
-	 * Serves Vite HMR to a USB-connected iOS / visionOS device over its
-	 * CoreDevice tunnel. One dev server bakes one origin into `bundle.mjs`
-	 * and a tunnel address is reachable only from its own device, so this
-	 * applies only when the device is the session's only target of its
-	 * platform. Must run before `prepare` spawns the Vite children.
+	 * Whether the device reads its dev server origin from a `dev-server.json`
+	 * the CLI delivers, rather than from the bundle.
 	 */
-	private async openIOSViteHmrTunnel(
+	private usesDevServerFile(
 		device: Mobile.IDevice,
 		projectData: IProjectData,
 		liveSyncInfo: ILiveSyncInfo,
-		sessionDeviceDescriptors: ILiveSyncDeviceDescriptor[],
-	): Promise<void> {
+	): boolean {
+		return (
+			projectData.bundler === "vite" &&
+			!liveSyncInfo.skipWatcher &&
+			!!liveSyncInfo.useHotModuleReload &&
+			!liveSyncInfo.release &&
+			this.$bundlerCompilerService.usesDevServerFile(
+				device.deviceInfo.platform,
+				projectData,
+			)
+		);
+	}
+
+	/**
+	 * Sets up the device's route to the dev server and records the origin its
+	 * `dev-server.json` carries. Must run before the full sync: that sync
+	 * delivers the file, and on Android it launches the app.
+	 */
+	private async chooseDevServerOrigin(device: Mobile.IDevice): Promise<void> {
 		const { platform, identifier } = device.deviceInfo;
-		if (
-			!this.$mobileHelper.isApplePlatform(platform) ||
-			projectData.bundler !== "vite" ||
-			liveSyncInfo.skipWatcher ||
-			!liveSyncInfo.useHotModuleReload ||
-			liveSyncInfo.release ||
-			process.env.NS_HMR_HOST
-		) {
-			return;
-		}
-		if (
-			!this.$bundlerCompilerService.acceptsIPv6DevHost(platform, projectData)
-		) {
-			this.$logger.trace(
-				`Not using a USB tunnel for ${identifier}: the installed @nativescript/vite does not accept an IPv6 dev host.`,
-			);
-			return;
-		}
-
-		// Descriptors cover every discovered device; `--device` narrows the
-		// session to one of them.
-		const selected = this.$devicesService.getDeviceByDeviceOption();
-		const platformTargets = sessionDeviceDescriptors.filter((descriptor) => {
+		let adbReverse = false;
+		let port: number;
+		if (this.$mobileHelper.isAndroidPlatform(platform)) {
 			if (
-				selected &&
-				descriptor.identifier !== selected.deviceInfo.identifier
+				!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) &&
+				!isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST)
 			) {
-				return false;
+				port = await this.$viteHmrPortService.getPort(platform);
+				try {
+					adbReverse = await this.ensureAndroidReverse(
+						device,
+						identifier,
+						port,
+					);
+				} catch (err) {
+					this.$logger.trace(
+						`Setting up adb reverse tcp:${port} on ${identifier} failed: ${err}`,
+					);
+				}
 			}
-			const target = this.$devicesService.getDeviceByIdentifier(
-				descriptor.identifier,
-			);
-			return (
-				!target ||
-				target.deviceInfo.platform.toLowerCase() === platform.toLowerCase()
-			);
-		});
-		if (platformTargets.length !== 1) {
-			this.$logger.trace(
-				`Not using a USB tunnel for ${identifier}: the session has ${platformTargets.length} ${platform} targets.`,
-			);
-			return;
+		} else if (!device.isEmulator && !process.env.NS_HMR_HOST?.trim()) {
+			await this.iOSDeviceTunnelService.open(device);
 		}
 
-		await this.iOSDeviceTunnelService.open(device);
+		const origin = await this.devServerOriginService.chooseOrigin(device, {
+			adbReverse,
+		});
+		if (port && !adbReverse) {
+			this.$logger.warn(
+				`Could not confirm 'adb reverse tcp:${port}' on ${identifier}, so the app uses the Vite dev server at ${origin}. If this persists, cold-boot or wipe the emulator, or set NS_HMR_NO_ADB_REVERSE=1.`,
+			);
+		} else {
+			this.$logger.info(
+				`${device.deviceInfo.displayName || identifier} uses the Vite dev server at ${origin}.`,
+			);
+		}
 	}
 
 	/**

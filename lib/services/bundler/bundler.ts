@@ -31,10 +31,11 @@ declare global {
 		): Promise<void>;
 		stopBundlerCompiler(platform: string): Promise<void>;
 		/**
-		 * Whether the installed `@nativescript/vite` accepts a bare IPv6
-		 * address as `NS_HMR_HOST` for `platform`.
+		 * Whether the installed `@nativescript/vite` reads each device's dev
+		 * server origin from a `dev-server.json` the CLI delivers for
+		 * `platform`, instead of baking one origin into the bundle.
 		 */
-		acceptsIPv6DevHost(platform: string, projectData: IProjectData): boolean;
+		usesDevServerFile(platform: string, projectData: IProjectData): boolean;
 	}
 
 	/**

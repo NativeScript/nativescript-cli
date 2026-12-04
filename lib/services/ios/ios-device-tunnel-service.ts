@@ -22,7 +22,6 @@ interface ICoreDeviceConnection {
 }
 
 interface ITunnel {
-	platform: string;
 	holder?: child_process.ChildProcess;
 	address: Promise<string | null>;
 	closed: boolean;
@@ -47,7 +46,6 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 		const id = device.deviceInfo.identifier;
 		if (!this.tunnels[id]) {
 			const tunnel: ITunnel = {
-				platform: device.deviceInfo.platform.toLowerCase(),
 				address: null,
 				closed: false,
 			};
@@ -61,8 +59,8 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 		return this.tunnels[id].address;
 	}
 
-	public getHostAddress(platform: string): string | undefined {
-		return this.hostAddresses[platform.toLowerCase()];
+	public getHostAddress(deviceIdentifier: string): string | undefined {
+		return this.hostAddresses[deviceIdentifier];
 	}
 
 	public async close(deviceIdentifier: string): Promise<void> {
@@ -71,12 +69,10 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 			return;
 		}
 		delete this.tunnels[deviceIdentifier];
+		delete this.hostAddresses[deviceIdentifier];
 		tunnel.closed = true;
-		const address = await tunnel.address;
-		if (address && this.hostAddresses[tunnel.platform] === address) {
-			delete this.hostAddresses[tunnel.platform];
-		}
 		this.stopHolder(tunnel);
+		await tunnel.address;
 	}
 
 	private async openCore(
@@ -117,7 +113,7 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 			return null;
 		}
 
-		this.hostAddresses[tunnel.platform] = hostAddress;
+		this.hostAddresses[id] = hostAddress;
 		this.logger.info(
 			`Using the USB tunnel to ${device.deviceInfo.displayName} (Mac address ${hostAddress}) for the Vite dev server.`,
 		);
@@ -201,11 +197,17 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 			}
 			tunnel.holder = undefined;
 			tunnel.address.then((address) => {
-				if (address && !tunnel.closed) {
-					this.logger.warn(
-						`The USB tunnel to ${deviceIdentifier} closed, so the app can no longer reach the Vite dev server at ${address}. Restart the run to reconnect.`,
-					);
+				if (!address || tunnel.closed) {
+					return;
 				}
+				tunnel.closed = true;
+				if (this.tunnels[deviceIdentifier] === tunnel) {
+					delete this.tunnels[deviceIdentifier];
+					delete this.hostAddresses[deviceIdentifier];
+				}
+				this.logger.warn(
+					`The USB tunnel to ${deviceIdentifier} closed, so the app can no longer reach the Vite dev server at ${address}. Restart the run to reconnect.`,
+				);
 			});
 		});
 		if (holder.pid) {

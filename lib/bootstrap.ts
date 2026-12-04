@@ -1,6 +1,7 @@
 import { provideLazy } from "./common/di";
 import { injector } from "./common/yok";
 import { registerBuiltInCommand } from "./common/services/command-definition-adapter";
+import { DevServerOriginService } from "./contracts/internal/dev-server-origin-service";
 import { IOSDeviceTunnelService } from "./contracts/internal/ios-device-tunnel-service";
 import type { fontsCommandDefinition } from "./commands/fonts";
 import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
@@ -701,6 +702,14 @@ injector.register(
 		() =>
 			require("./services/ios/ios-device-tunnel-service")
 				.IOSDeviceTunnelServiceImpl,
+	),
+);
+injector.register(
+	provideLazy(
+		DevServerOriginService,
+		() =>
+			require("./services/bundler/dev-server-origin-service")
+				.DevServerOriginServiceImpl,
 	),
 );
 

@@ -7,7 +7,7 @@ import * as os from "os";
 import * as path from "path";
 import { ErrorsStub } from "../../stubs";
 import { IInjector } from "../../../lib/common/definitions/yok";
-import { IOSDeviceTunnelService } from "../../../lib/contracts/internal/ios-device-tunnel-service";
+import { DevServerOriginService } from "../../../lib/contracts/internal/dev-server-origin-service";
 import {
 	BUNDLER_APP_RESTART_REQUESTED,
 	BUNDLER_COMPILATION_COMPLETE,
@@ -94,8 +94,8 @@ function createTestInjector(
 		getPort: async () => 5173,
 	});
 	testInjector.register({
-		provide: IOSDeviceTunnelService,
-		useValue: { getHostAddress: (): string => undefined },
+		provide: DevServerOriginService,
+		useValue: { getToken: (): string => "token" },
 	});
 
 	return testInjector;
@@ -380,52 +380,68 @@ describe("BundlerCompilerService", () => {
 			);
 		});
 
-		describe("with a USB tunnel open", () => {
-			let previousHost: string;
+		describe("when the devices read dev-server.json", () => {
+			let projectDir: string;
 			beforeEach(() => {
-				previousHost = process.env.NS_HMR_HOST;
-				delete process.env.NS_HMR_HOST;
-				testInjector.get(IOSDeviceTunnelService).getHostAddress = (
+				projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-dsf-"));
+				const dir = path.join(
+					projectDir,
+					"node_modules",
+					"@nativescript",
+					"vite",
+				);
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(
+					path.join(dir, "package.json"),
+					JSON.stringify({
+						name: "@nativescript/vite",
+						nativescriptCli: { devServerFile: ["ios"] },
+					}),
+				);
+				testInjector.resolve("fs").readJson = (file: string) =>
+					JSON.parse(fs.readFileSync(file, "utf8"));
+				testInjector.get(DevServerOriginService).getToken = (
 					platform: string,
-				) => (platform === "ios" ? "fd6f:72e:8d34::2" : undefined);
+				) => `token-${platform}`;
 			});
 			afterEach(() => {
-				if (previousHost === undefined) {
-					delete process.env.NS_HMR_HOST;
-				} else {
-					process.env.NS_HMR_HOST = previousHost;
-				}
+				fs.rmSync(projectDir, { recursive: true, force: true });
 			});
 
-			it("hands the tunnel's Mac address to that platform only", async () => {
+			it("hands the dev server the platform's token", async () => {
 				assert.deepEqual(
-					await (<any>bundlerCompilerService).getViteChildEnv("ios", {
-						watch: true,
-						hmr: true,
-					}),
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
 					{
 						NS_VITE_DIST_DIR: ".ns-vite-build/ios",
 						NS_HMR_PORT: "5173",
-						NS_HMR_HOST: "fd6f:72e:8d34::2",
+						NS_HMR_TOKEN: "token-ios",
 					},
-				);
-				assert.notProperty(
-					await (<any>bundlerCompilerService).getViteChildEnv("android", {
-						watch: true,
-						hmr: true,
-					}),
-					"NS_HMR_HOST",
 				);
 			});
 
-			it("leaves a user-set NS_HMR_HOST alone", async () => {
-				process.env.NS_HMR_HOST = "192.168.1.10";
+			it("passes no token for a platform the package does not list", async () => {
 				assert.notProperty(
-					await (<any>bundlerCompilerService).getViteChildEnv("ios", {
-						watch: true,
-						hmr: true,
-					}),
-					"NS_HMR_HOST",
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"android",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
+				);
+			});
+
+			it("passes no token to a build that runs no dev server", async () => {
+				assert.notProperty(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true, release: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
 				);
 			});
 		});
@@ -1044,21 +1060,40 @@ describe("BundlerCompilerService", () => {
 			assert.isFalse(supports("ios"));
 		});
 
-		it("marks the packages that accept an IPv6 dev host, opted out or not", () => {
-			const accepts = (platform: string) =>
-				bundlerCompilerService.acceptsIPv6DevHost(platform, <any>{
+		it("reads the platforms whose devices use dev-server.json, opted out of single-process or not", () => {
+			const uses = (platform: string) =>
+				bundlerCompilerService.usesDevServerFile(platform, <any>{
 					projectDir,
 				});
-			writeVitePackage({ name: "@nativescript/vite" });
-			assert.isFalse(accepts("iOS"));
-
 			writeVitePackage({
 				name: "@nativescript/vite",
 				nativescriptCli: { singleProcessDev: ["ios"] },
 			});
+			assert.isFalse(uses("iOS"));
+
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: {
+					singleProcessDev: ["ios"],
+					devServerFile: ["ios", "android"],
+				},
+			});
 			process.env.NS_VITE_SINGLE_PROCESS = "0";
-			assert.isTrue(accepts("iOS"));
-			assert.isFalse(accepts("visionOS"));
+			assert.isTrue(uses("iOS"));
+			assert.isTrue(uses("android"));
+			assert.isFalse(uses("visionOS"));
+		});
+
+		it("never applies to webpack", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { devServerFile: ["ios"] },
+			});
+			(<any>bundlerCompilerService).getBundler = () => "webpack";
+
+			assert.isFalse(
+				bundlerCompilerService.usesDevServerFile("ios", <any>{ projectDir }),
+			);
 		});
 	});
 

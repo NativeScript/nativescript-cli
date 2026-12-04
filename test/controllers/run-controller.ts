@@ -17,6 +17,8 @@ import { LiveSyncProcessDataService } from "../../lib/services/livesync-process-
 import { IDictionary } from "../../lib/common/declarations";
 import { IInjector } from "../../lib/common/definitions/yok";
 import { IOSDeviceTunnelService } from "../../lib/contracts/internal/ios-device-tunnel-service";
+import { DevServerOriginService } from "../../lib/contracts/internal/dev-server-origin-service";
+import { DevServerOriginServiceImpl } from "../../lib/services/bundler/dev-server-origin-service";
 
 let isAttachToHmrStatusCalled = false;
 let prepareData: IPrepareData = null;
@@ -151,6 +153,10 @@ function createTestInjector() {
 			close: async () => ({}),
 		},
 	});
+	injector.register({
+		provide: DevServerOriginService,
+		useClass: DevServerOriginServiceImpl,
+	});
 
 	const devicesService = injector.resolve("devicesService");
 	devicesService.getDevicesForPlatform = () =>
@@ -275,7 +281,7 @@ describe("RunController", () => {
 		});
 	});
 
-	describe("USB tunnel for Vite HMR", () => {
+	describe("Vite dev server origin", () => {
 		const secondIOSDevice = <any>{
 			deviceInfo: { identifier: "mySecondiOSDevice", platform: "ios" },
 		};
@@ -284,25 +290,94 @@ describe("RunController", () => {
 			buildAction: async () => buildOutputPath,
 			buildData: <any>{},
 		};
+		const iOSSimulator = <any>{
+			deviceInfo: { identifier: "myiOSSimulator", platform: "ios" },
+			isEmulator: true,
+		};
+		const iOSSimulatorDescriptor = {
+			identifier: "myiOSSimulator",
+			buildAction: async () => buildOutputPath,
+			buildData: <any>{},
+		};
+		const adbCalls: string[][] = [];
+		const androidEmulator = <any>{
+			deviceInfo: { identifier: "emulator-5554", platform: "android" },
+			isEmulator: true,
+			adb: {
+				executeCommand: async (args: string[]) => {
+					adbCalls.push(args);
+					events.push(`adb ${args.join(" ")}`);
+					return args.join(" ") === "reverse --list" && reverseWorks
+						? "emulator-5554 tcp:5173 tcp:5173"
+						: "";
+				},
+			},
+		};
+		const androidEmulatorDescriptor = {
+			identifier: "emulator-5554",
+			buildAction: async () => buildOutputPath,
+			buildData: <any>{},
+		};
 		const hmrLiveSyncInfo = { ...liveSyncInfo, useHotModuleReload: true };
+		const envNames = [
+			"NS_HMR_HOST",
+			"NS_HMR_NO_ADB_REVERSE",
+			"NS_HMR_PREFER_LAN_HOST",
+			"NS_ADB_REVERSE_READY",
+			"NS_DEVICE_SERIAL",
+			"NS_ADB_PATH",
+		];
+		let previousEnv: IDictionary<string> = null;
+		let tunnelAddresses: IDictionary<string> = null;
 		let openedFor: string[] = null;
 		let closed: string[] = null;
 		let events: string[] = null;
-		let previousHost: string = undefined;
-		let acceptsIPv6DevHost: boolean;
+		let filesAtFullSync: IDictionary<string> = null;
+		let devServerFilePlatforms: string[];
+		let reverseWorks: boolean;
+
+		let syncFailures: string[];
+
+		const run = async (devices: any[], info: any = hmrLiveSyncInfo) => {
+			mockDevicesService(injector, devices);
+			await runController.run({
+				liveSyncInfo: info,
+				deviceDescriptors: devices.map((device) => ({
+					...map[device.deviceInfo.identifier].descriptor,
+					buildData: <any>{ nativePrepare: {} },
+				})),
+			});
+			assert.deepStrictEqual(syncFailures, []);
+		};
 
 		beforeEach(() => {
-			acceptsIPv6DevHost = true;
-			injector.resolve("bundlerCompilerService").acceptsIPv6DevHost = () =>
-				acceptsIPv6DevHost;
+			devServerFilePlatforms = ["ios", "android"];
+			reverseWorks = true;
+			injector.resolve("bundlerCompilerService").usesDevServerFile = (
+				platform: string,
+			) => devServerFilePlatforms.includes(platform.toLowerCase());
+			tunnelAddresses = {};
 			openedFor = [];
 			closed = [];
 			events = [];
-			previousHost = process.env.NS_HMR_HOST;
-			delete process.env.NS_HMR_HOST;
+			adbCalls.length = 0;
+			filesAtFullSync = {};
+			previousEnv = {};
+			for (const name of envNames) {
+				previousEnv[name] = process.env[name];
+				delete process.env[name];
+			}
 			map.mySecondiOSDevice = {
 				device: secondIOSDevice,
 				descriptor: secondIOSDeviceDescriptor,
+			};
+			map.myiOSSimulator = {
+				device: iOSSimulator,
+				descriptor: iOSSimulatorDescriptor,
+			};
+			map["emulator-5554"] = {
+				device: androidEmulator,
+				descriptor: androidEmulatorDescriptor,
 			};
 
 			const projectDataService = injector.resolve("projectDataService");
@@ -313,15 +388,15 @@ describe("RunController", () => {
 				projectData.bundler = "vite";
 				return projectData;
 			};
-			injector.resolve("devicesService").getDeviceByIdentifier = (
-				identifier: string,
-			) => map[identifier]?.device;
 			const tunnelService = injector.get(IOSDeviceTunnelService);
 			tunnelService.open = async (device: Mobile.IDevice) => {
-				openedFor.push(device.deviceInfo.identifier);
-				events.push("tunnel");
-				return "fd00::2";
+				const id = device.deviceInfo.identifier;
+				openedFor.push(id);
+				events.push(`tunnel ${id}`);
+				tunnelAddresses[id] = `fd00::${openedFor.length}`;
+				return tunnelAddresses[id];
 			};
+			tunnelService.getHostAddress = (id: string) => tunnelAddresses[id];
 			tunnelService.close = async (identifier: string) => {
 				closed.push(identifier);
 			};
@@ -333,99 +408,173 @@ describe("RunController", () => {
 					hasNativeChanges: false,
 				};
 			};
+			syncFailures = [];
+			injector.resolve("logger").warn = (message: string) => {
+				if (/^Unable to /.test(message)) {
+					syncFailures.push(message);
+				}
+			};
+			injector.resolve("buildController").shouldBuild = async () => false;
+			injector.resolve("platformsDataService").getPlatformData = (
+				platform: string,
+			) => ({ platformNameLowerCase: platform.toLowerCase() });
+			injector.resolve("analyticsService").trackEventActionInGoogleAnalytics =
+				async (): Promise<void> => undefined;
+			const devServerOriginService = injector.get(DevServerOriginService);
+			for (const name of ["iOSLiveSyncService", "androidLiveSyncService"]) {
+				const liveSyncService = injector.resolve(name);
+				liveSyncService.fullSync = async (syncInfo: IFullSyncInfo) => {
+					const id = syncInfo.device.deviceInfo.identifier;
+					events.push(`fullSync ${id}`);
+					filesAtFullSync[id] = devServerOriginService.getDevServerFile(id);
+					return {
+						...getFullSyncResult(),
+						deviceAppData: {
+							appIdentifier,
+							device: syncInfo.device,
+							platform: syncInfo.device.deviceInfo.platform,
+						},
+					};
+				};
+				liveSyncService.shouldRestart = async () => true;
+				liveSyncService.restartApplication = async (): Promise<void> =>
+					undefined;
+			}
 		});
 
 		afterEach(() => {
 			delete map.mySecondiOSDevice;
-			if (previousHost === undefined) {
-				delete process.env.NS_HMR_HOST;
-			} else {
-				process.env.NS_HMR_HOST = previousHost;
+			delete map.myiOSSimulator;
+			delete map["emulator-5554"];
+			for (const name of envNames) {
+				if (previousEnv[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = previousEnv[name];
+				}
 			}
 		});
 
-		it("opens the tunnel of the session's only iOS device before preparing", async () => {
-			mockDevicesService(injector, [iOSDevice, androidDevice]);
+		it("gives each physical iOS device its own tunnel origin", async () => {
+			await run([iOSDevice, secondIOSDevice]);
 
-			await runController.run({
-				liveSyncInfo: hmrLiveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor, androidDeviceDescriptor],
-			});
-
-			assert.deepStrictEqual(openedFor, ["myiOSDevice"]);
-			assert.isBelow(events.indexOf("tunnel"), events.indexOf("prepare ios"));
+			assert.deepStrictEqual(openedFor, ["myiOSDevice", "mySecondiOSDevice"]);
+			const token = injector.get(DevServerOriginService).getToken("ios");
+			assert.deepStrictEqual(
+				_.mapValues(filesAtFullSync, (file) => JSON.parse(file)),
+				{
+					myiOSDevice: { origin: "http://[fd00::1]:5173", token },
+					mySecondiOSDevice: { origin: "http://[fd00::2]:5173", token },
+				},
+			);
 		});
 
-		it("does not open a tunnel when the session has two iOS devices", async () => {
-			mockDevicesService(injector, [iOSDevice, secondIOSDevice]);
+		it("opens a device's tunnel before its full sync, after preparing", async () => {
+			await run([iOSDevice]);
 
-			await runController.run({
-				liveSyncInfo: hmrLiveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor, secondIOSDeviceDescriptor],
-			});
+			assert.deepStrictEqual(events, [
+				"prepare ios",
+				"tunnel myiOSDevice",
+				"fullSync myiOSDevice",
+			]);
+		});
+
+		it("points a simulator at the loopback without a tunnel", async () => {
+			await run([iOSSimulator]);
 
 			assert.deepStrictEqual(openedFor, []);
+			assert.equal(
+				JSON.parse(filesAtFullSync.myiOSSimulator).origin,
+				"http://127.0.0.1:5173",
+			);
 		});
 
-		it("opens the tunnel of the --device selection when another iOS device is attached", async () => {
-			const devicesService = injector.resolve("devicesService");
-			devicesService.getDeviceByDeviceOption = () => iOSDevice;
-			mockDevicesService(injector, [iOSDevice]);
+		it("uses a user-set NS_HMR_HOST for every device and opens no tunnel", async () => {
+			process.env.NS_HMR_HOST = "dev.example.test:8443";
 
-			try {
-				await runController.run({
-					liveSyncInfo: hmrLiveSyncInfo,
-					deviceDescriptors: [iOSDeviceDescriptor, secondIOSDeviceDescriptor],
-				});
-			} finally {
-				devicesService.getDeviceByDeviceOption = (): Mobile.IDevice =>
-					undefined;
-			}
-
-			assert.deepStrictEqual(openedFor, ["myiOSDevice"]);
-		});
-
-		it("does not open a tunnel when the user set NS_HMR_HOST", async () => {
-			process.env.NS_HMR_HOST = "192.168.1.10";
-			mockDevicesService(injector, [iOSDevice]);
-
-			await runController.run({
-				liveSyncInfo: hmrLiveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor],
-			});
+			await run([iOSDevice, iOSSimulator]);
 
 			assert.deepStrictEqual(openedFor, []);
+			assert.deepStrictEqual(
+				_.mapValues(filesAtFullSync, (file) => JSON.parse(file).origin),
+				{
+					myiOSDevice: "http://dev.example.test:8443",
+					myiOSSimulator: "http://dev.example.test:8443",
+				},
+			);
 		});
 
-		it("does not open a tunnel for a @nativescript/vite without IPv6 dev hosts", async () => {
-			acceptsIPv6DevHost = false;
-			mockDevicesService(injector, [iOSDevice]);
+		it("sets up adb reverse before the Android full sync and uses the loopback", async () => {
+			await run([androidEmulator]);
 
-			await runController.run({
-				liveSyncInfo: hmrLiveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor],
-			});
+			assert.equal(
+				JSON.parse(filesAtFullSync["emulator-5554"]).origin,
+				"http://127.0.0.1:5173",
+			);
+			assert.isBelow(
+				events.indexOf("adb reverse tcp:5173 tcp:5173"),
+				events.indexOf("fullSync emulator-5554"),
+			);
+			assert.isBelow(
+				events.indexOf("prepare android"),
+				events.indexOf("adb reverse tcp:5173 tcp:5173"),
+			);
+			assert.isUndefined(process.env.NS_ADB_REVERSE_READY);
+			assert.isUndefined(process.env.NS_DEVICE_SERIAL);
+			assert.isUndefined(process.env.NS_ADB_PATH);
+		});
+
+		it("falls back to 10.0.2.2 on an emulator whose reverse fails", async () => {
+			reverseWorks = false;
+
+			await run([androidEmulator]);
+
+			assert.equal(
+				JSON.parse(filesAtFullSync["emulator-5554"]).origin,
+				"http://10.0.2.2:5173",
+			);
+		});
+
+		it("skips adb reverse when the user opts out", async () => {
+			process.env.NS_HMR_NO_ADB_REVERSE = "1";
+
+			await run([androidEmulator]);
+
+			assert.deepStrictEqual(adbCalls, []);
+			assert.equal(
+				JSON.parse(filesAtFullSync["emulator-5554"]).origin,
+				"http://10.0.2.2:5173",
+			);
+		});
+
+		it("keeps the bundle's origin and the bundler env for a @nativescript/vite without dev-server.json", async () => {
+			devServerFilePlatforms = [];
+
+			await run([iOSDevice, androidEmulator]);
 
 			assert.deepStrictEqual(openedFor, []);
+			assert.deepStrictEqual(filesAtFullSync, {
+				myiOSDevice: null,
+				"emulator-5554": null,
+			});
+			assert.equal(process.env.NS_ADB_REVERSE_READY, "1");
+			assert.equal(process.env.NS_DEVICE_SERIAL, "emulator-5554");
+			assert.equal(process.env.NS_ADB_PATH, "adb");
+			assert.isBelow(
+				events.indexOf("adb reverse tcp:5173 tcp:5173"),
+				events.indexOf("prepare android"),
+			);
 		});
 
-		it("does not open a tunnel without HMR", async () => {
-			mockDevicesService(injector, [iOSDevice]);
-
-			await runController.run({
-				liveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor],
-			});
+		it("chooses no origin without HMR", async () => {
+			await run([iOSDevice], liveSyncInfo);
 
 			assert.deepStrictEqual(openedFor, []);
+			assert.deepStrictEqual(filesAtFullSync, { myiOSDevice: null });
 		});
 
-		it("closes the tunnel of a device that stops", async () => {
-			mockDevicesService(injector, [iOSDevice]);
-			await runController.run({
-				liveSyncInfo: hmrLiveSyncInfo,
-				deviceDescriptors: [iOSDeviceDescriptor],
-			});
+		it("forgets the origin and closes the tunnel of a device that stops", async () => {
+			await run([iOSDevice]);
 
 			await runController.stop({
 				projectDir,
@@ -433,6 +582,9 @@ describe("RunController", () => {
 			});
 
 			assert.deepStrictEqual(closed, ["myiOSDevice"]);
+			assert.isNull(
+				injector.get(DevServerOriginService).getDevServerFile("myiOSDevice"),
+			);
 		});
 	});
 

@@ -198,7 +198,7 @@ describe("IOSDeviceTunnelService", () => {
 		const address = await service.open(iPhone());
 
 		assert.equal(address, "fd6f:72e:8d34::2");
-		assert.equal(service.getHostAddress("ios"), "fd6f:72e:8d34::2");
+		assert.equal(service.getHostAddress(UDID), "fd6f:72e:8d34::2");
 		assert.lengthOf(spawned, 1);
 		assert.includeMembers(spawned[0].args, [
 			"xcrun",
@@ -292,7 +292,7 @@ describe("IOSDeviceTunnelService", () => {
 		assert.isNull(await service.open(iPhone()));
 		assert.lengthOf(spawned, 1);
 		assert.isTrue(spawned[0].holder.killed);
-		assert.isUndefined(service.getHostAddress("ios"));
+		assert.isUndefined(service.getHostAddress(UDID));
 	});
 
 	it("releases the holder when no Mac interface is on the tunnel", async () => {
@@ -311,7 +311,7 @@ describe("IOSDeviceTunnelService", () => {
 		await service.close(UDID);
 
 		assert.isTrue(spawned[0].holder.killed);
-		assert.isUndefined(service.getHostAddress("ios"));
+		assert.isUndefined(service.getHostAddress(UDID));
 		assert.isEmpty(warnings);
 	});
 
@@ -324,5 +324,41 @@ describe("IOSDeviceTunnelService", () => {
 
 		assert.lengthOf(warnings, 1);
 		assert.include(warnings[0], "fd6f:72e:8d34::2");
+	});
+
+	it("forgets a tunnel that closed on its own, so the next open holds a new one", async () => {
+		devicectlListings = [[coreDevice(wiredConnected)]];
+		await service.open(iPhone());
+
+		spawned[0].holder.emit("exit", 1, null);
+		await new Promise((resolve) => setImmediate(resolve));
+
+		assert.isUndefined(service.getHostAddress(UDID));
+		assert.equal(await service.open(iPhone()), "fd6f:72e:8d34::2");
+		assert.lengthOf(spawned, 2);
+	});
+
+	it("keeps each device's tunnel address apart", async () => {
+		const secondUDID = "00008112-000128D1022A201E";
+		devicectlListings = [
+			[
+				coreDevice(wiredConnected),
+				coreDevice(
+					{ ...wiredConnected, tunnelIPAddress: "fd58:5467:5f7b::1" },
+					secondUDID,
+				),
+			],
+		];
+
+		await service.open(iPhone());
+		await service.open(iPhone({ identifier: secondUDID }));
+
+		assert.equal(service.getHostAddress(UDID), "fd6f:72e:8d34::2");
+		assert.equal(service.getHostAddress(secondUDID), "fd58:5467:5f7b::2");
+
+		await service.close(UDID);
+
+		assert.isUndefined(service.getHostAddress(UDID));
+		assert.equal(service.getHostAddress(secondUDID), "fd58:5467:5f7b::2");
 	});
 });

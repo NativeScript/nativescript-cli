@@ -16,10 +16,9 @@ export abstract class IOSDeviceTunnelService {
 	abstract open(device: Mobile.IDevice): Promise<string | null>;
 
 	/**
-	 * The Mac's tunnel address for the single device of `platform` that has
-	 * an open tunnel, if any.
+	 * The Mac's address on the device's tunnel while the tunnel is up.
 	 */
-	abstract getHostAddress(platform: string): string | undefined;
+	abstract getHostAddress(deviceIdentifier: string): string | undefined;
 
 	abstract close(deviceIdentifier: string): Promise<void>;
 }
