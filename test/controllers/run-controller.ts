@@ -330,6 +330,7 @@ describe("RunController", () => {
 			"NS_HMR_HOST",
 			"NS_HMR_NO_ADB_REVERSE",
 			"NS_HMR_PREFER_LAN_HOST",
+			"NS_HTTPS",
 			"NS_ADB_REVERSE_READY",
 			"NS_DEVICE_SERIAL",
 			"NS_ADB_PATH",
@@ -557,6 +558,7 @@ describe("RunController", () => {
 				JSON.parse(filesAtFullSync["emulator-5554"]).origin,
 				"http://127.0.0.1:5173",
 			);
+			assert.include(events, "adb reverse tcp:5173 tcp:5173");
 			assert.isBelow(
 				events.indexOf("adb reverse tcp:5173 tcp:5173"),
 				events.indexOf("fullSync emulator-5554"),
@@ -709,6 +711,7 @@ describe("RunController", () => {
 				await syncChange(iOSSimulator);
 
 				assert.deepStrictEqual(afterInstall, []);
+				assert.equal(watchActions, 2);
 			});
 
 			it("delivers nothing for a @nativescript/vite without dev-server.json", async () => {
@@ -718,6 +721,7 @@ describe("RunController", () => {
 				await syncChange(iOSSimulator);
 
 				assert.deepStrictEqual(afterInstall, []);
+				assert.equal(watchActions, 2);
 			});
 		});
 
@@ -746,6 +750,7 @@ describe("RunController", () => {
 			assert.equal(process.env.NS_ADB_REVERSE_READY, "1");
 			assert.equal(process.env.NS_DEVICE_SERIAL, "emulator-5554");
 			assert.equal(process.env.NS_ADB_PATH, "adb");
+			assert.include(events, "adb reverse tcp:5173 tcp:5173");
 			assert.isBelow(
 				events.indexOf("adb reverse tcp:5173 tcp:5173"),
 				events.indexOf("prepare android"),
