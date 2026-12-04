@@ -414,6 +414,14 @@ declare global {
 		 */
 		sendFile(filePath: string): Promise<void>;
 		/**
+		 * Sends `content` as the file at `relativeFilePath` in the app directory
+		 * on the device. The runtime writes it before it handles the next operation.
+		 */
+		sendFileFromBuffer(
+			relativeFilePath: string,
+			content: Buffer,
+		): Promise<void>;
+		/**
 		 * Sends files through the socket.
 		 * @param filePaths - Array of files that will be send by the socket.
 		 * @returns {Promise<void>}
