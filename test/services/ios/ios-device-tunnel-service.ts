@@ -225,6 +225,21 @@ describe("IOSDeviceTunnelService", () => {
 		}
 	});
 
+	it("keeps each listing while waiting for the tunnel within the wait's deadline", async () => {
+		devicectlListings = [
+			[coreDevice(wiredDisconnected)],
+			[coreDevice({ ...wiredConnected, tunnelState: "connecting" })],
+			[coreDevice(wiredConnected)],
+		];
+
+		await service.open(iPhone());
+
+		assert.equal(listCalls, 3);
+		for (const timeout of listTimeouts.slice(1)) {
+			assert.isAtMost(timeout, 200);
+		}
+	});
+
 	it("opens one tunnel per device however often it is asked", async () => {
 		devicectlListings = [[coreDevice(wiredConnected)]];
 

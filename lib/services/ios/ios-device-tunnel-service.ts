@@ -149,13 +149,17 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 	private async getConnection(
 		deviceIdentifier: string,
 		jsonPath: string,
+		timeoutMs = this.listTimeoutMs,
 	): Promise<ICoreDeviceConnection | null> {
 		// A wedged CoreDevice service can leave devicectl running indefinitely.
 		const result = await this.childProcess.trySpawnFromCloseEvent(
 			"xcrun",
 			["devicectl", "list", "devices", "--quiet", "--json-output", jsonPath],
 			{},
-			{ throwError: false, timeout: this.listTimeoutMs },
+			{
+				throwError: false,
+				timeout: Math.max(1, Math.min(this.listTimeoutMs, timeoutMs)),
+			},
 		);
 		if (result.exitCode !== 0 || !this.fs.exists(jsonPath)) {
 			return null;
@@ -195,7 +199,9 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 		);
 		holder.once("exit", () => {
 			if (holder.pid) {
-				this.cleanupService.removeKillProcess(holder.pid.toString());
+				this.cleanupService
+					.removeKillProcess(holder.pid.toString())
+					.catch((err) => this.logger.trace(`removeKillProcess: ${err}`));
 			}
 			if (tunnel.closed || tunnel.holder !== holder) {
 				return;
@@ -219,7 +225,9 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 			});
 		});
 		if (holder.pid) {
-			this.cleanupService.addKillProcess(holder.pid.toString());
+			this.cleanupService
+				.addKillProcess(holder.pid.toString())
+				.catch((err) => this.logger.trace(`addKillProcess: ${err}`));
 		}
 		return holder;
 	}
@@ -231,7 +239,11 @@ export class IOSDeviceTunnelServiceImpl implements IOSDeviceTunnelService {
 	): Promise<string | null> {
 		const deadline = Date.now() + this.tunnelReadyTimeoutMs;
 		while (tunnel.holder && !tunnel.closed && Date.now() < deadline) {
-			const connection = await this.getConnection(deviceIdentifier, jsonPath);
+			const connection = await this.getConnection(
+				deviceIdentifier,
+				jsonPath,
+				deadline - Date.now(),
+			);
 			if (
 				connection?.tunnelState === "connected" &&
 				connection.tunnelIPAddress
