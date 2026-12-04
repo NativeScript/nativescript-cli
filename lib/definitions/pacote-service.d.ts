@@ -45,6 +45,6 @@ declare global {
 	}
 
 	interface IPacoteExtractOptions {
-		filter?: (path: string, stat: tar.FileStat) => boolean;
+		filter?: (path: string, entry: tar.ReadEntry) => boolean;
 	}
 }

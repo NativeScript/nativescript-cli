@@ -1,7 +1,6 @@
 import * as pacote from "pacote";
 import * as tar from "tar";
 import * as path from "path";
-import { PassThrough } from "stream";
 import * as _ from "lodash";
 import { cache } from "../common/decorators";
 import { INpmConfigService, INodePackageManager } from "../declarations";
@@ -57,60 +56,44 @@ export class PacoteService implements IPacoteService {
 		destinationDirectory: string,
 		options?: IPacoteExtractOptions,
 	): Promise<void> {
-		// strip: Remove the specified number of leading path elements. Pathnames with fewer elements will be silently skipped. More info: https://github.com/npm/node-tar/blob/e89c4d37519b1c20133a9f49d5f6b85fa34c203b/README.md
-		// C: Create an archive
 		this.$logger.trace(
 			`Calling pacoteService.extractPackage for packageName: '${packageName}', destinationDir: '${destinationDirectory}' and options: ${options}`,
 		);
-		const extractOptions = { strip: 1, C: destinationDirectory };
-		if (options) {
-			_.extend(extractOptions, options);
-		}
+		// strip: 1 drops the leading `package/` directory of an npm tarball
+		const extractOptions = {
+			strip: 1,
+			cwd: destinationDirectory,
+			...options,
+		};
 
 		packageName = this.getRealPackageName(packageName);
 		const pacoteOptions = await this.getPacoteBaseOptions();
 
-		return new Promise<void>(async (resolve, reject) => {
+		let source: Uint8Array;
+		try {
+			source = await pacote.tarball(packageName, pacoteOptions);
+		} catch (err) {
 			this.$logger.trace(
-				`Calling pacoteService.extractPackage for packageName: '${packageName}', destinationDir: '${destinationDirectory}' and options: ${options}`,
+				`Error while fetching the tarball of ${packageName}. Error is ${err}`,
 			);
+			throw err;
+		}
 
-			const source = await pacote
-				.tarball(packageName, pacoteOptions)
-				.catch((err: Error) => {
-					this.$logger.trace(
-						`Error in source while trying to extract stream from ${packageName}. Error is ${err}`,
-					);
-					reject(err);
-				});
-
+		this.$logger.trace(
+			`Extracting tarball with options: ${JSON.stringify(extractOptions, null, 2)}`,
+		);
+		try {
+			await tar.x({ ...extractOptions, input: source });
+		} catch (err) {
 			this.$logger.trace(
-				`Creating extract tar stream with options: ${JSON.stringify(
-					extractOptions,
-					null,
-					2,
-				)}`,
+				`Error while extracting the tarball of ${packageName}. Error is ${err}`,
 			);
-			const destination = tar.x(extractOptions);
-			// Initiate the source
-			const sourceStream = new PassThrough();
-			sourceStream.end(source);
-			sourceStream.pipe(destination);
+			throw err;
+		}
 
-			destination.on("error", (err: Error) => {
-				this.$logger.trace(
-					`Error in destination while trying to extract stream from ${packageName}. Error is ${err}`,
-				);
-				reject(err);
-			});
-
-			destination.on("finish", () => {
-				this.$logger.trace(
-					`Successfully extracted '${packageName}' to ${destinationDirectory}`,
-				);
-				resolve();
-			});
-		});
+		this.$logger.trace(
+			`Successfully extracted '${packageName}' to ${destinationDirectory}`,
+		);
 	}
 
 	private async getPacoteBaseOptions(): Promise<IPacoteBaseOptions> {
