@@ -939,13 +939,11 @@ export class RunController extends EventEmitter implements IRunController {
 	 */
 	private async chooseDevServerOrigin(device: Mobile.IDevice): Promise<void> {
 		const { platform, identifier } = device.deviceInfo;
+		const preferLan = isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST);
 		let adbReverse = false;
 		let port: number;
 		if (this.$mobileHelper.isAndroidPlatform(platform)) {
-			if (
-				!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) &&
-				!isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST)
-			) {
+			if (!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) && !preferLan) {
 				port = await this.$viteHmrPortService.getPort(platform);
 				try {
 					adbReverse = await this.ensureAndroidReverse(
@@ -959,7 +957,11 @@ export class RunController extends EventEmitter implements IRunController {
 					);
 				}
 			}
-		} else if (!device.isEmulator && !process.env.NS_HMR_HOST?.trim()) {
+		} else if (
+			!device.isEmulator &&
+			!preferLan &&
+			!process.env.NS_HMR_HOST?.trim()
+		) {
 			await this.iOSDeviceTunnelService.open(device);
 		}
 

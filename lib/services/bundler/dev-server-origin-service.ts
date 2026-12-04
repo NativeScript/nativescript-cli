@@ -2,6 +2,7 @@ import * as crypto from "crypto";
 import * as net from "net";
 import * as os from "os";
 import { IDictionary } from "../../common/declarations";
+import { isTruthyEnvFlag } from "../../common/helpers";
 import { inject } from "../../common/di";
 import {
 	DevServerOriginService,
@@ -20,6 +21,8 @@ export interface IDevServerOriginInputs {
 	https?: boolean;
 	/** `NS_HMR_HOST` as the user set it. */
 	envHost?: string;
+	/** `NS_HMR_PREFER_LAN_HOST`: the LAN address wins over every route but `NS_HMR_HOST`. */
+	preferLan?: boolean;
 	isAndroid: boolean;
 	isEmulator: boolean;
 	adbReverse?: boolean;
@@ -52,6 +55,9 @@ export function isDevServerHttps(env: NodeJS.ProcessEnv): boolean {
 }
 
 function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
+	if (inputs.preferLan && inputs.lanAddress) {
+		return inputs.lanAddress;
+	}
 	if (inputs.isAndroid) {
 		if (inputs.adbReverse) {
 			return LOOPBACK;
@@ -162,6 +168,7 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 			port: await this.viteHmrPortService.getPort(platform),
 			https: isDevServerHttps(process.env),
 			envHost: process.env.NS_HMR_HOST,
+			preferLan: isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST),
 			isAndroid,
 			isEmulator: device.isEmulator,
 			adbReverse: options.adbReverse,

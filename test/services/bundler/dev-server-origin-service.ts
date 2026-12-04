@@ -110,6 +110,41 @@ describe("chooseDevServerOrigin", () => {
 		assert.equal(origin({ lanAddress: undefined }), "http://127.0.0.1:5173");
 	});
 
+	describe("when the user prefers the LAN address", () => {
+		it("gives it to every device, whatever route it has", () => {
+			for (const inputs of [
+				{ isAndroid: true, isEmulator: true, adbReverse: true },
+				{ isAndroid: true, isEmulator: true },
+				{ isEmulator: true },
+				{ tunnelAddress: "fd00::2" },
+			]) {
+				assert.equal(
+					origin({ ...inputs, preferLan: true }),
+					`http://${lan}:5173`,
+				);
+			}
+		});
+
+		it("still yields to NS_HMR_HOST", () => {
+			assert.equal(
+				origin({ preferLan: true, envHost: "dev.example.test" }),
+				"http://dev.example.test:5173",
+			);
+		});
+
+		it("falls back to the usual route without a LAN address", () => {
+			assert.equal(
+				origin({
+					preferLan: true,
+					lanAddress: undefined,
+					isAndroid: true,
+					isEmulator: true,
+				}),
+				"http://10.0.2.2:5173",
+			);
+		});
+	});
+
 	it("uses https when the dev server serves it", () => {
 		assert.equal(
 			origin({ https: true, tunnelAddress: "fd00::2" }),
@@ -182,6 +217,7 @@ describe("guessLanAddress", () => {
 describe("DevServerOriginService", () => {
 	const previousHost = process.env.NS_HMR_HOST;
 	const previousHttps = process.env.NS_HTTPS;
+	const previousPreferLan = process.env.NS_HMR_PREFER_LAN_HOST;
 	let service: DevServerOriginServiceImpl;
 	let tunnelAddresses: Record<string, string>;
 	let interfaces: object;
@@ -200,6 +236,7 @@ describe("DevServerOriginService", () => {
 	beforeEach(() => {
 		delete process.env.NS_HMR_HOST;
 		delete process.env.NS_HTTPS;
+		delete process.env.NS_HMR_PREFER_LAN_HOST;
 		tunnelAddresses = {};
 		warnings = [];
 		interfaces = {
@@ -247,6 +284,22 @@ describe("DevServerOriginService", () => {
 		} else {
 			process.env.NS_HTTPS = previousHttps;
 		}
+		if (previousPreferLan === undefined) {
+			delete process.env.NS_HMR_PREFER_LAN_HOST;
+		} else {
+			process.env.NS_HMR_PREFER_LAN_HOST = previousPreferLan;
+		}
+	});
+
+	it("reads NS_HMR_PREFER_LAN_HOST from the environment", async () => {
+		process.env.NS_HMR_PREFER_LAN_HOST = "1";
+
+		assert.equal(
+			await service.chooseOrigin(device("emulator-5554", "Android", true), {
+				adbReverse: true,
+			}),
+			`http://${lan}:5174`,
+		);
 	});
 
 	it("writes an https origin when NS_HTTPS is set", async () => {

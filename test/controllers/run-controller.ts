@@ -319,6 +319,12 @@ describe("RunController", () => {
 			buildAction: async () => buildOutputPath,
 			buildData: <any>{},
 		};
+		const androidPhone = <any>{
+			deviceInfo: { identifier: "R5CT21", platform: "android" },
+			isEmulator: false,
+			adb: androidEmulator.adb,
+		};
+		const lanAddress = "192.168.1.20";
 		const hmrLiveSyncInfo = { ...liveSyncInfo, useHotModuleReload: true };
 		const envNames = [
 			"NS_HMR_HOST",
@@ -383,6 +389,10 @@ describe("RunController", () => {
 				device: androidEmulator,
 				descriptor: androidEmulatorDescriptor,
 			};
+			map.R5CT21 = {
+				device: androidPhone,
+				descriptor: { ...androidEmulatorDescriptor, identifier: "R5CT21" },
+			};
 
 			const projectDataService = injector.resolve("projectDataService");
 			const getProjectData =
@@ -434,6 +444,9 @@ describe("RunController", () => {
 			injector.resolve("analyticsService").trackEventActionInGoogleAnalytics =
 				async (): Promise<void> => undefined;
 			const devServerOriginService = injector.get(DevServerOriginService);
+			(<any>devServerOriginService).getNetworkInterfaces = () => ({
+				en0: [{ address: lanAddress, family: "IPv4", internal: false }],
+			});
 			for (const name of ["iOSLiveSyncService", "androidLiveSyncService"]) {
 				const liveSyncService = injector.resolve(name);
 				liveSyncService.fullSync = async (syncInfo: IFullSyncInfo) => {
@@ -478,6 +491,7 @@ describe("RunController", () => {
 			delete map.mySecondiOSDevice;
 			delete map.myiOSSimulator;
 			delete map["emulator-5554"];
+			delete map.R5CT21;
 			for (const name of envNames) {
 				if (previousEnv[name] === undefined) {
 					delete process.env[name];
@@ -564,6 +578,35 @@ describe("RunController", () => {
 			assert.equal(
 				JSON.parse(filesAtFullSync["emulator-5554"]).origin,
 				"http://10.0.2.2:5173",
+			);
+		});
+
+		it("gives a physical Android device without adb reverse the LAN origin", async () => {
+			process.env.NS_HMR_NO_ADB_REVERSE = "1";
+
+			await run([androidPhone]);
+
+			assert.deepStrictEqual(adbCalls, []);
+			assert.equal(
+				JSON.parse(filesAtFullSync.R5CT21).origin,
+				`http://${lanAddress}:5173`,
+			);
+		});
+
+		it("gives every device the LAN origin when the user prefers it", async () => {
+			process.env.NS_HMR_PREFER_LAN_HOST = "1";
+
+			await run([androidEmulator, iOSDevice, iOSSimulator]);
+
+			assert.deepStrictEqual(adbCalls, []);
+			assert.deepStrictEqual(openedFor, []);
+			assert.deepStrictEqual(
+				_.mapValues(filesAtFullSync, (file) => JSON.parse(file).origin),
+				{
+					"emulator-5554": `http://${lanAddress}:5173`,
+					myiOSDevice: `http://${lanAddress}:5173`,
+					myiOSSimulator: `http://${lanAddress}:5173`,
+				},
 			);
 		});
 
