@@ -126,5 +126,51 @@ describe("dev-cleartext-manifest", () => {
 				"tools:replace='android:label,android:usesCleartextTraffic'",
 			);
 		});
+
+		it("extends a tools:replace that spans several lines instead of adding another", () => {
+			const result = withDevCleartext(
+				[
+					'<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">',
+					"\t<application",
+					'\t\ttools:replace="android:label,',
+					'\t\t\tandroid:icon"',
+					'\t\tandroid:label="x">',
+					"\t</application>",
+					"</manifest>",
+				].join("\n"),
+			);
+			assert.equal(result.match(/tools:replace=/g).length, 1);
+			assert.include(
+				result,
+				'tools:replace="android:label,\n\t\t\tandroid:icon,android:usesCleartextTraffic"',
+			);
+			assert.include(result, 'android:usesCleartextTraffic="true"');
+		});
+
+		it("edits the real elements, not commented-out ones before them", () => {
+			const commentedApplication =
+				'<!-- <application android:usesCleartextTraffic="false"> -->';
+			const result = withDevCleartext(
+				[
+					'<?xml version="1.0" encoding="utf-8"?>',
+					'<!-- <manifest package="old"> -->',
+					'<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
+					`\t${commentedApplication}`,
+					'\t<application android:label="x">',
+					"\t</application>",
+					"</manifest>",
+				].join("\n"),
+			);
+			assert.include(result, commentedApplication);
+			assert.include(result, '<!-- <manifest package="old"> -->');
+			assert.match(
+				result,
+				/<application tools:replace="android:usesCleartextTraffic" android:usesCleartextTraffic="true" android:label="x">/,
+			);
+			assert.include(
+				result,
+				`<!-- ${DEV_CLEARTEXT_MARKER} -->\n<manifest xmlns:tools=`,
+			);
+		});
 	});
 });

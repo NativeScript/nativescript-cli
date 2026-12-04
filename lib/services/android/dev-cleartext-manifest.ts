@@ -39,41 +39,73 @@ export function devCleartextManifest(): string {
 	].join("\n");
 }
 
+interface Tag {
+	index: number;
+	text: string;
+}
+
+/** The first match of `pattern` outside an XML comment. */
+function findTag(source: string, pattern: RegExp): Tag | null {
+	const comments: Array<[number, number]> = [];
+	const comment = /<!--[\s\S]*?-->/g;
+	for (let m = comment.exec(source); m; m = comment.exec(source)) {
+		comments.push([m.index, m.index + m[0].length]);
+	}
+	const search = new RegExp(pattern.source, "g");
+	for (let m = search.exec(source); m; m = search.exec(source)) {
+		const at = m.index;
+		if (!comments.some(([from, to]) => at >= from && at < to)) {
+			return { index: at, text: m[0] };
+		}
+	}
+	return null;
+}
+
+function replaceTag(source: string, tag: Tag, replacement: string): string {
+	return (
+		source.slice(0, tag.index) +
+		replacement +
+		source.slice(tag.index + tag.text.length)
+	);
+}
+
 /**
  * The app's own debug manifest with the permission added. `tools:replace`
  * lets it win over a main manifest that sets the attribute itself.
  */
 export function withDevCleartext(manifest: string): string {
 	let result = manifest;
-	const manifestTag = /<manifest\b[^>]*>/.exec(result);
+	const manifestTag = findTag(result, /<manifest\b[^>]*>/);
 	if (!manifestTag) {
 		return result;
 	}
-	if (!manifestTag[0].includes("xmlns:tools=")) {
-		const withTools = manifestTag[0].replace(
-			/^<manifest\b/,
-			`<manifest ${TOOLS_NS}`,
+	if (!manifestTag.text.includes("xmlns:tools=")) {
+		result = replaceTag(
+			result,
+			manifestTag,
+			manifestTag.text.replace(/^<manifest\b/, `<manifest ${TOOLS_NS}`),
 		);
-		result = result.replace(manifestTag[0], withTools);
 	}
 
-	const applicationTag = /<application\b[^>]*?(\/?)>/.exec(result);
+	const applicationTag = findTag(result, /<application\b[^>]*?\/?>/);
 	if (!applicationTag) {
 		const application = `\t<application ${CLEARTEXT_ATTRIBUTE}="true" tools:replace="${CLEARTEXT_ATTRIBUTE}" />`;
-		const root = /<manifest\b[^>]*>/.exec(result)[0];
-		if (root.endsWith("/>")) {
-			result = result.replace(
+		const root = findTag(result, /<manifest\b[^>]*>/);
+		const closing = findTag(result, /<\/manifest>/);
+		if (root.text.endsWith("/>")) {
+			result = replaceTag(
+				result,
 				root,
-				`${root.slice(0, -2).trimEnd()}>\n${application}\n</manifest>`,
+				`${root.text.slice(0, -2).trimEnd()}>\n${application}\n</manifest>`,
 			);
-		} else if (/<\/manifest>/.test(result)) {
-			result = result.replace(/<\/manifest>/, `${application}\n</manifest>`);
+		} else if (closing) {
+			result = replaceTag(result, closing, `${application}\n</manifest>`);
 		} else {
 			// Without the marker, the next prepare tries again.
 			return manifest;
 		}
 	} else {
-		let tag = applicationTag[0];
+		let tag = applicationTag.text;
 		const value = /android:usesCleartextTraffic\s*=\s*(?:"[^"]*"|'[^']*')/;
 		tag = value.test(tag)
 			? tag.replace(value, `${CLEARTEXT_ATTRIBUTE}="true"`)
@@ -81,7 +113,7 @@ export function withDevCleartext(manifest: string): string {
 					/^<application\b/,
 					`<application ${CLEARTEXT_ATTRIBUTE}="true"`,
 				);
-		const replace = /tools:replace\s*=\s*(["'])(.*?)\1/.exec(tag);
+		const replace = /tools:replace\s*=\s*(["'])([\s\S]*?)\1/.exec(tag);
 		if (!replace) {
 			tag = tag.replace(
 				/^<application\b/,
@@ -96,14 +128,16 @@ export function withDevCleartext(manifest: string): string {
 			const [, quote, names] = replace;
 			tag = tag.replace(
 				replace[0],
-				`tools:replace=${quote}${names},${CLEARTEXT_ATTRIBUTE}${quote}`,
+				`tools:replace=${quote}${names.trimEnd()},${CLEARTEXT_ATTRIBUTE}${quote}`,
 			);
 		}
-		result = result.replace(applicationTag[0], tag);
+		result = replaceTag(result, applicationTag, tag);
 	}
 
-	return result.replace(
-		/(<manifest\b)/,
-		`<!-- ${DEV_CLEARTEXT_MARKER} -->\n$1`,
+	const root = findTag(result, /<manifest\b/);
+	return replaceTag(
+		result,
+		root,
+		`<!-- ${DEV_CLEARTEXT_MARKER} -->\n<manifest`,
 	);
 }
