@@ -20,6 +20,7 @@ import {
 	IFileSystem,
 	ISettingsService,
 	ISpawnResult,
+	IErrors,
 } from "../common/declarations";
 import { IJsonFileSettingsService } from "../common/definitions/json-file-settings-service";
 import { IInjector } from "../common/definitions/yok";
@@ -73,6 +74,7 @@ export class DoctorServiceImpl implements DoctorService {
 		private $terminalSpinnerService: ITerminalSpinnerService,
 		private $versionsService: IVersionsService,
 		private $settingsService: ISettingsService,
+		private $errors: IErrors,
 	) {}
 
 	public async printWarnings(configOptions?: {
@@ -89,6 +91,7 @@ export class DoctorServiceImpl implements DoctorService {
 			androidRuntimeVersion: configOptions.runtimeVersion,
 			platform: configOptions.platform,
 		};
+		let getInfosError: Error;
 		const infos = await this.$terminalSpinnerService.execute<
 			NativeScriptDoctor.IInfo[]
 		>(
@@ -96,8 +99,19 @@ export class DoctorServiceImpl implements DoctorService {
 				text: `Getting environment information ${EOL}`,
 			},
 			() =>
-				this.getInfos({ forceCheck: configOptions.forceCheck }, getInfosData),
+				this.getInfos({ forceCheck: configOptions.forceCheck }, getInfosData).catch(
+					(err) => {
+						getInfosError = err;
+						throw err;
+					},
+				),
 		);
+
+		if (!infos) {
+			this.$errors.fail(
+				`Unable to get environment information: ${getInfosError?.message ?? "unknown error"}`,
+			);
+		}
 
 		const warnings = infos.filter(
 			(info) => info.type === constants.WARNING_TYPE_NAME,
