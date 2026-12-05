@@ -19,6 +19,7 @@ import {
 	ISettingsService,
 	IStringDictionary,
 	IDoctorService,
+	IErrors,
 } from "../../lib/common/declarations";
 import { IInjector } from "../../lib/common/definitions/yok";
 import {
@@ -45,6 +46,7 @@ class DoctorServiceInheritor extends DoctorService {
 		$terminalSpinnerService: ITerminalSpinnerService,
 		$versionsService: IVersionsService,
 		$settingsService: ISettingsService,
+		$errors: IErrors,
 	) {
 		super(
 			$analyticsService,
@@ -57,6 +59,7 @@ class DoctorServiceInheritor extends DoctorService {
 			$terminalSpinnerService,
 			$versionsService,
 			$settingsService,
+			$errors,
 		);
 	}
 
@@ -95,6 +98,11 @@ describe("doctorService", () => {
 		testInjector.register("versionsService", {});
 		testInjector.register("settingsService", {
 			getProfileDir: (): string => "",
+		});
+		testInjector.register("errors", {
+			fail: (message: string): never => {
+				throw new Error(message);
+			},
 		});
 		testInjector.register("jsonFileSettingsService", {
 			getSettingValue: async (
@@ -562,17 +570,37 @@ const Observable = require("tns-core-modules-widgets/data/observable").Observabl
 			assert.isTrue(deletedPath.indexOf("doctor-cache.json") !== -1);
 		});
 
-		it("does not throw when getInfos fails and spinner returns null", async () => {
+		it("fails with error when getInfos fails and spinner returns null", async () => {
 			const testInjector = createTestInjector();
 			const terminalSpinnerService =
 				testInjector.resolve<ITerminalSpinnerService>("terminalSpinnerService");
-			terminalSpinnerService.execute = async (): Promise<any> => null;
+			terminalSpinnerService.execute = async (
+				_opts: ITerminalSpinnerOptions,
+				action: () => Promise<any>,
+			): Promise<any> => {
+				try {
+					await action();
+				} catch {
+					return null;
+				}
+				return null;
+			};
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.rejects(new Error("boom"));
 			const doctorService =
 				testInjector.resolve<IDoctorService>("doctorService");
-			const logger = testInjector.resolve<LoggerStub>("logger");
 
-			await doctorService.printWarnings();
-			assert.isTrue(logger.output.indexOf("No issues were detected.") === -1);
+			let caughtError: Error;
+			try {
+				await doctorService.printWarnings();
+			} catch (err) {
+				caughtError = err;
+			}
+			assert.isDefined(caughtError);
+			assert.include(
+				caughtError.message,
+				"Unable to get environment information: boom",
+			);
 		});
 	});
 });
