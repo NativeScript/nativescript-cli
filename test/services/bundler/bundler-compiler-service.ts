@@ -423,27 +423,33 @@ describe("BundlerCompilerService", () => {
 				);
 			});
 
-			it("hands over the token in two-process mode too", async () => {
-				const previous = process.env.NS_VITE_SINGLE_PROCESS;
-				process.env.NS_VITE_SINGLE_PROCESS = "0";
-				try {
-					assert.equal(
-						(
-							await (<any>bundlerCompilerService).getViteChildEnv(
-								"ios",
-								{ watch: true, hmr: true },
-								{ projectDir },
-							)
-						).NS_HMR_TOKEN,
-						"token-ios",
-					);
-				} finally {
-					if (previous === undefined) {
-						delete process.env.NS_VITE_SINGLE_PROCESS;
-					} else {
-						process.env.NS_VITE_SINGLE_PROCESS = previous;
-					}
-				}
+			it("hands over the token in single-process mode too", async () => {
+				fs.writeFileSync(
+					path.join(
+						projectDir,
+						"node_modules",
+						"@nativescript",
+						"vite",
+						"package.json",
+					),
+					JSON.stringify({
+						name: "@nativescript/vite",
+						nativescriptCli: {
+							singleProcessDev: ["ios"],
+							devServerFile: ["ios"],
+						},
+					}),
+				);
+				assert.equal(
+					(
+						await (<any>bundlerCompilerService).getViteChildEnv(
+							"ios",
+							{ watch: true, hmr: true },
+							{ projectDir },
+						)
+					).NS_HMR_TOKEN,
+					"token-ios",
+				);
 			});
 
 			it("passes no token for a platform the package does not list", async () => {
@@ -1026,7 +1032,6 @@ describe("BundlerCompilerService", () => {
 
 	describe("supportsViteSingleProcess", () => {
 		let projectDir: string;
-		const originalEnv = process.env.NS_VITE_SINGLE_PROCESS;
 
 		const writeVitePackage = (pkg: object) => {
 			const dir = path.join(
@@ -1048,16 +1053,10 @@ describe("BundlerCompilerService", () => {
 			(<any>bundlerCompilerService).getBundler = () => "vite";
 			testInjector.resolve("fs").readJson = (file: string) =>
 				JSON.parse(fs.readFileSync(file, "utf8"));
-			delete process.env.NS_VITE_SINGLE_PROCESS;
 		});
 
 		afterEach(() => {
 			fs.rmSync(projectDir, { recursive: true, force: true });
-			if (originalEnv === undefined) {
-				delete process.env.NS_VITE_SINGLE_PROCESS;
-			} else {
-				process.env.NS_VITE_SINGLE_PROCESS = originalEnv;
-			}
 		});
 
 		it("reads the platforms the installed @nativescript/vite declares", () => {
@@ -1071,19 +1070,12 @@ describe("BundlerCompilerService", () => {
 			assert.isFalse(supports("android"));
 		});
 
-		it("is off for a package that declares nothing, or when the user opts out", () => {
+		it("is off for a package that declares nothing", () => {
 			writeVitePackage({ name: "@nativescript/vite" });
-			assert.isFalse(supports("ios"));
-
-			writeVitePackage({
-				name: "@nativescript/vite",
-				nativescriptCli: { singleProcessDev: ["ios"] },
-			});
-			process.env.NS_VITE_SINGLE_PROCESS = "0";
 			assert.isFalse(supports("ios"));
 		});
 
-		it("reads the platforms whose devices use dev-server.json, opted out of single-process or not", () => {
+		it("reads the platforms whose devices use dev-server.json, apart from singleProcessDev", () => {
 			const uses = (platform: string) =>
 				bundlerCompilerService.usesDevServerFile(platform, <any>{
 					projectDir,
@@ -1101,7 +1093,6 @@ describe("BundlerCompilerService", () => {
 					devServerFile: ["ios", "android"],
 				},
 			});
-			process.env.NS_VITE_SINGLE_PROCESS = "0";
 			assert.isTrue(uses("iOS"));
 			assert.isTrue(uses("android"));
 			assert.isFalse(uses("visionOS"));

@@ -70,10 +70,10 @@ const BUNDLER_STOP_TIMEOUT_MS = 5000;
 const VITE_APP_RESTART_MESSAGE_TYPE = "nativescript:restart";
 
 /**
- * Set to "1" on `vite serve` when it runs alone: `@nativescript/vite` then
- * writes `bundle.mjs` and the app's static files itself and sends the build
- * messages a `vite build --watch` would. "0" in the CLI's environment keeps
- * the build process.
+ * Set to "1" on `vite serve` when it runs alone. `@nativescript/vite` releases
+ * that list `nativescriptCli.singleProcessDev` may read it to write
+ * `bundle.mjs` and the app's static files themselves and send the build
+ * messages a `vite build --watch` would.
  */
 const VITE_SINGLE_PROCESS_ENV = "NS_VITE_SINGLE_PROCESS";
 
@@ -805,9 +805,6 @@ export class BundlerCompilerService
 		platform: string,
 		projectData: IProjectData,
 	): boolean {
-		if (process.env[VITE_SINGLE_PROCESS_ENV] === "0") {
-			return false;
-		}
 		return this.getViteCliCapabilityPlatforms(
 			"singleProcessDev",
 			projectData,
