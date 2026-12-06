@@ -1114,6 +1114,7 @@ declare global {
 			isvisionOSPlatform(platform: string): boolean;
 			isWindowsPlatform(platform: string): boolean;
 			isLinuxPlatform(platform: string): boolean;
+			isXboxPlatform(platform: string): boolean;
 			isApplePlatform(platform: string): boolean;
 			normalizePlatformName(platform: string): string;
 			validatePlatformName(platform: string): string;
@@ -1160,12 +1161,14 @@ declare global {
 			visionOS: string;
 			Windows: string;
 			Linux: string;
+			Xbox: string;
 
 			isiOS(value: string): boolean;
 			isAndroid(value: string): boolean;
 			isvisionOS(value: string): boolean;
 			isWindows(value: string): boolean;
 			isLinux(value: string): boolean;
+			isXbox(value: string): boolean;
 		}
 
 		interface IDeviceApplication {

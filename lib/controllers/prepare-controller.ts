@@ -551,7 +551,8 @@ export class PrepareController
 			this.$mobileHelper.isWindowsPlatform(
 				platformData.platformNameLowerCase,
 			) ||
-			this.$mobileHelper.isLinuxPlatform(platformData.platformNameLowerCase)
+			this.$mobileHelper.isLinuxPlatform(platformData.platformNameLowerCase) ||
+			this.$mobileHelper.isXboxPlatform(platformData.platformNameLowerCase)
 		) {
 			packagePath = path.join(
 				platformData.appDestinationDirectoryPath,

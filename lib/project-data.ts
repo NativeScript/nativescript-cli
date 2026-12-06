@@ -344,6 +344,7 @@ export class ProjectData implements IProjectData {
 				visionos: "",
 				windows: "",
 				linux: "",
+				xbox: "",
 			};
 		}
 
@@ -353,6 +354,7 @@ export class ProjectData implements IProjectData {
 			visionos: config.id,
 			windows: config.id,
 			linux: config.id,
+			xbox: config.id,
 		};
 
 		if (config.ios && config.ios.id) {
@@ -369,6 +371,9 @@ export class ProjectData implements IProjectData {
 		}
 		if (config.linux && config.linux.id) {
 			identifier.linux = config.linux.id;
+		}
+		if ((config as any).xbox && (config as any).xbox.id) {
+			identifier.xbox = (config as any).xbox.id;
 		}
 
 		return identifier;

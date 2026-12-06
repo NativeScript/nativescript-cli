@@ -17,7 +17,10 @@ export class BuildDataService implements IBuildDataService {
 			return new AndroidBuildData(projectDir, platform, data);
 		} else if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			return new WindowsBuildData(projectDir, platform, data);
-		} else if (this.$mobileHelper.isLinuxPlatform(platform)) {
+		} else if (
+			this.$mobileHelper.isLinuxPlatform(platform) ||
+			this.$mobileHelper.isXboxPlatform(platform)
+		) {
 			return new LinuxBuildData(projectDir, platform, data);
 		}
 	}

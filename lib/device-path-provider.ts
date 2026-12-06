@@ -51,7 +51,8 @@ export class DevicePathProvider implements IDevicePathProvider {
 			}
 		} else if (
 			this.$mobileHelper.isWindowsPlatform(device.deviceInfo.platform) ||
-			this.$mobileHelper.isLinuxPlatform(device.deviceInfo.platform)
+			this.$mobileHelper.isLinuxPlatform(device.deviceInfo.platform) ||
+			this.$mobileHelper.isXboxPlatform(device.deviceInfo.platform)
 		) {
 			const projectData = options.projectData;
 			if (projectData) {

@@ -94,6 +94,10 @@ injector.require(
 	"./mobile/linux/linux-device-discovery",
 );
 injector.require(
+	"xboxDeviceDiscovery",
+	"./mobile/xbox/xbox-device-discovery",
+);
+injector.require(
 	"androidEmulatorDiscovery",
 	"./mobile/mobile-core/android-emulator-discovery",
 );

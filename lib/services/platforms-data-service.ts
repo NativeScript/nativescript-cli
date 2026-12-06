@@ -13,6 +13,7 @@ export class PlatformsDataService implements IPlatformsDataService {
 		$iOSProjectService: IPlatformProjectService,
 		$windowsProjectService: IPlatformProjectService,
 		$linuxProjectService: IPlatformProjectService,
+		$xboxProjectService: IPlatformProjectService,
 	) {
 		this.platformsDataService = {
 			ios: $iOSProjectService,
@@ -20,6 +21,7 @@ export class PlatformsDataService implements IPlatformsDataService {
 			visionos: $iOSProjectService,
 			windows: $windowsProjectService,
 			linux: $linuxProjectService,
+			xbox: $xboxProjectService,
 		};
 	}
 
