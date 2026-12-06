@@ -2,9 +2,11 @@ import { watch, WatchOptions, FSWatcher } from "chokidar";
 import { EventEmitter } from "events";
 import * as _ from "lodash";
 import * as path from "path";
+import * as semver from "semver";
 import {
 	IAnalyticsService,
 	IDictionary,
+	IErrors,
 	IFileSystem,
 	IHooksService,
 } from "../common/declarations";
@@ -68,6 +70,7 @@ export class PrepareController
 		private $platformController: IPlatformController,
 		public $hooksService: IHooksService,
 		private $fs: IFileSystem,
+		private $errors: IErrors,
 		private $logger: ILogger,
 		private $options: IOptions,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -155,6 +158,7 @@ export class PrepareController
 			projectData,
 		);
 
+		this.ensureRuntimeMeetsBundlerMinimum(prepareData.platform, projectData);
 		await this.trackRuntimeVersion(prepareData.platform, projectData);
 
 		this.$logger.info("Preparing project...");
@@ -638,6 +642,49 @@ export class PrepareController
 			action: TrackActionNames.UsingRuntimeVersion,
 			additionalData: `${platform.toLowerCase()}${AnalyticsEventLabelDelimiter}${version}`,
 		});
+	}
+
+	/**
+	 * Fails when the installed runtime is older than the minimum the installed
+	 * bundler declares for `platform`. Versions compare on major.minor.patch
+	 * only, so prerelease and local builds of the minimum's release satisfy it.
+	 */
+	private ensureRuntimeMeetsBundlerMinimum(
+		platform: string,
+		projectData: IProjectData,
+	): void {
+		const requirement = this.$bundlerCompilerService.getViteMinRuntimeVersion(
+			platform,
+			projectData,
+		);
+		if (!requirement) {
+			return;
+		}
+
+		const runtime = this.$projectDataService.getRuntimePackage(
+			projectData.projectDir,
+			platform as SupportedPlatform,
+		);
+		const installed = semver.coerce(runtime?.version);
+		const minimum = semver.coerce(requirement.minVersion);
+		if (!installed || !minimum) {
+			this.$logger.trace(
+				`Skipping the ${requirement.bundlerPackageName} runtime check for ${platform}: cannot compare runtime version "${runtime?.version}" with minimum "${requirement.minVersion}".`,
+			);
+			return;
+		}
+		if (semver.gte(installed, minimum)) {
+			return;
+		}
+
+		const bundler = requirement.bundlerVersion
+			? `${requirement.bundlerPackageName} ${requirement.bundlerVersion}`
+			: requirement.bundlerPackageName;
+		this.$errors.fail(
+			`${bundler} requires ${runtime.name} ${minimum.version} or newer for ${platform.toLowerCase()}, ` +
+				`but the project has ${runtime.name} ${runtime.version} installed. ` +
+				`Update the runtime with "npm install --save-dev ${runtime.name}@^${minimum.version}" and run the command again.`,
+		);
 	}
 
 	private isFileWatcherPaused() {

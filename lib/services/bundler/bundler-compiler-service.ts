@@ -823,6 +823,27 @@ export class BundlerCompilerService
 		);
 	}
 
+	public getViteMinRuntimeVersion(
+		platform: string,
+		projectData: IProjectData,
+	): IBundlerRuntimeRequirement | null {
+		if (this.getBundler() !== "vite") {
+			return null;
+		}
+		const packageJSON = this.readBundlerPackageJSON(projectData);
+		const minVersion =
+			packageJSON?.nativescriptCli?.minRuntimeVersion?.[platform.toLowerCase()];
+		if (typeof minVersion !== "string") {
+			return null;
+		}
+		return {
+			bundlerPackageName: this.getBundlerPackageName(),
+			bundlerVersion:
+				typeof packageJSON.version === "string" ? packageJSON.version : null,
+			minVersion,
+		};
+	}
+
 	/**
 	 * The platforms the installed `@nativescript/vite` lists under
 	 * `nativescriptCli.<capability>` in its package.json.
@@ -831,19 +852,20 @@ export class BundlerCompilerService
 		capability: "singleProcessDev" | "devServerFile",
 		projectData: IProjectData,
 	): string[] {
+		const platforms =
+			this.readBundlerPackageJSON(projectData)?.nativescriptCli?.[capability];
+		return Array.isArray(platforms) ? platforms : [];
+	}
+
+	private readBundlerPackageJSON(projectData: IProjectData): any {
 		try {
 			const packageJSONPath = resolvePackageJSONPath(
 				this.getBundlerPackageName(),
 				{ paths: [projectData.projectDir] },
 			);
-			if (!packageJSONPath) {
-				return [];
-			}
-			const platforms =
-				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.[capability];
-			return Array.isArray(platforms) ? platforms : [];
+			return packageJSONPath ? this.$fs.readJson(packageJSONPath) : null;
 		} catch {
-			return [];
+			return null;
 		}
 	}
 

@@ -1111,6 +1111,87 @@ describe("BundlerCompilerService", () => {
 		});
 	});
 
+	describe("getViteMinRuntimeVersion", () => {
+		let projectDir: string;
+
+		const writeVitePackage = (pkg: object) => {
+			const dir = path.join(
+				projectDir,
+				"node_modules",
+				"@nativescript",
+				"vite",
+			);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(pkg));
+		};
+		const minRuntime = (platform: string) =>
+			bundlerCompilerService.getViteMinRuntimeVersion(platform, <any>{
+				projectDir,
+			});
+
+		beforeEach(() => {
+			projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-mrv-"));
+			(<any>bundlerCompilerService).getBundler = () => "vite";
+			testInjector.resolve("fs").readJson = (file: string) =>
+				JSON.parse(fs.readFileSync(file, "utf8"));
+		});
+
+		afterEach(() => {
+			fs.rmSync(projectDir, { recursive: true, force: true });
+		});
+
+		it("is null for a package without minRuntimeVersion", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: { singleProcessDev: ["ios"] },
+			});
+
+			assert.isNull(minRuntime("ios"));
+		});
+
+		it("is null for a platform minRuntimeVersion does not list", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: { minRuntimeVersion: { ios: "9.2.0" } },
+			});
+
+			assert.isNull(minRuntime("android"));
+		});
+
+		it("reads the platform's minimum with the package's version", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: {
+					minRuntimeVersion: { ios: "9.2.0", visionos: "9.3.0" },
+				},
+			});
+
+			assert.deepEqual(minRuntime("iOS"), {
+				bundlerPackageName: "@nativescript/vite",
+				bundlerVersion: "2.0.0",
+				minVersion: "9.2.0",
+			});
+			assert.equal(minRuntime("visionos").minVersion, "9.3.0");
+		});
+
+		it("is null when no @nativescript/vite is installed", () => {
+			assert.isNull(minRuntime("ios"));
+		});
+
+		it("never applies to webpack", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { minRuntimeVersion: { ios: "9.2.0" } },
+			});
+			(<any>bundlerCompilerService).getBundler = () => "webpack";
+
+			assert.isNull(minRuntime("ios"));
+		});
+	});
+
 	describe("stopBundlerCompiler", () => {
 		const platformData = <any>{
 			platformNameLowerCase: "ios",
