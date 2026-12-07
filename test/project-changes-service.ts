@@ -9,6 +9,7 @@ import { ProjectChangesService } from "../lib/services/project-changes-service";
 import * as Constants from "../lib/constants";
 import { FileSystem } from "../lib/common/file-system";
 import { HooksServiceStub, LoggerStub } from "./stubs";
+import { DevicePlatformsConstants } from "../lib/common/mobile/device-platforms-constants";
 import { IProjectData } from "../lib/definitions/project";
 import { IPlatformData } from "../lib/definitions/platform";
 import { IFileSystem } from "../lib/common/declarations";
@@ -37,15 +38,19 @@ class ProjectChangesServiceTest extends BaseServiceTest {
 		this.injector.register("iOSProjectService", {});
 		this.injector.register("windowsProjectService", {});
 		this.injector.register("fs", FileSystem);
-		this.injector.register("devicePlatformsConstants", {});
-		this.injector.register("devicePlatformsConstants", {});
+		this.injector.register(
+			"devicePlatformsConstants",
+			DevicePlatformsConstants,
+		);
 		this.injector.register("projectChangesService", ProjectChangesService);
 		this.injector.register("filesHashService", {
 			generateHashes: () => Promise.resolve({}),
 		});
 		this.injector.register("logger", LoggerStub);
 		this.injector.register("hooksService", HooksServiceStub);
-		this.injector.register("nodeModulesDependenciesBuilder", {});
+		this.injector.register("nodeModulesDependenciesBuilder", {
+			getProductionDependencies: (): any[] => [],
+		});
 		this.injector.register("options", {});
 
 		const fs = this.injector.resolve<IFileSystem>("fs");
@@ -62,6 +67,10 @@ class ProjectChangesServiceTest extends BaseServiceTest {
 
 	get projectData(): IProjectData {
 		return this.injector.resolve("projectData");
+	}
+
+	get fs(): IFileSystem {
+		return this.injector.resolve("fs");
 	}
 
 	get getNativeProjectDataService(): any {
@@ -295,5 +304,38 @@ describe("Project Changes Service Tests", () => {
 				});
 			},
 		);
+	});
+
+	describe("checkForChanges after a prepare", () => {
+		it("doesn't fail when App_Resources has no folder for the platform", async () => {
+			const fs = serviceTest.fs;
+			const appResourcesDir = path.join(serviceTest.projectDir, "App_Resources");
+			fs.createDirectory(path.join(appResourcesDir, "Android"));
+			const projectData = <IProjectData>{
+				...serviceTest.projectData,
+				appResourcesDirectoryPath: appResourcesDir,
+			};
+			const platformData = <IPlatformData>{
+				...serviceTest.getPlatformData("windows"),
+				normalizedPlatformName: "Windows",
+				platformNameLowerCase: "windows",
+				configurationFileName: "Package.appxmanifest",
+			};
+			fs.writeJson(
+				path.join(platformData.projectRoot, ".nsprepareinfo"),
+				{
+					nativePlatformStatus: Constants.NativePlatformStatus.alreadyPrepared,
+					time: "",
+				},
+			);
+
+			const changes = await serviceTest.projectChangesService.checkForChanges(
+				platformData,
+				projectData,
+				<any>{},
+			);
+
+			assert.isFalse(changes.appResourcesChanged);
+		});
 	});
 });

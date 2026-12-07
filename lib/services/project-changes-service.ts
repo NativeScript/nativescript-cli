@@ -397,7 +397,8 @@ export class ProjectChangesService implements IProjectChangesService {
 	private containsNewerFiles(dir: string, projectData: IProjectData): boolean {
 		const dirName = path.basename(dir);
 		this.$logger.trace(`containsNewerFiles will check ${dir}`);
-		if (_.startsWith(dirName, ".")) {
+		// A platform without App_Resources/<Platform> (Windows, Linux: optional) has nothing to compare.
+		if (_.startsWith(dirName, ".") || !this.$fs.exists(dir)) {
 			return false;
 		}
 
