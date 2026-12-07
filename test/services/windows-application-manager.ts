@@ -34,6 +34,31 @@ function createManager(packageInfo: string) {
 }
 
 describe("WindowsApplicationManager", () => {
+	describe("isRegisteredFrom", () => {
+		it("is true for a development registration of that folder", async () => {
+			const { manager } = createManager(`MyApp_abc\r\n${installDir}\r\nTrue\r\n`);
+			assert.isTrue(await manager.isRegisteredFrom("org.test.myapp", installDir + path.sep));
+		});
+
+		it("is false for a package installed from an .msix (a release run)", async () => {
+			const { manager } = createManager(
+				`MyApp_abc\r\nC:\\Program Files\\WindowsApps\\MyApp_1.0.0.0_x64__abc\r\nFalse\r\n`,
+			);
+			assert.isFalse(await manager.isRegisteredFrom("org.test.myapp", installDir));
+		});
+
+		it("is false for a registration of another folder", async () => {
+			const other = path.join("C:", "other", "MyApp", "bin");
+			const { manager } = createManager(`MyApp_abc\r\n${other}\r\nTrue\r\n`);
+			assert.isFalse(await manager.isRegisteredFrom("org.test.myapp", installDir));
+		});
+
+		it("is false when the app isn't installed", async () => {
+			const { manager } = createManager("");
+			assert.isFalse(await manager.isRegisteredFrom("org.test.myapp", installDir));
+		});
+	});
+
 	describe("stopApplication", () => {
 		it("stops only processes started from the registered exe", async () => {
 			const { manager, calls } = createManager(`MyApp_abc\r\n${installDir}\r\nTrue\r\n`);

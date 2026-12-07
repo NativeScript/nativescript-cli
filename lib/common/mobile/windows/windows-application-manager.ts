@@ -35,6 +35,10 @@ const STOP_PROCESSES_OF_EXE =
 	"Where-Object { $_.Path -eq $exe } | " +
 	"ForEach-Object { $_.Kill(); [void]$_.WaitForExit(10000) }";
 
+const samePath = (a: string, b: string): boolean =>
+	path.resolve(a).replace(/[\\/]+$/, "").toLowerCase() ===
+	path.resolve(b).replace(/[\\/]+$/, "").toLowerCase();
+
 export class WindowsApplicationManager extends ApplicationManagerBase {
 	private _runningPid: number | null = null;
 	// Keyed by appId so multiple UWP apps don't stomp each other's cached PFN.
@@ -456,6 +460,26 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			/* fall back to appId as the protocol target */
 			return null;
 		}
+	}
+
+	/**
+	 * Whether the app is registered for development from `directory` (the loose debug layout in
+	 * bin\). False when it was installed from a package, e.g. by a release run, or registered from
+	 * another folder, so that a debug run registers its own build again.
+	 */
+	public async isRegisteredFrom(
+		appIdentifier: string,
+		directory: string,
+	): Promise<boolean> {
+		if (Object.prototype.hasOwnProperty.call(this._installedExePaths, appIdentifier)) {
+			return true;
+		}
+		const registered = await this._queryPackage(appIdentifier);
+		return (
+			!!registered?.installLocation &&
+			registered.isDevelopmentMode &&
+			samePath(registered.installLocation, directory)
+		);
 	}
 
 	// The registered app's exe: the manifest's executable is $targetnametoken$.exe, the project name.
