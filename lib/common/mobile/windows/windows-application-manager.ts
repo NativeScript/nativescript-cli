@@ -12,6 +12,7 @@ import {
 import { IBuildData } from "../../../definitions/build";
 import { ICleanupService } from "../../../definitions/cleanup-service";
 import { IOptions } from "../../../declarations";
+import { ISpawnCommandInfo } from "../../../detached-processes/cleanup-process-definitions";
 
 // LocalState sentinel files shared with the app host (RuntimeHost.cs).
 export const WINDOWS_INSPECTOR_MARKER = "ns-inspector";
@@ -27,15 +28,24 @@ export const WINDOWS_DEV_SESSION_MARKER = "ns-dev-session";
 // Start time (Unix ms) of this CLI process, as the app reads it from the process. Resolved once.
 let cliStartTime: Promise<number> | null = null;
 
+// Ends the processes started from $exe, and no others: an app with the same name started from
+// another folder (another checkout, another app) is left alone.
+const STOP_PROCESSES_OF_EXE =
+	"Get-Process -Name ([WildcardPattern]::Escape([IO.Path]::GetFileNameWithoutExtension($exe))) -ErrorAction SilentlyContinue | " +
+	"Where-Object { $_.Path -eq $exe } | " +
+	"ForEach-Object { $_.Kill(); [void]$_.WaitForExit(10000) }";
+
 export class WindowsApplicationManager extends ApplicationManagerBase {
 	private _runningPid: number | null = null;
 	// Keyed by appId so multiple UWP apps don't stomp each other's cached PFN.
 	private _packageFamilyNames: Map<string, string> = new Map();
+	// Folder each app's package is registered from (bin\ for a debug run), keyed like the PFNs.
+	private _installLocations: Map<string, string> = new Map();
 	// Populated by installApplication for .exe builds; keyed by both appIdentifier
 	// and exe-basename so the two lookup paths in startApplication both work.
 	private _installedExePaths: IDictionary<string> = {};
-	// Apps whose stop is already scheduled for when the CLI exits.
-	private _stopOnExitScheduled: Set<string> = new Set();
+	// The stop scheduled for when the CLI exits, per app.
+	private _stopOnExit: Map<string, ISpawnCommandInfo> = new Map();
 
 	constructor(
 		$logger: ILogger,
@@ -153,6 +163,7 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		// Pre-warm the PFN cache so startApplication does not need to resolve it.
 		if (appIdentifier) {
 			this._packageFamilyNames.delete(appIdentifier);
+			this._installLocations.delete(appIdentifier);
 			await this._resolvePackageFamilyName(appIdentifier);
 		}
 	}
@@ -206,6 +217,7 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			await this._powershell(register, values, true);
 		}
 		this._packageFamilyNames.delete(appIdentifier);
+		this._installLocations.delete(appIdentifier);
 		await this._resolvePackageFamilyName(appIdentifier);
 	}
 
@@ -213,6 +225,7 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		// Clean up EXE registration so isApplicationInstalled returns false.
 		delete this._installedExePaths[appIdentifier];
 		this._packageFamilyNames.delete(appIdentifier);
+		this._installLocations.delete(appIdentifier);
 
 		// -Name takes wildcards: escape the id so only this package is removed.
 		await this._powershell(
@@ -373,11 +386,14 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			if (pfn) {
 				this._deleteMarker(pfn, WINDOWS_DEV_SESSION_MARKER);
 			}
-			await this._powershell(
-				"Get-Process -Name ([WildcardPattern]::Escape($env:NS_PROCESS_NAME)) -ErrorAction SilentlyContinue | Stop-Process",
-				{ NS_PROCESS_NAME: appData.projectName },
-				false,
-			);
+			const exePath = await this._getPackagedExePath(appData);
+			if (exePath) {
+				await this._powershell(
+					`$exe = $env:NS_EXE_PATH; ${STOP_PROCESSES_OF_EXE}`,
+					{ NS_EXE_PATH: exePath },
+					false,
+				);
+			}
 		}
 	}
 
@@ -404,24 +420,55 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 	}
 
 	private async _resolvePackageFamilyName(appId: string): Promise<string> {
-		const cached = this._packageFamilyNames.get(appId);
-		if (cached) return cached;
+		if (!this._packageFamilyNames.get(appId)) {
+			await this._queryPackage(appId);
+		}
+		return this._packageFamilyNames.get(appId) ?? appId;
+	}
 
+	// Looks up the app's package and caches its family name and install location.
+	private async _queryPackage(
+		appId: string,
+	): Promise<{ installLocation: string; isDevelopmentMode: boolean } | null> {
 		try {
 			const result = await this._powershell(
 				"$id = $env:NS_APP_ID; $like = '*' + [WildcardPattern]::Escape($id) + '*'; " +
-					"(Get-AppxPackage | Where-Object { $_.Name -eq $id -or $_.PackageFullName -like $like } | Select-Object -First 1).PackageFamilyName",
+					"$p = Get-AppxPackage | Where-Object { $_.Name -eq $id -or $_.PackageFullName -like $like } | Select-Object -First 1; " +
+					"if ($p) { $p.PackageFamilyName; $p.InstallLocation; $p.IsDevelopmentMode }",
 				{ NS_APP_ID: appId },
 				false,
 			);
-			const pfn = (result.stdout || "").trim();
-			if (pfn) {
-				this._packageFamilyNames.set(appId, pfn);
+			const [pfn, installLocation, isDevelopmentMode] = (result.stdout || "")
+				.split(/\r?\n/)
+				.map((line: string) => line.trim());
+			if (!pfn) {
+				return null;
 			}
+			this._packageFamilyNames.set(appId, pfn);
+			if (installLocation) {
+				this._installLocations.set(appId, installLocation);
+			}
+			return {
+				installLocation: installLocation || "",
+				isDevelopmentMode: /^true$/i.test(isDevelopmentMode || ""),
+			};
 		} catch {
 			/* fall back to appId as the protocol target */
+			return null;
 		}
-		return this._packageFamilyNames.get(appId) ?? appId;
+	}
+
+	// The registered app's exe: the manifest's executable is $targetnametoken$.exe, the project name.
+	private async _getPackagedExePath(
+		appData: Mobile.IApplicationData,
+	): Promise<string | null> {
+		if (!this._installLocations.get(appData.appId)) {
+			await this._queryPackage(appData.appId);
+		}
+		const installLocation = this._installLocations.get(appData.appId);
+		return installLocation
+			? path.join(installLocation, `${appData.projectName}.exe`)
+			: null;
 	}
 
 	/**
@@ -485,22 +532,43 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			}
 		}
 
-		if (!this.$cleanupService || this._stopOnExitScheduled.has(appData.appId)) {
+		const exePath = await this._getPackagedExePath(appData);
+		if (!this.$cleanupService || !exePath) {
 			return;
 		}
-		this._stopOnExitScheduled.add(appData.appId);
+		// Self-contained, since the cleanup process runs it after the CLI is gone. The path goes in
+		// as base64, which has no characters PowerShell or the command line would interpret.
+		const exeBase64 = Buffer.from(exePath, "utf8").toString("base64");
+		const script =
+			`$exe = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${exeBase64}')); ` +
+			STOP_PROCESSES_OF_EXE;
+		const stop: ISpawnCommandInfo = {
+			command: "powershell.exe",
+			args: [
+				"-NoProfile",
+				"-NonInteractive",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-EncodedCommand",
+				Buffer.from(script, "utf16le").toString("base64"),
+			],
+			timeout: 20000,
+		};
+		const scheduled = this._stopOnExit.get(appData.appId);
+		if (scheduled && scheduled.args.join(" ") === stop.args.join(" ")) {
+			return;
+		}
 		try {
-			// Same match as stopApplication. Arguments go straight to taskkill (no shell).
-			await this.$cleanupService.addCleanupCommand({
-				command: "taskkill",
-				args: ["/F", "/T", "/IM", `${appData.projectName}.exe`],
-				timeout: 10000,
-			});
+			// The app was registered from another folder since (e.g. release, then debug).
+			if (scheduled) {
+				await this.$cleanupService.removeCleanupCommand(scheduled);
+			}
+			await this.$cleanupService.addCleanupCommand(stop);
 			if (markerPath) {
 				await this.$cleanupService.addCleanupDeleteAction(markerPath);
 			}
+			this._stopOnExit.set(appData.appId, stop);
 		} catch (e) {
-			this._stopOnExitScheduled.delete(appData.appId);
 			this.$logger.trace(`[Windows] Could not schedule stopping the app on exit: ${e}`);
 		}
 	}
