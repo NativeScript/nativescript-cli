@@ -12,6 +12,8 @@ interface IPrepareInfo extends IAddedNativePlatform, IAppFilesHashes {
 	changesRequireBuild?: boolean;
 	changesRequireBuildTime?: string;
 	iOSProvisioningProfileUUID?: string;
+	/** Whether App_Resources/<Platform> existed at the last prepare, to notice its removal. */
+	hasPlatformAppResources?: boolean;
 }
 
 interface IProjectChangesInfo extends IAddedNativePlatform {

@@ -382,6 +382,11 @@ declare global {
 		interface IDeviceApplicationManager extends NodeJS.EventEmitter {
 			getInstalledApplications(): Promise<string[]>;
 			isApplicationInstalled(appIdentifier: string): Promise<boolean>;
+			/**
+			 * Whether the installed app runs from `directory` (Windows debug builds are registered in
+			 * place from their build output). Platforms that copy the app onto the device don't have it.
+			 */
+			isRegisteredFrom?(appIdentifier: string, directory: string): Promise<boolean>;
 			installApplication(
 				packageFilePath: string,
 				appIdentifier?: string,

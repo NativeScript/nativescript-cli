@@ -84,27 +84,25 @@ export class ProjectChangesService implements IProjectChangesService {
 			projectData,
 			prepareData
 		);
+		const platformResourcesDir = this.getPlatformResourcesDir(
+			platformData,
+			projectData
+		);
+		const hasPlatformResources =
+			!!platformResourcesDir && this.$fs.exists(platformResourcesDir);
 		if (!isNewPrepareInfo) {
-			let platformResourcesDir = path.join(
-				projectData.appResourcesDirectoryPath,
-				platformData.normalizedPlatformName
-			);
-
-			if (
-				!this.$fs.exists(platformResourcesDir) &&
-				platformData.platformNameLowerCase ===
-					this.$devicePlatformsConstants.visionOS.toLowerCase()
-			) {
-				platformResourcesDir = path.join(
-					projectData.appResourcesDirectoryPath,
-					this.$devicePlatformsConstants.iOS
+			// A removed App_Resources/<Platform> has no newer files, so compare with the last prepare.
+			const platformResourcesRemoved =
+				this._prepareInfo.hasPlatformAppResources === true &&
+				!hasPlatformResources;
+			if (platformResourcesRemoved) {
+				this.$logger.trace(
+					`${platformResourcesDir} was removed since the last prepare.`
 				);
 			}
-
-			this._changesInfo.appResourcesChanged = this.containsNewerFiles(
-				platformResourcesDir,
-				projectData
-			);
+			this._changesInfo.appResourcesChanged =
+				platformResourcesRemoved ||
+				this.containsNewerFiles(platformResourcesDir, projectData);
 
 			this.$nodeModulesDependenciesBuilder
 				.getProductionDependencies(
@@ -183,6 +181,8 @@ export class ProjectChangesService implements IProjectChangesService {
 			);
 		}
 
+		this._prepareInfo.hasPlatformAppResources = hasPlatformResources;
+
 		if (
 			!prepareData.nativePrepare ||
 			!prepareData.nativePrepare.skipNativePrepare
@@ -225,6 +225,30 @@ export class ProjectChangesService implements IProjectChangesService {
 
 		this.$logger.trace("checkForChanges returns", this._changesInfo);
 		return this._changesInfo;
+	}
+
+	private getPlatformResourcesDir(
+		platformData: IPlatformData,
+		projectData: IProjectData
+	): string | null {
+		if (!projectData.appResourcesDirectoryPath) {
+			return null;
+		}
+		const platformResourcesDir = path.join(
+			projectData.appResourcesDirectoryPath,
+			platformData.normalizedPlatformName
+		);
+		if (
+			!this.$fs.exists(platformResourcesDir) &&
+			platformData.platformNameLowerCase ===
+				this.$devicePlatformsConstants.visionOS.toLowerCase()
+		) {
+			return path.join(
+				projectData.appResourcesDirectoryPath,
+				this.$devicePlatformsConstants.iOS
+			);
+		}
+		return platformResourcesDir;
 	}
 
 	public getPrepareInfoFilePath(platformData: IPlatformData): string {
@@ -395,9 +419,13 @@ export class ProjectChangesService implements IProjectChangesService {
 	}
 
 	private containsNewerFiles(dir: string, projectData: IProjectData): boolean {
+		if (!dir) {
+			return false;
+		}
 		const dirName = path.basename(dir);
 		this.$logger.trace(`containsNewerFiles will check ${dir}`);
-		if (_.startsWith(dirName, ".")) {
+		// A platform without App_Resources/<Platform> (Windows, Linux: optional) has nothing to compare.
+		if (_.startsWith(dirName, ".") || !this.$fs.exists(dir)) {
 			return false;
 		}
 

@@ -449,6 +449,12 @@ export class WindowsProjectService
 			dotnetArgs.push(appResourcesManifestArg);
 		}
 
+		if (!isRelease) {
+			await this.stopAppRunningFrom(
+				path.join(outputPath, `${projectData.projectName}.exe`),
+			);
+		}
+
 		const result = await this.$childProcess.spawnFromEvent(
 			"dotnet",
 			dotnetArgs,
@@ -479,6 +485,39 @@ export class WindowsProjectService
 			const raw = fs.readFileSync(manifestSrc, "utf8");
 			const expanded = raw.split("$targetnametoken$").join(projectData.projectName);
 			fs.writeFileSync(manifestDest, expanded, "utf8");
+		}
+	}
+
+	// A debug build writes into bin\, the folder the registered app runs from, and the running app
+	// locks its exe and DLLs there (MSB3027). Only processes started from that exe are stopped.
+	private async stopAppRunningFrom(exePath: string): Promise<void> {
+		if (process.platform !== "win32") {
+			return;
+		}
+		const result = await this.$childProcess.spawnFromEvent(
+			"powershell.exe",
+			[
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-Command",
+				"Get-Process -Name ([WildcardPattern]::Escape($env:NS_PROCESS_NAME)) -ErrorAction SilentlyContinue | " +
+					"Where-Object { $_.Path -eq $env:NS_EXE_PATH } | " +
+					"ForEach-Object { $_.Kill(); [void]$_.WaitForExit(10000); $_.Id }",
+			],
+			"close",
+			{
+				env: {
+					...process.env,
+					NS_PROCESS_NAME: path.basename(exePath, ".exe"),
+					NS_EXE_PATH: exePath,
+				},
+			},
+			{ throwError: false },
+		);
+		const stopped = (result.stdout || "").trim();
+		if (stopped) {
+			this.$logger.info(`Stopped the running app (${stopped.split(/\s+/).join(", ")}) before building.`);
 		}
 	}
 
@@ -730,13 +769,19 @@ export class WindowsProjectService
 				break;
 			}
 		}
-		if (!srcRoot) return;
-
 		const platformData = this.getPlatformData(projectData);
 		const platformAppDir = path.join(
 			platformData.projectRoot,
 			projectData.projectName,
 		);
+		if (!srcRoot) {
+			// App_Resources/Windows was removed: its C# sources and MSBuild imports must go too.
+			const staleCopy = path.join(platformAppDir, "App_Resources", "Windows");
+			if (this.$fs.exists(staleCopy)) {
+				this.$fs.deleteDirectory(staleCopy);
+			}
+			return;
+		}
 
 		// Copy App_Resources/Windows -> platforms/windows/<Project>/App_Resources/Windows. The copy is
 		// an exact mirror: C# sources under it are compiled into the app, so a file deleted from

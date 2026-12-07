@@ -151,6 +151,16 @@ describe("WindowsProjectService native sources", () => {
 			assert.isFalse(fs.existsSync(path.join(dest, "Gone.cs")));
 			assert.isTrue(fs.existsSync(path.join(dest, "Stays.cs")));
 		});
+
+		it("removes the copy when App_Resources/Windows is deleted", () => {
+			const src = path.join(projectDir, "App_Resources", "Windows");
+			write(path.join(src, "src", "Gone.cs"), "class Gone {}");
+			service.prepareAppResources(projectData);
+			fs.rmSync(src, { recursive: true });
+			service.prepareAppResources(projectData);
+
+			assert.isFalse(fs.existsSync(path.join(appProjectDir, "App_Resources", "Windows")));
+		});
 	});
 
 	describe("prepareProject", () => {
