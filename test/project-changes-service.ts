@@ -1,5 +1,5 @@
 import { BaseServiceTest } from "./base-service-test";
-import { mkdtempSync } from "fs";
+import { mkdtempSync, utimesSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
 import * as _ from "lodash";
@@ -336,6 +336,49 @@ describe("Project Changes Service Tests", () => {
 			);
 
 			assert.isFalse(changes.appResourcesChanged);
+		});
+
+		it("reports App_Resources/<Platform> removed since the last prepare as changed", async () => {
+			const fs = serviceTest.fs;
+			const appResourcesDir = path.join(serviceTest.projectDir, "App_Resources");
+			const windowsResourcesDir = path.join(appResourcesDir, "Windows");
+			fs.writeFile(path.join(windowsResourcesDir, "app.csproj"), "<Project />");
+			const projectData = <IProjectData>{
+				...serviceTest.projectData,
+				appResourcesDirectoryPath: appResourcesDir,
+			};
+			const platformData = <IPlatformData>{
+				...serviceTest.getPlatformData("windows"),
+				normalizedPlatformName: "Windows",
+				platformNameLowerCase: "windows",
+				configurationFileName: "Package.appxmanifest",
+			};
+			const prepare = async () => {
+				const changes = await serviceTest.projectChangesService.checkForChanges(
+					platformData,
+					projectData,
+					<any>{},
+				);
+				await serviceTest.projectChangesService.savePrepareInfo(
+					platformData,
+					projectData,
+					<any>{},
+				);
+				return changes;
+			};
+			await prepare();
+			// Older than the prepare info, so only the removal can count as a change.
+			const prepareInfoPath = path.join(platformData.projectRoot, ".nsprepareinfo");
+			const later = new Date(Date.now() + 60000);
+			utimesSync(prepareInfoPath, later, later);
+
+			fs.deleteDirectory(windowsResourcesDir);
+			const changes = await prepare();
+			assert.isTrue(changes.appResourcesChanged);
+
+			utimesSync(prepareInfoPath, later, later);
+			const next = await prepare();
+			assert.isFalse(next.appResourcesChanged);
 		});
 	});
 });

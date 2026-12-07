@@ -759,13 +759,19 @@ export class WindowsProjectService
 				break;
 			}
 		}
-		if (!srcRoot) return;
-
 		const platformData = this.getPlatformData(projectData);
 		const platformAppDir = path.join(
 			platformData.projectRoot,
 			projectData.projectName,
 		);
+		if (!srcRoot) {
+			// App_Resources/Windows was removed: its C# sources and MSBuild imports must go too.
+			const staleCopy = path.join(platformAppDir, "App_Resources", "Windows");
+			if (this.$fs.exists(staleCopy)) {
+				this.$fs.deleteDirectory(staleCopy);
+			}
+			return;
+		}
 
 		// Copy App_Resources/Windows -> platforms/windows/<Project>/App_Resources/Windows. The copy is
 		// an exact mirror: C# sources under it are compiled into the app, so a file deleted from
