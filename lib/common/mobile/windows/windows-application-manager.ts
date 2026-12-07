@@ -97,19 +97,6 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		}
 
 		this.$logger.info(`[Windows] Installing MSIX/APPX from: ${packageFilePath}`);
-		// If we have an app identifier, try to remove any existing package first to
-		// avoid the "package is already installed" HRESULT (0x80073CFB) which
-		// blocks re-registration in development flows.
-		if (appIdentifier) {
-			try {
-				this.$logger.info(`[Windows] Attempting to remove existing package: ${appIdentifier}`);
-				// uninstallApplication handles EXE cleanup and runs the Remove-AppxPackage
-				// command for UWP packages. Ignore errors and proceed to install.
-				await this.uninstallApplication(appIdentifier);
-			} catch (err) {
-				this.$logger.warn(`[Windows] Pre-install uninstall failed: ${err}`);
-			}
-		}
 		// Two distinct artifact shapes reach here (see WindowsProjectService's
 		// getValidBuildOutputData): a debug build resolves to the loose bin/ output's
 		// AppxManifest.xml, meant for `-Register` (in-place dev registration; no signature
@@ -127,13 +114,25 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		// Needed on a machine that doesn't already have that framework package installed.
 		const arch = process.arch === "arm64" ? "arm64" : "x64";
 		const dependencyDir = path.join(path.dirname(packageFilePath), "Dependencies", arch);
-		const addAppxCommand = isLooseManifest
-			? "Add-AppxPackage -ForceApplicationShutdown -Register -Path $env:NS_APPX_PATH"
-			: fs.existsSync(dependencyDir)
-				? "$deps = Get-ChildItem -LiteralPath $env:NS_APPX_DEPS -Filter *.msix -ErrorAction SilentlyContinue; " +
-					"if ($deps) { Add-AppxPackage -Path $env:NS_APPX_PATH -DependencyPath $deps.FullName -ForceApplicationShutdown } " +
-					"else { Add-AppxPackage -Path $env:NS_APPX_PATH -ForceApplicationShutdown }"
-				: "Add-AppxPackage -Path $env:NS_APPX_PATH -ForceApplicationShutdown";
+		if (isLooseManifest) {
+			await this._registerLooseLayout(packageFilePath, appIdentifier);
+			return;
+		}
+		// A package install doesn't replace a development registration of the same version
+		// (0x80073CFB), so the existing package is removed first.
+		if (appIdentifier) {
+			try {
+				this.$logger.info(`[Windows] Attempting to remove existing package: ${appIdentifier}`);
+				await this.uninstallApplication(appIdentifier);
+			} catch (err) {
+				this.$logger.warn(`[Windows] Pre-install uninstall failed: ${err}`);
+			}
+		}
+		const addAppxCommand = fs.existsSync(dependencyDir)
+			? "$deps = Get-ChildItem -LiteralPath $env:NS_APPX_DEPS -Filter *.msix -ErrorAction SilentlyContinue; " +
+				"if ($deps) { Add-AppxPackage -Path $env:NS_APPX_PATH -DependencyPath $deps.FullName -ForceApplicationShutdown } " +
+				"else { Add-AppxPackage -Path $env:NS_APPX_PATH -ForceApplicationShutdown }"
+			: "Add-AppxPackage -Path $env:NS_APPX_PATH -ForceApplicationShutdown";
 		await this._powershell(
 			addAppxCommand,
 			{ NS_APPX_PATH: packageFilePath, NS_APPX_DEPS: dependencyDir },
@@ -141,8 +140,61 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		);
 		// Pre-warm the PFN cache so startApplication does not need to resolve it.
 		if (appIdentifier) {
+			this._packageFamilyNames.delete(appIdentifier);
 			await this._resolvePackageFamilyName(appIdentifier);
 		}
+	}
+
+	/**
+	 * Registers the loose debug layout (bin\AppxManifest.xml) in place, keeping the app's LocalState,
+	 * which Remove-AppxPackage deletes:
+	 * - Re-registering the folder the package already runs from updates it when only its files
+	 *   changed.
+	 * - A changed manifest can't be re-registered at the same version (0x80073CFB), so the
+	 *   development package is removed with -PreserveApplicationData and registered again.
+	 * - A package of the same name registered from elsewhere (another checkout, a release install)
+	 *   is removed first: -Register of a different folder keeps the old registration.
+	 * Anything else falls back to uninstalling and registering.
+	 */
+	private async _registerLooseLayout(
+		manifestPath: string,
+		appIdentifier?: string,
+	): Promise<void> {
+		const register =
+			"Add-AppxPackage -ForceApplicationShutdown -Register -Path $env:NS_APPX_PATH";
+		const values = { NS_APPX_PATH: manifestPath, NS_APP_ID: appIdentifier ?? "" };
+		if (!appIdentifier) {
+			await this._powershell(register, values, true);
+			return;
+		}
+		const script =
+			"$ErrorActionPreference = 'Stop'; " +
+			"$dir = [IO.Path]::GetFullPath((Split-Path -Parent $env:NS_APPX_PATH)).TrimEnd('\\'); " +
+			"$name = [WildcardPattern]::Escape($env:NS_APP_ID); " +
+			"Get-AppxPackage -Name $name | " +
+			"Where-Object { -not $_.IsDevelopmentMode -or [IO.Path]::GetFullPath($_.InstallLocation).TrimEnd('\\') -ne $dir } | " +
+			"ForEach-Object { 'Removing ' + $_.PackageFullName + ' registered from ' + $_.InstallLocation; Remove-AppxPackage -Package $_.PackageFullName }; " +
+			`try { ${register} } catch { ` +
+			"$own = @(Get-AppxPackage -Name $name); if ($own.Count -eq 0) { throw }; " +
+			"'The manifest changed: registering ' + $env:NS_APP_ID + ' again, keeping its data'; " +
+			"$own | ForEach-Object { Remove-AppxPackage -Package $_.PackageFullName -PreserveApplicationData }; " +
+			`${register} }`;
+		try {
+			const result = await this._powershell(script, values, true);
+			for (const line of (result.stdout || "").split(/\r?\n/)) {
+				if (line.trim()) {
+					this.$logger.info(`[Windows] ${line.trim()}`);
+				}
+			}
+		} catch (err) {
+			this.$logger.warn(
+				`[Windows] Could not register ${appIdentifier} in place, reinstalling it: ${err}`,
+			);
+			await this.uninstallApplication(appIdentifier);
+			await this._powershell(register, values, true);
+		}
+		this._packageFamilyNames.delete(appIdentifier);
+		await this._resolvePackageFamilyName(appIdentifier);
 	}
 
 	public async uninstallApplication(appIdentifier: string): Promise<void> {
