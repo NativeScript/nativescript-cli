@@ -60,7 +60,10 @@ export class DevicePathProvider implements IDevicePathProvider {
 				);
 				const buildOutputPath = platformData.getBuildOutputPath({} as never);
 				if (options.getDirname) {
-					return buildOutputPath;
+					// Where the installed build's .nsbuildinfo is kept. Not the build output: its
+					// .nsbuildinfo describes the latest build, and sharing that one file made every
+					// build look installed already.
+					return platformData.appDestinationDirectoryPath;
 				}
 				// Sync into bin\app (the registered package root) so the running app
 				// picks up changes without a rebuild.
