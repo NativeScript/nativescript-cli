@@ -5,6 +5,8 @@ import { CONNECTED_STATUS, DeviceTypes } from "../../constants";
 import { WindowsApplicationManager } from "./windows-application-manager";
 import { WindowsDeviceFileSystem } from "./windows-device-file-system";
 import { IHooksService, IChildProcess } from "../../declarations";
+import { IOptions } from "../../../declarations";
+import { ICleanupService } from "../../../definitions/cleanup-service";
 
 export class WindowsDevice implements Mobile.IDevice {
 	public applicationManager: Mobile.IDeviceApplicationManager;
@@ -34,6 +36,8 @@ export class WindowsDevice implements Mobile.IDevice {
 		$hooksService: IHooksService,
 		private $deviceLogProvider: Mobile.IDeviceLogProvider,
 		$childProcess: IChildProcess,
+		$cleanupService: ICleanupService,
+		$options: IOptions,
 	) {
 		this.applicationManager = new WindowsApplicationManager(
 			$logger,
@@ -41,6 +45,8 @@ export class WindowsDevice implements Mobile.IDevice {
 			$deviceLogProvider,
 			$childProcess,
 			() => this.openDeviceLogStream(),
+			$cleanupService,
+			$options,
 		);
 		this.fileSystem = new WindowsDeviceFileSystem();
 	}
@@ -108,6 +114,8 @@ export class WindowsDevice implements Mobile.IDevice {
 				}
 			} catch { /* ignore: file may not exist between app restarts */ }
 		}, 50);
+		// Tailing must not keep the CLI alive: `ns run --justlaunch` exits once the app is started.
+		this._logTailInterval.unref();
 
 		// Also tail nativescript-crash.log from LocalState so C# exception reports
 		// and JS errors caught by the host surface in the CLI. Same as Android/iOS
@@ -136,6 +144,7 @@ export class WindowsDevice implements Mobile.IDevice {
 					}
 				} catch { /* ignore: file may not exist until first crash */ }
 			}, 50);
+			this._crashLogTailInterval.unref();
 		}
 	}
 }
