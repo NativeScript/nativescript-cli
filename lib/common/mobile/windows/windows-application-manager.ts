@@ -10,6 +10,8 @@ import {
 	ISpawnResult,
 } from "../../declarations";
 import { IBuildData } from "../../../definitions/build";
+import { ICleanupService } from "../../../definitions/cleanup-service";
+import { IOptions } from "../../../declarations";
 
 // LocalState sentinel files shared with the app host (RuntimeHost.cs).
 export const WINDOWS_INSPECTOR_MARKER = "ns-inspector";
@@ -18,6 +20,12 @@ export const WINDOWS_DEBUGGER_STARTED_MARKER = "ns-debugger-started";
 // Present while the app's debug host is watching for WINDOWS_LIVESYNC_MARKER.
 export const WINDOWS_LIVESYNC_READY_MARKER = "ns-livesync-ready";
 export const WINDOWS_LIVESYNC_MARKER = "ns-livesync";
+// {"pid", "startTime"} of the CLI that launched the app: a debug host exits when that process does
+// (DevSessionWatchdog.cs), so a killed CLI doesn't leave the app running.
+export const WINDOWS_DEV_SESSION_MARKER = "ns-dev-session";
+
+// Start time (Unix ms) of this CLI process, as the app reads it from the process. Resolved once.
+let cliStartTime: Promise<number> | null = null;
 
 export class WindowsApplicationManager extends ApplicationManagerBase {
 	private _runningPid: number | null = null;
@@ -26,6 +34,8 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 	// Populated by installApplication for .exe builds; keyed by both appIdentifier
 	// and exe-basename so the two lookup paths in startApplication both work.
 	private _installedExePaths: IDictionary<string> = {};
+	// Apps whose stop is already scheduled for when the CLI exits.
+	private _stopOnExitScheduled: Set<string> = new Set();
 
 	constructor(
 		$logger: ILogger,
@@ -33,6 +43,8 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		$deviceLogProvider: Mobile.IDeviceLogProvider,
 		private $childProcess: IChildProcess,
 		private _restartLogStream?: () => Promise<void>,
+		private $cleanupService?: ICleanupService,
+		private $options?: IOptions,
 	) {
 		super($logger, $hooksService, $deviceLogProvider);
 	}
@@ -291,11 +303,18 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			const proc = spawn(exeCandidate as string, [], { detached: true, stdio: "ignore" });
 			proc.unref();
 			this._runningPid = proc.pid ?? null;
+			const pid = proc.pid ? String(proc.pid) : null;
+			if (pid && this._ownsSession(appData)) {
+				await this.$cleanupService?.addKillProcess(pid);
+			}
 			// Clear stale PID when the process exits so stopApplication falls back to
 			// the Stop-Process path on the next restart instead of killing a reused PID.
 			proc.on("exit", () => {
 				if (this._runningPid === proc.pid) {
 					this._runningPid = null;
+				}
+				if (pid) {
+					this.$cleanupService?.removeKillProcess(pid).catch((): void => undefined);
 				}
 			});
 		} else {
@@ -311,6 +330,11 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			}
 			if (appData.waitForDebugger) {
 				this._writeMarker(pfn, WINDOWS_DEBUGBREAK_MARKER);
+			}
+			if (this._ownsSession(appData)) {
+				await this._startDevSession(appData, pfn);
+			} else {
+				this._deleteMarker(pfn, WINDOWS_DEV_SESSION_MARKER);
 			}
 			// UWP apps are launched via shell:AppsFolder\<PFN>!<ApplicationId>.
 			// The ApplicationId comes from the <Application Id="..."> attribute in the manifest.
@@ -336,13 +360,19 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		appData: Mobile.IApplicationData,
 	): Promise<void> {
 		if (this._runningPid) {
+			const pid = this._runningPid;
 			try {
-				process.kill(this._runningPid);
+				process.kill(pid);
 			} catch {
 				/* already gone */
 			}
 			this._runningPid = null;
+			await this.$cleanupService?.removeKillProcess(String(pid));
 		} else {
+			const pfn = this._packageFamilyNames.get(appData.appId);
+			if (pfn) {
+				this._deleteMarker(pfn, WINDOWS_DEV_SESSION_MARKER);
+			}
 			await this._powershell(
 				"Get-Process -Name ([WildcardPattern]::Escape($env:NS_PROCESS_NAME)) -ErrorAction SilentlyContinue | Stop-Process",
 				{ NS_PROCESS_NAME: appData.projectName },
@@ -425,6 +455,75 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 			this.$logger.trace(`[Windows] Could not write ${WINDOWS_LIVESYNC_MARKER} marker: ${e}`);
 			return false;
 		}
+	}
+
+	// `ns run`/`ns debug` keep running and own the app they launch; --justlaunch leaves it running.
+	private _ownsSession(appData: Mobile.IApplicationData): boolean {
+		return !this.$options?.justlaunch && !appData.justLaunch;
+	}
+
+	/**
+	 * Ties the app to this CLI process: the app is stopped when the CLI exits (Ctrl+C, SIGTERM,
+	 * SIGBREAK, a normal exit or an error) by the CLI's cleanup process, which notices the CLI's
+	 * exit on its own and runs its actions once, even when the CLI is killed. For a CLI killed
+	 * together with its cleanup process, a debug app also watches this process itself
+	 * (WINDOWS_DEV_SESSION_MARKER).
+	 */
+	private async _startDevSession(
+		appData: Mobile.IApplicationData,
+		pfn: string,
+	): Promise<void> {
+		const markerPath = this._localStatePath(pfn, WINDOWS_DEV_SESSION_MARKER);
+		if (markerPath) {
+			try {
+				const session = { pid: process.pid, startTime: await this._getCliStartTime() };
+				fs.mkdirSync(path.dirname(markerPath), { recursive: true });
+				fs.writeFileSync(markerPath, JSON.stringify(session), "utf8");
+				this.$logger.trace(`[Windows] Wrote ${WINDOWS_DEV_SESSION_MARKER} marker: ${JSON.stringify(session)}`);
+			} catch (e) {
+				this.$logger.trace(`[Windows] Could not write ${WINDOWS_DEV_SESSION_MARKER} marker: ${e}`);
+			}
+		}
+
+		if (!this.$cleanupService || this._stopOnExitScheduled.has(appData.appId)) {
+			return;
+		}
+		this._stopOnExitScheduled.add(appData.appId);
+		try {
+			// Same match as stopApplication. Arguments go straight to taskkill (no shell).
+			await this.$cleanupService.addCleanupCommand({
+				command: "taskkill",
+				args: ["/F", "/T", "/IM", `${appData.projectName}.exe`],
+				timeout: 10000,
+			});
+			if (markerPath) {
+				await this.$cleanupService.addCleanupDeleteAction(markerPath);
+			}
+		} catch (e) {
+			this._stopOnExitScheduled.delete(appData.appId);
+			this.$logger.trace(`[Windows] Could not schedule stopping the app on exit: ${e}`);
+		}
+	}
+
+	// The exact start time the app compares against; estimated if PowerShell can't tell.
+	private _getCliStartTime(): Promise<number> {
+		if (!cliStartTime) {
+			cliStartTime = (async () => {
+				const estimate = Math.round(Date.now() - process.uptime() * 1000);
+				try {
+					const result = await this._powershell(
+						"[DateTimeOffset]::new((Get-Process -Id $env:NS_CLI_PID).StartTime).ToUnixTimeMilliseconds()",
+						{ NS_CLI_PID: String(process.pid) },
+						false,
+					);
+					const exact = parseInt((result.stdout || "").trim(), 10);
+					return Number.isFinite(exact) && exact > 0 ? exact : estimate;
+				} catch {
+					return estimate;
+				}
+			})();
+		}
+		return cliStartTime;
 	}
 
 	private _localStatePath(pfn: string, fileName: string): string | null {

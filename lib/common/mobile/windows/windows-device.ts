@@ -5,6 +5,8 @@ import { CONNECTED_STATUS, DeviceTypes } from "../../constants";
 import { WindowsApplicationManager } from "./windows-application-manager";
 import { WindowsDeviceFileSystem } from "./windows-device-file-system";
 import { IHooksService, IChildProcess } from "../../declarations";
+import { IOptions } from "../../../declarations";
+import { ICleanupService } from "../../../definitions/cleanup-service";
 
 export class WindowsDevice implements Mobile.IDevice {
 	public applicationManager: Mobile.IDeviceApplicationManager;
@@ -34,6 +36,8 @@ export class WindowsDevice implements Mobile.IDevice {
 		$hooksService: IHooksService,
 		private $deviceLogProvider: Mobile.IDeviceLogProvider,
 		$childProcess: IChildProcess,
+		$cleanupService: ICleanupService,
+		$options: IOptions,
 	) {
 		this.applicationManager = new WindowsApplicationManager(
 			$logger,
@@ -41,6 +45,8 @@ export class WindowsDevice implements Mobile.IDevice {
 			$deviceLogProvider,
 			$childProcess,
 			() => this.openDeviceLogStream(),
+			$cleanupService,
+			$options,
 		);
 		this.fileSystem = new WindowsDeviceFileSystem();
 	}
