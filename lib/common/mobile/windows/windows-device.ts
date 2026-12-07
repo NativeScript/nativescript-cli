@@ -114,6 +114,8 @@ export class WindowsDevice implements Mobile.IDevice {
 				}
 			} catch { /* ignore: file may not exist between app restarts */ }
 		}, 50);
+		// Tailing must not keep the CLI alive: `ns run --justlaunch` exits once the app is started.
+		this._logTailInterval.unref();
 
 		// Also tail nativescript-crash.log from LocalState so C# exception reports
 		// and JS errors caught by the host surface in the CLI. Same as Android/iOS
@@ -142,6 +144,7 @@ export class WindowsDevice implements Mobile.IDevice {
 					}
 				} catch { /* ignore: file may not exist until first crash */ }
 			}, 50);
+			this._crashLogTailInterval.unref();
 		}
 	}
 }
