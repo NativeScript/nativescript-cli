@@ -91,13 +91,13 @@ export class PrepareController
 		const projectData = this.$projectDataService.getProjectData(
 			prepareData.projectDir,
 		);
+		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
+
 		if (this.$mobileHelper.isAndroidPlatform(prepareData.platform)) {
 			await this.$markingModeService.handleMarkingModeFullDeprecation({
 				projectDir: projectData.projectDir,
 			});
 		}
-
-		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
 
 		return this.prepareCore(prepareData, projectData);
 	}
