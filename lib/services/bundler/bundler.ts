@@ -36,6 +36,23 @@ declare global {
 		 * `platform`, instead of baking one origin into the bundle.
 		 */
 		usesDevServerFile(platform: string, projectData: IProjectData): boolean;
+		/**
+		 * The minimum runtime version the installed `@nativescript/vite`
+		 * declares for `platform` under `nativescriptCli.minRuntimeVersion`;
+		 * null when it declares none or the bundler is not vite.
+		 */
+		getViteMinRuntimeVersion(
+			platform: string,
+			projectData: IProjectData,
+		): IBundlerRuntimeRequirement | null;
+	}
+
+	interface IBundlerRuntimeRequirement {
+		bundlerPackageName: string;
+		/** Null when the bundler's package.json has no version. */
+		bundlerVersion: string | null;
+		/** As declared; may not be valid semver. */
+		minVersion: string;
 	}
 
 	/**

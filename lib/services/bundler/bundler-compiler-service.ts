@@ -70,10 +70,10 @@ const BUNDLER_STOP_TIMEOUT_MS = 5000;
 const VITE_APP_RESTART_MESSAGE_TYPE = "nativescript:restart";
 
 /**
- * Set to "1" on `vite serve` when it runs alone: `@nativescript/vite` then
- * writes `bundle.mjs` and the app's static files itself and sends the build
- * messages a `vite build --watch` would. "0" in the CLI's environment keeps
- * the build process.
+ * Set to "1" on `vite serve` when it runs alone. `@nativescript/vite` releases
+ * that list `nativescriptCli.singleProcessDev` may read it to write
+ * `bundle.mjs` and the app's static files themselves and send the build
+ * messages a `vite build --watch` would.
  */
 const VITE_SINGLE_PROCESS_ENV = "NS_VITE_SINGLE_PROCESS";
 
@@ -805,9 +805,6 @@ export class BundlerCompilerService
 		platform: string,
 		projectData: IProjectData,
 	): boolean {
-		if (process.env[VITE_SINGLE_PROCESS_ENV] === "0") {
-			return false;
-		}
 		return this.getViteCliCapabilityPlatforms(
 			"singleProcessDev",
 			projectData,
@@ -826,6 +823,27 @@ export class BundlerCompilerService
 		);
 	}
 
+	public getViteMinRuntimeVersion(
+		platform: string,
+		projectData: IProjectData,
+	): IBundlerRuntimeRequirement | null {
+		if (this.getBundler() !== "vite") {
+			return null;
+		}
+		const packageJSON = this.readBundlerPackageJSON(projectData);
+		const minVersion =
+			packageJSON?.nativescriptCli?.minRuntimeVersion?.[platform.toLowerCase()];
+		if (typeof minVersion !== "string") {
+			return null;
+		}
+		return {
+			bundlerPackageName: this.getBundlerPackageName(),
+			bundlerVersion:
+				typeof packageJSON.version === "string" ? packageJSON.version : null,
+			minVersion,
+		};
+	}
+
 	/**
 	 * The platforms the installed `@nativescript/vite` lists under
 	 * `nativescriptCli.<capability>` in its package.json.
@@ -834,19 +852,20 @@ export class BundlerCompilerService
 		capability: "singleProcessDev" | "devServerFile",
 		projectData: IProjectData,
 	): string[] {
+		const platforms =
+			this.readBundlerPackageJSON(projectData)?.nativescriptCli?.[capability];
+		return Array.isArray(platforms) ? platforms : [];
+	}
+
+	private readBundlerPackageJSON(projectData: IProjectData): any {
 		try {
 			const packageJSONPath = resolvePackageJSONPath(
 				this.getBundlerPackageName(),
 				{ paths: [projectData.projectDir] },
 			);
-			if (!packageJSONPath) {
-				return [];
-			}
-			const platforms =
-				this.$fs.readJson(packageJSONPath)?.nativescriptCli?.[capability];
-			return Array.isArray(platforms) ? platforms : [];
+			return packageJSONPath ? this.$fs.readJson(packageJSONPath) : null;
 		} catch {
-			return [];
+			return null;
 		}
 	}
 
