@@ -43,7 +43,7 @@
   ],
   "dependencies": {
     "@foxt/js-srp": "0.0.3-patch2",
-    "@nativescript/doctor": "2.0.18",
+    "@nativescript/doctor": "2.0.19",
     "@nativescript/hook": "3.0.5",
     "@npmcli/arborist": "10.0.5",
     "@rigor789/resolve-package-path": "1.0.7",
