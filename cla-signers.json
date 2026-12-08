@@ -1,0 +1,15 @@
+{
+	"version": 1,
+	"document": "docs/legal/individual-cla.md",
+	"allowlist": {
+		"github": [],
+		"email": []
+	},
+	"signers": [
+		{
+			"github": "EnesKartal",
+			"signedAt": "2026-12-08",
+			"cla": "individual"
+		}
+	]
+}
