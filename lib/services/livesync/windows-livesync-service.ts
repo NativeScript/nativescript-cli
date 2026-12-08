@@ -1,7 +1,7 @@
 import * as path from "path";
 import { PlatformLiveSyncServiceBase } from "./platform-livesync-service-base";
 import { WindowsDeviceLiveSyncService } from "./windows-device-livesync-service";
-import { DEV_SERVER_FILE_NAME } from "../../constants";
+import { APP_FOLDER_NAME, DEV_SERVER_FILE_NAME } from "../../constants";
 import { IPlatformsDataService } from "../../definitions/platform";
 import { IProjectData } from "../../definitions/project";
 import { IProjectFilesManager, IFileSystem } from "../../common/declarations";
@@ -40,7 +40,7 @@ export class WindowsLiveSyncService
 
 	public async fullSync(syncInfo: IFullSyncInfo): Promise<ILiveSyncResultInfo> {
 		const result = await super.fullSync(syncInfo);
-		await this.writeDevServerFile(result.deviceAppData);
+		await this.writeDevServerFile(result.deviceAppData, syncInfo.projectData);
 		return result;
 	}
 
@@ -68,12 +68,17 @@ export class WindowsLiveSyncService
 				watch: true,
 				useHotModuleReload: true,
 			}),
+			projectData,
 		);
 	}
 
-	/** Writes the app's `dev-server.json` next to `bundle.mjs` in the synced app. */
+	/**
+	 * Writes the app's `dev-server.json` next to `bundle.mjs`. The runtime loads the
+	 * prepared app beside bin\ when it exists and bin\app otherwise, so both get it.
+	 */
 	private async writeDevServerFile(
 		deviceAppData: Mobile.IDeviceAppData,
+		projectData: IProjectData,
 	): Promise<void> {
 		const content = this.devServerOriginService.getDevServerFile(
 			deviceAppData.device.deviceInfo.identifier,
@@ -86,14 +91,24 @@ export class WindowsLiveSyncService
 			suffix: ".json",
 		});
 		this.$fs.writeFile(localPath, content);
-		await deviceAppData.device.fileSystem.putFile(
-			localPath,
-			path.join(
-				await deviceAppData.getDeviceProjectRootPath(),
-				DEV_SERVER_FILE_NAME,
-			),
-			deviceAppData.appIdentifier,
+		const preparedAppDir = path.join(
+			this.$platformsDataService.getPlatformData(
+				deviceAppData.platform,
+				projectData,
+			).appDestinationDirectoryPath,
+			APP_FOLDER_NAME,
 		);
+		const appDirs = new Set([
+			preparedAppDir,
+			await deviceAppData.getDeviceProjectRootPath(),
+		]);
+		for (const appDir of appDirs) {
+			await deviceAppData.device.fileSystem.putFile(
+				localPath,
+				path.join(appDir, DEV_SERVER_FILE_NAME),
+				deviceAppData.appIdentifier,
+			);
+		}
 	}
 
 	protected _getDeviceLiveSyncService(

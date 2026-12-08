@@ -10,6 +10,7 @@ import { LoggerStub } from "../../stubs";
 
 const appIdentifier = "org.nativescript.devserver";
 const appRoot = "C:\\project\\platforms\\windows\\App\\bin\\app";
+const preparedApp = "C:\\project\\platforms\\windows\\App";
 const devServerFile = '{"origin":"http://127.0.0.1:5173","token":"t"}';
 
 describe("WindowsLiveSyncService dev-server.json delivery", () => {
@@ -47,7 +48,9 @@ describe("WindowsLiveSyncService dev-server.json delivery", () => {
 				written[filePath] = content;
 			},
 		});
-		injector.register("platformsDataService", {});
+		injector.register("platformsDataService", {
+			getPlatformData: () => ({ appDestinationDirectoryPath: preparedApp }),
+		});
 		injector.register("projectFilesManager", {});
 		injector.register("tempService", {
 			path: async (options: { prefix: string; suffix: string }) =>
@@ -88,7 +91,13 @@ describe("WindowsLiveSyncService dev-server.json delivery", () => {
 
 	const expectedDelivery = () => {
 		assert.deepEqual(written, { "/tmp/dev-server.json": devServerFile });
+		// The runtime loads the prepared app beside bin\ first, and bin\app otherwise.
 		assert.deepEqual(putFiles, [
+			{
+				localPath: "/tmp/dev-server.json",
+				devicePath: path.join(preparedApp, "app", "dev-server.json"),
+				appId: appIdentifier,
+			},
 			{
 				localPath: "/tmp/dev-server.json",
 				devicePath: path.join(appRoot, "dev-server.json"),
