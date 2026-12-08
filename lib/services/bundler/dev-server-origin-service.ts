@@ -25,7 +25,7 @@ export interface IDevServerOriginInputs {
 	preferLan?: boolean;
 	isAndroid: boolean;
 	isEmulator: boolean;
-	/** The app runs on the dev machine itself (Windows), so loopback always reaches the server. */
+	/** The app runs on the dev machine itself (Windows, Linux), so loopback always reaches the server. */
 	runsOnHost?: boolean;
 	adbReverse?: boolean;
 	/** The Mac's address on the device's USB tunnel. */
@@ -169,7 +169,9 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 		const { identifier } = device.deviceInfo;
 		const platform = device.deviceInfo.platform.toLowerCase();
 		const isAndroid = this.mobileHelper.isAndroidPlatform(platform);
-		const runsOnHost = this.mobileHelper.isWindowsPlatform(platform);
+		const runsOnHost =
+			this.mobileHelper.isWindowsPlatform(platform) ||
+			this.mobileHelper.isLinuxPlatform(platform);
 		const inputs: IDevServerOriginInputs = {
 			port: await this.viteHmrPortService.getPort(platform),
 			https: isDevServerHttps(process.env),
