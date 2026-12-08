@@ -2,15 +2,18 @@ import { watch, WatchOptions, FSWatcher } from "chokidar";
 import { EventEmitter } from "events";
 import * as _ from "lodash";
 import * as path from "path";
+import * as semver from "semver";
 import {
 	IAnalyticsService,
 	IDictionary,
+	IErrors,
 	IFileSystem,
 	IHooksService,
 } from "../common/declarations";
 import { cache, performanceLog } from "../common/decorators";
 import { hook } from "../common/helpers";
 import { injector } from "../common/yok";
+import { IOS_LOG_FORMAT } from "../common/mobile/ios/ios-log-entry";
 import {
 	AnalyticsEventLabelDelimiter,
 	BUNDLER_COMPILATION_COMPLETE,
@@ -45,6 +48,8 @@ import { resolvePackageJSONPath } from "@rigor789/resolve-package-path";
 
 interface IPlatformWatcherData {
 	hasWebpackCompilerProcess: boolean;
+	/** Kept per platform: one process watches several of them at a time. */
+	bundlerCompilerHandler: (data: any) => void;
 	nativeFilesWatcher: FSWatcher;
 	prepareArguments: {
 		prepareData: IPrepareData;
@@ -60,13 +65,13 @@ export class PrepareController
 	private watchersData: IDictionary<IDictionary<IPlatformWatcherData>> = {};
 	private isInitialPrepareReady = false;
 	private persistedData: IFilesChangeEventData[] = [];
-	private webpackCompilerHandler: any = null;
 	private pausedFileWatch: boolean = false;
 
 	constructor(
 		private $platformController: IPlatformController,
 		public $hooksService: IHooksService,
 		private $fs: IFileSystem,
+		private $errors: IErrors,
 		private $logger: ILogger,
 		private $options: IOptions,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -90,13 +95,13 @@ export class PrepareController
 		const projectData = this.$projectDataService.getProjectData(
 			prepareData.projectDir,
 		);
+		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
+
 		if (this.$mobileHelper.isAndroidPlatform(prepareData.platform)) {
 			await this.$markingModeService.handleMarkingModeFullDeprecation({
 				projectDir: projectData.projectDir,
 			});
 		}
-
-		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
 
 		return this.prepareCore(prepareData, projectData);
 	}
@@ -127,13 +132,18 @@ export class PrepareController
 			this.watchersData[projectDir][platformLowerCase].hasWebpackCompilerProcess
 		) {
 			await this.$bundlerCompilerService.stopBundlerCompiler(platformLowerCase);
-			this.$bundlerCompilerService.removeListener(
-				BUNDLER_COMPILATION_COMPLETE,
-				this.webpackCompilerHandler,
-			);
 			this.watchersData[projectDir][
 				platformLowerCase
 			].hasWebpackCompilerProcess = false;
+		}
+
+		const watcherData = this.watchersData?.[projectDir]?.[platformLowerCase];
+		if (watcherData?.bundlerCompilerHandler) {
+			this.$bundlerCompilerService.removeListener(
+				BUNDLER_COMPILATION_COMPLETE,
+				watcherData.bundlerCompilerHandler,
+			);
+			watcherData.bundlerCompilerHandler = null;
 		}
 	}
 
@@ -152,6 +162,7 @@ export class PrepareController
 			projectData,
 		);
 
+		this.ensureRuntimeMeetsBundlerMinimum(prepareData.platform, projectData);
 		await this.trackRuntimeVersion(prepareData.platform, projectData);
 
 		this.$logger.info("Preparing project...");
@@ -241,6 +252,7 @@ export class PrepareController
 			] = {
 				nativeFilesWatcher: null,
 				hasWebpackCompilerProcess: false,
+				bundlerCompilerHandler: null,
 				prepareArguments: {
 					platformData,
 					projectData,
@@ -307,15 +319,17 @@ export class PrepareController
 				}
 			};
 
-			this.webpackCompilerHandler = handler.bind(this);
+			const watcherData =
+				this.watchersData[projectData.projectDir][
+					platformData.platformNameLowerCase
+				];
+			watcherData.bundlerCompilerHandler = handler.bind(this);
 			this.$bundlerCompilerService.on(
 				BUNDLER_COMPILATION_COMPLETE,
-				this.webpackCompilerHandler,
+				watcherData.bundlerCompilerHandler,
 			);
 
-			this.watchersData[projectData.projectDir][
-				platformData.platformNameLowerCase
-			].hasWebpackCompilerProcess = true;
+			watcherData.hasWebpackCompilerProcess = true;
 			await this.$bundlerCompilerService.compileWithWatch(
 				platformData,
 				projectData,
@@ -336,6 +350,7 @@ export class PrepareController
 			newNativeWatchStarted = await this.startNativeWatcher(
 				platformData,
 				projectData,
+				prepareData,
 			);
 		}
 
@@ -354,6 +369,7 @@ export class PrepareController
 	private async startNativeWatcher(
 		platformData: IPlatformData,
 		projectData: IProjectData,
+		prepareData: IPrepareData,
 	): Promise<boolean> {
 		if (
 			this.watchersData[projectData.projectDir][
@@ -383,7 +399,11 @@ export class PrepareController
 					this.$watchIgnoreListService.removeFileFromIgnoreList(filePath);
 				} else {
 					this.$logger.info(`Chokidar raised event ${event} for ${filePath}.`);
-					await this.writeRuntimePackageJson(projectData, platformData);
+					await this.writeRuntimePackageJson(
+						projectData,
+						platformData,
+						prepareData,
+					);
 					this.emitPrepareEvent({
 						files: [],
 						staleFiles: [],
@@ -519,6 +539,14 @@ export class PrepareController
 			}
 			delete packageData.android;
 		}
+		if (
+			this.$mobileHelper.isApplePlatform(platform) &&
+			prepareData &&
+			!prepareData.release
+		) {
+			packageData.logFormat = IOS_LOG_FORMAT;
+			packageData.forwardStdio = true;
+		}
 		if (platform === PlatformTypes.android) {
 			if (installedRuntimePackageJSON) {
 				packageData.android = packageData.android || {};
@@ -588,8 +616,14 @@ export class PrepareController
 			);
 		}
 
-		if (prepareData?.uniqueBundle) {
-			packageData.main = `${packageData.main}.${prepareData.uniqueBundle}`;
+		// The native watcher rewrites this file without a new bundler emit, so
+		// main can already carry the suffix.
+		const bundleSuffix = `.${prepareData?.uniqueBundle}`;
+		if (
+			prepareData?.uniqueBundle &&
+			!packageData.main?.endsWith(bundleSuffix)
+		) {
+			packageData.main = `${packageData.main}${bundleSuffix}`;
 		}
 
 		this.$fs.writeJson(packagePath, packageData);
@@ -624,6 +658,49 @@ export class PrepareController
 			action: TrackActionNames.UsingRuntimeVersion,
 			additionalData: `${platform.toLowerCase()}${AnalyticsEventLabelDelimiter}${version}`,
 		});
+	}
+
+	/**
+	 * Fails when the installed runtime is older than the minimum the installed
+	 * bundler declares for `platform`. Versions compare on major.minor.patch
+	 * only, so prerelease and local builds of the minimum's release satisfy it.
+	 */
+	private ensureRuntimeMeetsBundlerMinimum(
+		platform: string,
+		projectData: IProjectData,
+	): void {
+		const requirement = this.$bundlerCompilerService.getViteMinRuntimeVersion(
+			platform,
+			projectData,
+		);
+		if (!requirement) {
+			return;
+		}
+
+		const runtime = this.$projectDataService.getRuntimePackage(
+			projectData.projectDir,
+			platform as SupportedPlatform,
+		);
+		const installed = semver.coerce(runtime?.version);
+		const minimum = semver.coerce(requirement.minVersion);
+		if (!installed || !minimum) {
+			this.$logger.trace(
+				`Skipping the ${requirement.bundlerPackageName} runtime check for ${platform}: cannot compare runtime version "${runtime?.version}" with minimum "${requirement.minVersion}".`,
+			);
+			return;
+		}
+		if (semver.gte(installed, minimum)) {
+			return;
+		}
+
+		const bundler = requirement.bundlerVersion
+			? `${requirement.bundlerPackageName} ${requirement.bundlerVersion}`
+			: requirement.bundlerPackageName;
+		this.$errors.fail(
+			`${bundler} requires ${runtime.name} ${minimum.version} or newer for ${platform.toLowerCase()}, ` +
+				`but the project has ${runtime.name} ${runtime.version} installed. ` +
+				`Update the runtime with "npm install --save-dev ${runtime.name}@^${minimum.version}" and run the command again.`,
+		);
 	}
 
 	private isFileWatcherPaused() {

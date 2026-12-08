@@ -47,6 +47,7 @@ function createTestInjector(data: { hasNativeChanges: boolean }): IInjector {
 		compileWithoutWatch: async () => {
 			isCompileWithoutWatchCalled = true;
 		},
+		getViteMinRuntimeVersion: (): IBundlerRuntimeRequirement => null,
 	});
 
 	injector.register("mobileHelper", MobileHelper);
@@ -151,6 +152,91 @@ describe("prepareController", () => {
 		});
 	});
 
+	describe("writeRuntimePackageJson", () => {
+		const writePackageJson = async (
+			platform: string,
+			release: boolean,
+			overrides: { emitted?: any; uniqueBundle?: number } = {},
+		) => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			let written: any;
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			_.assign(prepareController, {
+				$projectConfigService: {
+					detectProjectConfigs: () => ({ usingNSConfig: false }),
+					readConfig: () => ({}),
+				},
+				$fs: {
+					readJson: () => overrides.emitted ?? {},
+					writeJson: (filePath: string, data: any) => {
+						written = data;
+					},
+				},
+			});
+			await prepareController.writeRuntimePackageJson(
+				<any>{ projectDir, projectName: "app", packageJsonData: {} },
+				<any>{ platformNameLowerCase: platform, projectRoot: projectDir },
+				<any>{
+					...prepareData,
+					release,
+					uniqueBundle: overrides.uniqueBundle ?? prepareData.uniqueBundle,
+				},
+			);
+
+			return written;
+		};
+
+		it("adds the unique bundle suffix to the emitted main once", async () => {
+			const fresh = await writePackageJson("ios", false, {
+				emitted: { main: "bundle" },
+				uniqueBundle: 123,
+			});
+			assert.equal(fresh.main, "bundle.123");
+
+			const rewritten = await writePackageJson("ios", false, {
+				emitted: { main: "bundle.123" },
+				uniqueBundle: 123,
+			});
+			assert.equal(rewritten.main, "bundle.123");
+		});
+
+		it("asks for the structured log format and stdio in iOS and visionOS debug builds only", async () => {
+			assert.equal((await writePackageJson("ios", false)).logFormat, 1);
+			assert.equal((await writePackageJson("visionos", false)).logFormat, 1);
+			assert.isUndefined((await writePackageJson("ios", true)).logFormat);
+			assert.isUndefined((await writePackageJson("visionos", true)).logFormat);
+			assert.isTrue((await writePackageJson("ios", false)).forwardStdio);
+			assert.isTrue((await writePackageJson("visionos", false)).forwardStdio);
+			assert.isUndefined((await writePackageJson("ios", true)).forwardStdio);
+			assert.isUndefined((await writePackageJson("android", false)).logFormat);
+		});
+	});
+
+	describe("stopWatchers", () => {
+		it("detaches the bundler handler of a paused watcher", async () => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			const bundlerCompilerService = injector.resolve("bundlerCompilerService");
+			const attached: any[] = [];
+			bundlerCompilerService.on = (_event: string, handler: any) =>
+				attached.push(handler);
+			bundlerCompilerService.removeListener = (_event: string, handler: any) =>
+				_.pull(attached, handler);
+			bundlerCompilerService.stopBundlerCompiler =
+				async (): Promise<void> => {};
+
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			await prepareController.prepare({ ...prepareData, platform: "ios" });
+			assert.lengthOf(attached, 1);
+
+			await prepareController.toggleFileWatcher();
+			await prepareController.stopWatchers(projectDir, "ios");
+
+			assert.lengthOf(attached, 0);
+		});
+	});
+
 	describe("preparePlatform without watch", () => {
 		_.each(["ios", "android"], (platform) => {
 			it("shouldn't start the watcher when watch is false", async () => {
@@ -169,6 +255,84 @@ describe("prepareController", () => {
 				assert.isFalse(isCompileWithWatchCalled);
 				assert.isTrue(isEnsuringAppResourcesExist);
 			});
+		});
+	});
+
+	describe("bundler runtime minimum", () => {
+		const prepareWith = async (
+			requirement: IBundlerRuntimeRequirement,
+			runtimeVersion: string,
+		) => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			injector.resolve("bundlerCompilerService").getViteMinRuntimeVersion =
+				() => requirement;
+			injector.resolve("projectDataService").getRuntimePackage = () => ({
+				name: "@nativescript/ios",
+				version: runtimeVersion,
+			});
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			await prepareController.prepare({
+				...prepareData,
+				watch: false,
+				platform: "ios",
+			});
+		};
+		const vite = (minVersion: string): IBundlerRuntimeRequirement => ({
+			bundlerPackageName: "@nativescript/vite",
+			bundlerVersion: "2.0.0",
+			minVersion,
+		});
+
+		it("prepares when the bundler declares no minimum for the platform", async () => {
+			await prepareWith(null, "8.0.0");
+
+			assert.isTrue(isCompileWithoutWatchCalled);
+		});
+
+		it("stops before bundling when the runtime is older", async () => {
+			await assert.isRejected(
+				prepareWith(vite("9.2.0"), "9.1.3"),
+				'@nativescript/vite 2.0.0 requires @nativescript/ios 9.2.0 or newer for ios, but the project has @nativescript/ios 9.1.3 installed. Update the runtime with "npm install --save-dev @nativescript/ios@^9.2.0" and run the command again.',
+			);
+
+			assert.isFalse(isCompileWithoutWatchCalled);
+			assert.isFalse(isNativePrepareCalled);
+		});
+
+		it("rejects a prerelease of an older version", async () => {
+			await assert.isRejected(
+				prepareWith(vite("9.2.0"), "9.1.3-next.2026-12-01-100"),
+				"requires @nativescript/ios 9.2.0 or newer",
+			);
+		});
+
+		it("accepts prerelease and PR builds of the minimum's version", async () => {
+			await prepareWith(vite("9.2.0"), "9.2.0-next.2026-12-10-123");
+			assert.isTrue(isCompileWithoutWatchCalled);
+
+			isCompileWithoutWatchCalled = false;
+			await prepareWith(vite("9.2.0"), "9.2.0-pr.625-1a2b3c4");
+			assert.isTrue(isCompileWithoutWatchCalled);
+		});
+
+		it("accepts a newer runtime", async () => {
+			await prepareWith(vite("9.2.0"), "9.3.1");
+
+			assert.isTrue(isCompileWithoutWatchCalled);
+		});
+
+		it("skips the check when a version cannot be compared", async () => {
+			await prepareWith(vite("9.2.0"), null);
+			assert.isTrue(isCompileWithoutWatchCalled);
+
+			isCompileWithoutWatchCalled = false;
+			await prepareWith(vite("9.2.0"), "next");
+			assert.isTrue(isCompileWithoutWatchCalled);
+
+			isCompileWithoutWatchCalled = false;
+			await prepareWith(vite("latest"), "9.1.0");
+			assert.isTrue(isCompileWithoutWatchCalled);
 		});
 	});
 });

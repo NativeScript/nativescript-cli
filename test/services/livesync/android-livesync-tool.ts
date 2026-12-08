@@ -504,6 +504,58 @@ describe("AndroidLivesyncTool", () => {
 				});
 			});
 
+			describe("sendFileFromBuffer", () => {
+				it("sends the content under the given app-relative path", async () => {
+					const content = '{"origin":"http://127.0.0.1:5173","token":"t"}';
+
+					await livesyncTool.sendFileFromBuffer(
+						"dev-server.json",
+						Buffer.from(content),
+					);
+
+					const sendFileData = getSendFileData(
+						(testSocket as TestSocket).accomulatedData,
+					);
+					assert.equal(sendFileData.fileName, "dev-server.json");
+					assert.equal(sendFileData.fileContent, content);
+					assert(sendFileData.headerHashMatch);
+					assert(sendFileData.fileHashMatch);
+					assert.equal(
+						sendFileData.operation,
+						AndroidLivesyncTool.CREATE_FILE_OPERATION,
+					);
+				});
+
+				it("writes the same bytes as sendFile for the same file", async () => {
+					const filePath = path.join(testAppPlatformPath, nestedJsFilePath);
+					await livesyncTool.sendFile(filePath);
+					const fromFile = Buffer.concat(
+						(testSocket as TestSocket).accomulatedData.splice(0),
+					);
+
+					await livesyncTool.sendFileFromBuffer(
+						nestedJsFilePath,
+						Buffer.from(fileContents[nestedJsFilePath]),
+					);
+					const fromBuffer = Buffer.concat(
+						(testSocket as TestSocket).accomulatedData,
+					);
+
+					assert.isTrue(fromBuffer.equals(fromFile));
+				});
+
+				it("rejects if no connection", () => {
+					livesyncTool.end();
+
+					return assert.isRejected(
+						livesyncTool.sendFileFromBuffer(
+							"dev-server.json",
+							Buffer.from("{}"),
+						),
+					);
+				});
+			});
+
 			describe("remove file", () => {
 				it("sends correct information", async () => {
 					//arrange

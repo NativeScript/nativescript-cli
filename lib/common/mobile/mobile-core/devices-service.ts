@@ -41,6 +41,7 @@ export class DevicesService
 		private $errors: IErrors,
 		private $iOSSimulatorDiscovery: Mobile.IiOSSimulatorDiscovery,
 		private $iOSDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $iOSMacDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $androidDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $windowsDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $linuxDeviceDiscovery: Mobile.IDeviceDiscovery,
@@ -67,6 +68,7 @@ export class DevicesService
 			this.$iOSDeviceDiscovery,
 			this.$androidDeviceDiscovery,
 			this.$iOSSimulatorDiscovery,
+			this.$iOSMacDeviceDiscovery,
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
@@ -330,6 +332,7 @@ export class DevicesService
 			this.$iOSSimulatorDiscovery,
 			this.$iOSDeviceDiscovery,
 			this.$androidDeviceDiscovery,
+			this.$iOSMacDeviceDiscovery,
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
@@ -424,13 +427,23 @@ export class DevicesService
 		deviceInitOpts?: Mobile.IDeviceLookingOptions,
 	): Promise<void> {
 		const options = this.getDeviceLookingOptions(deviceInitOpts);
-
-		for (const deviceDiscovery of this._allDeviceDiscoveries) {
+		const startLooking = async (deviceDiscovery: Mobile.IDeviceDiscovery) => {
 			try {
 				await deviceDiscovery.startLookingForDevices(options);
 			} catch (err) {
 				this.$logger.trace("Error while checking for devices.", err);
 			}
+		};
+
+		// Concurrently, so a requested simulator ends the wait for physical
+		// devices. Otherwise in order, as device indexes follow discovery order.
+		if (options.isRequestedDeviceFound) {
+			await Promise.all(this._allDeviceDiscoveries.map(startLooking));
+			return;
+		}
+
+		for (const deviceDiscovery of this._allDeviceDiscoveries) {
+			await startLooking(deviceDiscovery);
 		}
 	}
 
@@ -521,6 +534,21 @@ export class DevicesService
 	}
 
 	/**
+	 * Finds a device by identifier, display name or emulator image identifier.
+	 */
+	private findDevice(deviceOption: string): Mobile.IDevice {
+		return _.find(
+			this.getDeviceInstances(),
+			(d) =>
+				(d.deviceInfo.identifier && d.deviceInfo.identifier === deviceOption) ||
+				(d.deviceInfo.displayName &&
+					d.deviceInfo.displayName === deviceOption) ||
+				(d.deviceInfo.imageIdentifier &&
+					d.deviceInfo.imageIdentifier === deviceOption),
+		);
+	}
+
+	/**
 	 * Returns device that matches an identifier.
 	 * The identifier is expected to be the same as the running device declares it (emulator-5554 for android or GUID for ios).
 	 * @param identifier running emulator or device identifier
@@ -590,20 +618,7 @@ export class DevicesService
 	 * @param deviceOption parameter passed by the user to --device flag. Can be name, identifier or imageIdentifier.
 	 */
 	public async getDevice(deviceOption: string): Promise<Mobile.IDevice> {
-		let device: Mobile.IDevice = null;
-
-		if (!device) {
-			device = _.find(
-				this.getDeviceInstances(),
-				(d) =>
-					(d.deviceInfo.identifier &&
-						d.deviceInfo.identifier === deviceOption) ||
-					(d.deviceInfo.displayName &&
-						d.deviceInfo.displayName === deviceOption) ||
-					(d.deviceInfo.imageIdentifier &&
-						d.deviceInfo.imageIdentifier === deviceOption),
-			);
-		}
+		let device = this.findDevice(deviceOption);
 
 		if (!device && helpers.isNumberWithoutExponent(deviceOption)) {
 			device = this.getDeviceByIndex(parseInt(deviceOption, 10));
@@ -832,7 +847,8 @@ export class DevicesService
 				const activeDeviceInstance = _.find(
 					deviceInstances,
 					(device: Mobile.IDevice) =>
-						device.deviceInfo.identifier === data.deviceId,
+						device.deviceInfo.identifier === data.deviceId ||
+						device.deviceInfo.imageIdentifier === data.deviceId,
 				);
 				if (!activeDeviceInstance) {
 					return this.startEmulatorCore(data);
@@ -916,6 +932,13 @@ export class DevicesService
 		}
 
 		deviceInitOpts = deviceInitOpts || {};
+		const deviceOption = deviceInitOpts.deviceId;
+		if (deviceOption && !helpers.isNumberWithoutExponent(deviceOption)) {
+			deviceInitOpts = {
+				...deviceInitOpts,
+				isRequestedDeviceFound: () => !!this.findDevice(deviceOption),
+			};
+		}
 		this._data = deviceInitOpts;
 
 		if (!deviceInitOpts.skipEmulatorStart) {
@@ -924,13 +947,14 @@ export class DevicesService
 		}
 
 		const platform = deviceInitOpts.platform;
-		const deviceOption = deviceInitOpts.deviceId;
 		const deviceLookingOptions: Mobile.IDeviceLookingOptions = {
 			emulator: deviceInitOpts.emulator,
 			platform: deviceInitOpts.platform,
 			shouldReturnImmediateResult: deviceInitOpts.shouldReturnImmediateResult,
 			detectionInterval: deviceInitOpts.detectionInterval,
 			fullDiscovery: deviceInitOpts.fullDiscovery,
+			deviceId: deviceOption,
+			isRequestedDeviceFound: deviceInitOpts.isRequestedDeviceFound,
 		};
 
 		if (platform && deviceOption) {
@@ -1127,6 +1151,27 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
+		// Windows, Linux and Xbox have no emulator to start, only the local
+		// machine or the paired consoles to discover.
+		if (this.$mobileHelper.isWindowsPlatform(platform)) {
+			await this.$windowsDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isLinuxPlatform(platform)) {
+			await this.$linuxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isXboxPlatform(platform)) {
+			await this.$xboxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+
 		const emulatorServices = this.resolveEmulatorServices(platform);
 		if (!emulatorServices) {
 			this.$errors.fail(
@@ -1154,18 +1199,6 @@ export class DevicesService
 			this.$hostInfo.isDarwin
 		) {
 			await this.$iOSSimulatorDiscovery.startLookingForDevices(
-				deviceLookingOptions,
-			);
-		} else if (this.$mobileHelper.isWindowsPlatform(platform)) {
-			await this.$windowsDeviceDiscovery.startLookingForDevices(
-				deviceLookingOptions,
-			);
-		} else if (this.$mobileHelper.isLinuxPlatform(platform)) {
-			await this.$linuxDeviceDiscovery.startLookingForDevices(
-				deviceLookingOptions,
-			);
-		} else if (this.$mobileHelper.isXboxPlatform(platform)) {
-			await this.$xboxDeviceDiscovery.startLookingForDevices(
 				deviceLookingOptions,
 			);
 		}
@@ -1219,6 +1252,8 @@ export class DevicesService
 			shouldReturnImmediateResult: !!shouldReturnImmediateResult,
 			emulator: !!emulator,
 			fullDiscovery: deviceInitOpts.fullDiscovery,
+			deviceId: deviceInitOpts.deviceId,
+			isRequestedDeviceFound: deviceInitOpts.isRequestedDeviceFound,
 		};
 	}
 

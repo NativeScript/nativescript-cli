@@ -7,7 +7,7 @@
  */
 export const CONTRACT_NAME = Symbol.for("nativescript:di:contractName");
 
-export interface IContractOptions {
+export interface ILegacyContractOptions {
 	/**
 	 * Canonical token name, without the `$` prefix. Must be an explicit string
 	 * literal — never derive it from `class.name`, which changes under
@@ -15,6 +15,9 @@ export interface IContractOptions {
 	 */
 	name: string;
 }
+
+/** @deprecated Use {@link ILegacyContractOptions}. */
+export type IContractOptions = ILegacyContractOptions;
 
 // Per module instance on purpose: a duplicated CLI copy in an extensions tree
 // carries its own registry, so contracts redeclared by another copy never
@@ -29,7 +32,7 @@ function describeOwner(owner: object): string {
 }
 
 /**
- * Claims a token name for `owner`. Both `@Contract` and `InjectionToken` mint
+ * Claims a token name for `owner`. Both `@LegacyContract` and `InjectionToken` mint
  * here so the two kinds share one namespace: a contract and a token that claim
  * the same name would be two tokens silently aliasing one registration.
  */
@@ -45,12 +48,31 @@ export function mintTokenName(name: string, owner: object): void {
 }
 
 /**
- * Marks an abstract class as a DI token. The decorated class resolves by
- * object identity first and by its name on a miss, so duplicated copies of a
- * contract remain interchangeable across node_modules trees.
+ * Marks an abstract class as a DI token, resolved by object identity alone: it
+ * has no string spelling, and another copy of the class is a different token.
  */
+export function Contract(): (target: Function) => void;
+/** @deprecated Use {@link LegacyContract} for a contract that needs a name. */
 export function Contract(
-	options: IContractOptions,
+	options: ILegacyContractOptions,
+): (target: Function) => void;
+export function Contract(
+	options?: ILegacyContractOptions,
+): (target: Function) => void {
+	return options && options.name !== undefined
+		? LegacyContract(options)
+		: () => {};
+}
+
+/**
+ * A contract that also answers to a string name, for compatibility: with
+ * callers that resolve the service by string (hooks, `$`-prefixed parameters,
+ * string registrations), or with extensions whose own copy of the contract has
+ * to reach the running CLI's provider. Identity is tried first, the name on a
+ * miss.
+ */
+export function LegacyContract(
+	options: ILegacyContractOptions,
 ): (target: Function) => void {
 	const { name } = options;
 	return (target: Function): void => {

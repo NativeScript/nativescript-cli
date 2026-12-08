@@ -10,6 +10,13 @@ import {
 } from "../lib/common/declarations";
 import { OptionType } from "../lib/common/enums";
 import * as _ from "lodash";
+import {
+	booleanOption,
+	defineOptions,
+	stringOption,
+} from "../lib/common/define-command";
+import { CliOptions } from "../lib/common/contracts/cli-options";
+import { COMMAND_LINE_EXPECTED } from "../lib/common/contracts/command-line-expected";
 
 let isExecutionStopped = false;
 let warnings: string[] = [];
@@ -61,6 +68,125 @@ describe("options", () => {
 
 	afterEach(() => {
 		delete process.env.NS_STRICT_OPTIONS;
+	});
+
+	describe("option groups", () => {
+		const Group = defineOptions({
+			release: booleanOption(),
+			device: stringOption({ default: "any" }),
+		});
+		const argv = process.argv;
+		afterEach(() => {
+			process.argv = argv;
+		});
+
+		const setup = (args: string[], commandLine: boolean) => {
+			process.argv = ["node", "ns", ...args];
+			testInjector.register({
+				provide: COMMAND_LINE_EXPECTED,
+				useValue: commandLine,
+			});
+			const injected = testInjector.get(Group);
+			const cli = testInjector.get(CliOptions);
+			testInjector.register("options", Options);
+			return { injected, cli, options: testInjector.resolve("options") };
+		};
+
+		it("can be injected, but not read, before the command line is parsed", () => {
+			const { injected, options } = setup(["--release"], true);
+
+			assert.throws(
+				() => injected.release,
+				/The option 'release' was read before the command line was parsed/,
+			);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
+			assert.isTrue(injected.release);
+			assert.strictEqual(injected.device, "any");
+		});
+
+		it("keep the typed command's values when another command is validated", () => {
+			const { injected, options } = setup([], true);
+			options.validateOptions(
+				{ device: { type: OptionType.String, default: "typed" } },
+				false,
+				[Group],
+			);
+			options.validateOptions({
+				device: { type: OptionType.String, default: "nested" },
+			});
+
+			assert.strictEqual(options.device, "nested");
+			assert.strictEqual(injected.device, "typed");
+		});
+
+		it("do not see later writes to the options service", () => {
+			const { injected, options } = setup([], true);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
+			options.device = "written";
+
+			assert.strictEqual(injected.device, "any");
+		});
+
+		it("ignore a command validated before the typed one", () => {
+			const { injected, options } = setup([], true);
+			options.validateOptions({
+				device: { type: OptionType.String, default: "probe" },
+			});
+
+			assert.throws(
+				() => injected.device,
+				/before the command line was parsed/,
+			);
+			options.validateOptions(
+				{ device: { type: OptionType.String, default: "typed" } },
+				false,
+				[Group],
+			);
+			assert.strictEqual(injected.device, "typed");
+		});
+
+		it("read as defaults when the typed command does not list them", () => {
+			const Other = defineOptions({
+				device: stringOption({ default: "other" }),
+			});
+			const OtherType = defineOptions({
+				release: stringOption({ default: "text" }),
+			});
+			const { injected, options } = setup(["--device", "a", "--release"], true);
+			const sameSchema = testInjector.get(defineOptions(Group.schema));
+			const other = testInjector.get(Other);
+			const otherType = testInjector.get(OtherType);
+			options.validateOptions({ device: { type: OptionType.String } }, false, [
+				Group,
+			]);
+
+			assert.strictEqual(injected.device, "a");
+			assert.strictEqual(other.device, "other");
+			assert.strictEqual(sameSchema.device, "any");
+			assert.strictEqual(otherType.release, "text");
+		});
+
+		it("read as defaults in a process without a command line", () => {
+			const { injected, options } = setup(
+				["--release", "--device", "a"],
+				false,
+			);
+			options.validateOptions({ device: { type: OptionType.String } });
+
+			assert.isUndefined(injected.release);
+			assert.strictEqual(injected.device, "any");
+		});
+
+		it("make CliOptions readable from startup", () => {
+			const { cli } = setup(["--path", "app", "--log", "trace"], true);
+
+			assert.strictEqual(cli.path, "app");
+			assert.strictEqual(cli.log, "trace");
+		});
 	});
 
 	describe("validateOptions", () => {

@@ -95,11 +95,7 @@ export class WindowsDevice implements Mobile.IDevice {
 				const stat = fs.statSync(logPath);
 				if (stat.size <= offset) return;
 
-				const toRead = stat.size - offset;
-				const buf = Buffer.alloc(toRead);
-				const fd = fs.openSync(logPath, "r");
-				fs.readSync(fd, buf, 0, toRead, offset);
-				fs.closeSync(fd);
+				const buf = readFileRange(logPath, offset, stat.size - offset);
 				offset = stat.size;
 
 				const lines = buf.toString("utf8").split(/\r?\n/);
@@ -110,9 +106,16 @@ export class WindowsDevice implements Mobile.IDevice {
 				}
 
 				if (stat.size > MAX_LOG_BYTES) {
-					try { fs.writeFileSync(logPath, "", "utf8"); offset = 0; } catch { /* ignore */ }
+					try {
+						fs.writeFileSync(logPath, "", "utf8");
+						offset = 0;
+					} catch {
+						/* ignore */
+					}
 				}
-			} catch { /* ignore: file may not exist between app restarts */ }
+			} catch {
+				/* ignore: file may not exist between app restarts */
+			}
 		}, 50);
 		// Tailing must not keep the CLI alive: `ns run --justlaunch` exits once the app is started.
 		this._logTailInterval.unref();
@@ -121,7 +124,11 @@ export class WindowsDevice implements Mobile.IDevice {
 		// and JS errors caught by the host surface in the CLI. Same as Android/iOS
 		// crash log streaming. Truncate on each run so only errors from this session appear.
 		if (crashLogPath) {
-			try { fs.writeFileSync(crashLogPath, "", "utf8"); } catch { /* may not exist yet */ }
+			try {
+				fs.writeFileSync(crashLogPath, "", "utf8");
+			} catch {
+				/* may not exist yet */
+			}
 			let crashOffset = 0;
 
 			this._crashLogTailInterval = setInterval(() => {
@@ -129,22 +136,44 @@ export class WindowsDevice implements Mobile.IDevice {
 					const stat = fs.statSync(crashLogPath);
 					if (stat.size <= crashOffset) return;
 
-					const toRead = stat.size - crashOffset;
-					const buf = Buffer.alloc(toRead);
-					const fd = fs.openSync(crashLogPath, "r");
-					fs.readSync(fd, buf, 0, toRead, crashOffset);
-					fs.closeSync(fd);
+					const buf = readFileRange(
+						crashLogPath,
+						crashOffset,
+						stat.size - crashOffset,
+					);
 					crashOffset = stat.size;
 
 					const lines = buf.toString("utf8").split(/\r?\n/);
 					for (const line of lines) {
 						if (line.trim()) {
-							this.$deviceLogProvider.logData(`[crash] ${line}`, "Windows", deviceId);
+							this.$deviceLogProvider.logData(
+								`[crash] ${line}`,
+								"Windows",
+								deviceId,
+							);
 						}
 					}
-				} catch { /* ignore: file may not exist until first crash */ }
+				} catch {
+					/* ignore: file may not exist until first crash */
+				}
 			}, 50);
 			this._crashLogTailInterval.unref();
 		}
 	}
+}
+
+/** Reads `length` bytes of `filePath` from `offset`, closing the file even when the read fails. */
+function readFileRange(
+	filePath: string,
+	offset: number,
+	length: number,
+): Buffer {
+	const buf = Buffer.alloc(length);
+	const fd = fs.openSync(filePath, "r");
+	try {
+		fs.readSync(fd, buf, 0, length, offset);
+	} finally {
+		fs.closeSync(fd);
+	}
+	return buf;
 }

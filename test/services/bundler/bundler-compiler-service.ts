@@ -2,10 +2,14 @@ import { Yok } from "../../../lib/common/yok";
 import { BundlerCompilerService } from "../../../lib/services/bundler/bundler-compiler-service";
 import { assert } from "chai";
 import { EventEmitter } from "events";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { ErrorsStub } from "../../stubs";
 import { IInjector } from "../../../lib/common/definitions/yok";
+import { DevServerOriginService } from "../../../lib/contracts/internal/dev-server-origin-service";
 import {
+	BUNDLER_APP_RESTART_REQUESTED,
 	BUNDLER_COMPILATION_COMPLETE,
 	CONFIG_FILE_NAME_DISPLAY,
 	PackageManagers,
@@ -23,6 +27,38 @@ function getAllEmittedFiles(hash: string) {
 		`${hash}.hot-update.json`,
 	];
 }
+
+type FakeChildProcess = EventEmitter & {
+	stdout: EventEmitter;
+	stderr: EventEmitter;
+	pid: number;
+	exitCode: number | null;
+	signalCode: string | null;
+	killSignals: string[];
+	kill(signal?: string): boolean;
+};
+
+function fakeChildProcess(pid: number): FakeChildProcess {
+	const childProcess = new EventEmitter() as FakeChildProcess;
+	childProcess.stdout = new EventEmitter();
+	childProcess.stderr = new EventEmitter();
+	childProcess.pid = pid;
+	childProcess.exitCode = null;
+	childProcess.signalCode = null;
+	childProcess.killSignals = [];
+	childProcess.kill = (signal?: string) => {
+		childProcess.killSignals.push(signal);
+		return true;
+	};
+
+	return childProcess;
+}
+
+const flush = async (): Promise<void> => {
+	for (let i = 0; i < 5; i++) {
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+};
 
 function createTestInjector(
 	packageManager: PackageManagers = PackageManagers.npm,
@@ -56,6 +92,10 @@ function createTestInjector(
 	});
 	testInjector.register("viteHmrPortService", {
 		getPort: async () => 5173,
+	});
+	testInjector.register({
+		provide: DevServerOriginService,
+		useValue: { getToken: (): string => "token" },
 	});
 
 	return testInjector;
@@ -339,6 +379,187 @@ describe("BundlerCompilerService", () => {
 				{ NS_VITE_DIST_DIR: ".ns-vite-build/ios" },
 			);
 		});
+
+		describe("when the devices read dev-server.json", () => {
+			let projectDir: string;
+			beforeEach(() => {
+				projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-dsf-"));
+				const dir = path.join(
+					projectDir,
+					"node_modules",
+					"@nativescript",
+					"vite",
+				);
+				fs.mkdirSync(dir, { recursive: true });
+				fs.writeFileSync(
+					path.join(dir, "package.json"),
+					JSON.stringify({
+						name: "@nativescript/vite",
+						nativescriptCli: { devServerFile: ["ios"] },
+					}),
+				);
+				testInjector.resolve("fs").readJson = (file: string) =>
+					JSON.parse(fs.readFileSync(file, "utf8"));
+				testInjector.get(DevServerOriginService).getToken = (
+					platform: string,
+				) => `token-${platform}`;
+			});
+			afterEach(() => {
+				fs.rmSync(projectDir, { recursive: true, force: true });
+			});
+
+			it("hands the dev server the platform's token", async () => {
+				assert.deepEqual(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
+					{
+						NS_VITE_DIST_DIR: ".ns-vite-build/ios",
+						NS_HMR_PORT: "5173",
+						NS_HMR_TOKEN: "token-ios",
+					},
+				);
+			});
+
+			it("hands over the token in single-process mode too", async () => {
+				fs.writeFileSync(
+					path.join(
+						projectDir,
+						"node_modules",
+						"@nativescript",
+						"vite",
+						"package.json",
+					),
+					JSON.stringify({
+						name: "@nativescript/vite",
+						nativescriptCli: {
+							singleProcessDev: ["ios"],
+							devServerFile: ["ios"],
+						},
+					}),
+				);
+				assert.equal(
+					(
+						await (<any>bundlerCompilerService).getViteChildEnv(
+							"ios",
+							{ watch: true, hmr: true },
+							{ projectDir },
+						)
+					).NS_HMR_TOKEN,
+					"token-ios",
+				);
+			});
+
+			it("passes no token for a platform the package does not list", async () => {
+				assert.notProperty(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"android",
+						{ watch: true, hmr: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
+				);
+			});
+
+			it("passes no token to a build that runs no dev server", async () => {
+				assert.notProperty(
+					await (<any>bundlerCompilerService).getViteChildEnv(
+						"ios",
+						{ watch: true, hmr: true, release: true },
+						{ projectDir },
+					),
+					"NS_HMR_TOKEN",
+				);
+			});
+		});
+	});
+
+	describe("startViteDevServer", () => {
+		const env = ["NS_COMMAND_SHORTCUTS", "NS_KEY_SHORTCUTS"];
+		let savedEnv: { [key: string]: string };
+		let originalStdin: PropertyDescriptor;
+		let spawned: { [key: string]: any }[];
+
+		const useStdin = (isTTY: boolean): void => {
+			Object.defineProperty(process, "stdin", {
+				value: { isTTY, setRawMode: (): void => undefined },
+				configurable: true,
+			});
+		};
+
+		const devServerStdin = async (): Promise<string> => {
+			await (<any>bundlerCompilerService).startViteDevServer(
+				{ platformNameLowerCase: "ios" },
+				{
+					projectDir: "/project",
+					bundlerConfigPath: "/project/vite.config.ts",
+				},
+				{ watch: true, hmr: true },
+			);
+			assert.lengthOf(spawned, 1);
+
+			return spawned[0].stdio[0];
+		};
+
+		beforeEach(() => {
+			savedEnv = {};
+			for (const name of env) {
+				savedEnv[name] = process.env[name];
+				delete process.env[name];
+			}
+			originalStdin = Object.getOwnPropertyDescriptor(process, "stdin");
+
+			spawned = [];
+			testInjector.resolve("childProcess").spawn = (
+				_command: string,
+				_args: string[],
+				options: { [key: string]: any },
+			) => {
+				spawned.push(options);
+				return fakeChildProcess(321);
+			};
+			const service = <any>bundlerCompilerService;
+			service.getBundler = () => "vite";
+			service.buildEnvData = () => ({});
+			service.buildEnvCommandLineParams = async (): Promise<string[]> => [];
+			service.getBundlerExecutablePath = () => "/project/vite.js";
+			service.waitForPort = async () => true;
+		});
+
+		afterEach(() => {
+			Object.defineProperty(process, "stdin", originalStdin);
+			for (const name of env) {
+				if (savedEnv[name] === undefined) {
+					delete process.env[name];
+				} else {
+					process.env[name] = savedEnv[name];
+				}
+			}
+		});
+
+		it("keeps the dev server off the terminal the CLI's shortcuts read", async () => {
+			process.env.NS_COMMAND_SHORTCUTS = "1";
+			process.env.NS_KEY_SHORTCUTS = "true";
+			useStdin(true);
+
+			assert.equal(await devServerStdin(), "ignore");
+		});
+
+		it("hands the dev server the terminal while the CLI's shortcuts are off", async () => {
+			useStdin(true);
+
+			assert.equal(await devServerStdin(), "inherit");
+		});
+
+		it("hands the dev server its stdin when the CLI has no terminal to read", async () => {
+			process.env.NS_COMMAND_SHORTCUTS = "1";
+			process.env.NS_KEY_SHORTCUTS = "true";
+			useStdin(false);
+
+			assert.equal(await devServerStdin(), "inherit");
+		});
 	});
 
 	describe("compileWithWatch", () => {
@@ -511,6 +732,611 @@ describe("BundlerCompilerService", () => {
 				),
 				`The bundler configuration file ${bundlerConfigPath} does not exist. Ensure the file exists, or update the path in ${CONFIG_FILE_NAME_DISPLAY}`,
 			);
+		});
+	});
+
+	describe("vite dev server", () => {
+		const platformData = <any>{
+			platformNameLowerCase: "ios",
+			appDestinationDirectoryPath: "/platform/app",
+		};
+		const projectData = <any>{
+			projectDir: "/project",
+			bundler: "vite",
+			bundlerConfigPath: "/project/vite.config.ts",
+		};
+		const prepareData = <any>{ watch: true, hmr: true };
+
+		let serveProcess: FakeChildProcess = null;
+		let spawnOptions: any = null;
+		let restartRequests: IBundlerAppRestartRequest[] = null;
+
+		const waitForDebounce = () =>
+			new Promise((resolve) => setTimeout(resolve, 20));
+
+		beforeEach(async () => {
+			serveProcess = fakeChildProcess(456);
+			spawnOptions = null;
+			restartRequests = [];
+
+			const service = <any>bundlerCompilerService;
+			service.getBundler = () => "vite";
+			service.getBundlerExecutablePath = () => "/project/vite.js";
+			service.buildEnvData = () => ({});
+			service.buildEnvCommandLineParams = async (): Promise<string[]> => [];
+			service.waitForPort = async () => true;
+			service.appRestartDebounceMs = 5;
+			testInjector.resolve("childProcess").spawn = (
+				_command: string,
+				_args: string[],
+				options: any,
+			) => {
+				spawnOptions = options;
+				return serveProcess;
+			};
+			bundlerCompilerService.on(BUNDLER_APP_RESTART_REQUESTED, (request) =>
+				restartRequests.push(request),
+			);
+
+			await service.startViteDevServer(platformData, projectData, prepareData);
+		});
+
+		it("opens an IPC channel and keeps the output inherited", () => {
+			assert.deepStrictEqual(spawnOptions.stdio.slice(1), [
+				"inherit",
+				"inherit",
+				"ipc",
+			]);
+		});
+
+		it("asks for an app restart when the dev server requests one", async () => {
+			serveProcess.emit("message", {
+				type: "nativescript:restart",
+				reason: "vite.config.ts changed",
+			});
+			await waitForDebounce();
+
+			assert.deepStrictEqual(restartRequests, [
+				{
+					projectDir: "/project",
+					platform: "ios",
+					reason: "vite.config.ts changed",
+				},
+			]);
+		});
+
+		it("collapses requests that arrive close together into one", async () => {
+			serveProcess.emit("message", {
+				type: "nativescript:restart",
+				reason: "a.ts changed",
+			});
+			serveProcess.emit("message", {
+				type: "nativescript:restart",
+				reason: "b.ts changed",
+			});
+			serveProcess.emit("message", {
+				type: "nativescript:restart",
+				reason: "a.ts changed",
+			});
+			await waitForDebounce();
+
+			assert.deepStrictEqual(restartRequests, [
+				{
+					projectDir: "/project",
+					platform: "ios",
+					reason: "a.ts changed; b.ts changed",
+				},
+			]);
+		});
+
+		it("ignores messages it does not know", async () => {
+			serveProcess.emit("message", "nativescript:restart");
+			serveProcess.emit("message", null);
+			serveProcess.emit("message", { type: "nativescript:something-else" });
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				hash: "hash-1",
+				isHMR: false,
+				buildType: "incremental",
+			});
+			await waitForDebounce();
+
+			assert.lengthOf(restartRequests, 0);
+		});
+
+		it("drops a pending request when the dev server is stopped", async () => {
+			serveProcess.emit("message", {
+				type: "nativescript:restart",
+				reason: "a.ts changed",
+			});
+			serveProcess.exitCode = 0;
+			await bundlerCompilerService.stopBundlerCompiler("ios");
+			await waitForDebounce();
+
+			assert.lengthOf(restartRequests, 0);
+		});
+	});
+
+	describe("vite single-process dev server", () => {
+		const platformData = <any>{
+			platformNameLowerCase: "ios",
+			appDestinationDirectoryPath: "/platform/app",
+		};
+		const projectData = <any>{
+			projectDir: "/project",
+			bundler: "vite",
+			bundlerConfigPath: "/project/vite.config.ts",
+		};
+
+		let serveProcess: FakeChildProcess = null;
+		let spawnOptions: any = null;
+		let copies: any[][] = null;
+		let removals: any[][] = null;
+		let syncEvents: any[] = null;
+		let buildProcessStarted = false;
+
+		beforeEach(() => {
+			serveProcess = fakeChildProcess(789);
+			spawnOptions = null;
+			copies = [];
+			removals = [];
+			syncEvents = [];
+			buildProcessStarted = false;
+
+			testInjector.resolve("options").hostProjectModuleName = "app";
+			const service = <any>bundlerCompilerService;
+			service.getBundler = () => "vite";
+			service.getBundlerExecutablePath = () => "/project/vite.js";
+			service.buildEnvData = () => ({});
+			service.buildEnvCommandLineParams = async (): Promise<string[]> => [];
+			service.supportsViteSingleProcess = () => true;
+			service.startBundleProcess = async () => {
+				buildProcessStarted = true;
+				return fakeChildProcess(1);
+			};
+			service.copyViteBundleToNative = (...args: any[]) => copies.push(args);
+			service.removeViteFilesFromNative = (...args: any[]) =>
+				removals.push(args);
+			testInjector.resolve("childProcess").spawn = (
+				_command: string,
+				_args: string[],
+				options: any,
+			) => {
+				spawnOptions = options;
+				return serveProcess;
+			};
+			bundlerCompilerService.on(BUNDLER_COMPILATION_COMPLETE, (data) =>
+				syncEvents.push(data),
+			);
+		});
+
+		const compile = (prepareData: any = { hmr: true }) =>
+			bundlerCompilerService.compileWithWatch(
+				platformData,
+				projectData,
+				prepareData,
+			);
+
+		it("runs vite serve alone and starts the app on its first build message", async () => {
+			const compiling = compile();
+			await flush();
+
+			assert.isFalse(buildProcessStarted);
+			assert.strictEqual(spawnOptions.env.NS_VITE_SINGLE_PROCESS, "1");
+			assert.strictEqual(
+				(<any>bundlerCompilerService).bundlerProcesses.ios,
+				serveProcess,
+			);
+
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs", "package.json", "assets/logo.png"],
+				chunkFiles: [],
+				hash: "1",
+				isHMR: false,
+				buildType: "initial",
+			});
+
+			assert.strictEqual(await compiling, serveProcess);
+			assert.deepStrictEqual(copies, [
+				["/project/.ns-vite-build/ios", "/platform/app/app"],
+			]);
+			assert.lengthOf(syncEvents, 0);
+		});
+
+		it("syncs the files of later messages and only removes a removed file", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				emittedFiles: ["assets/logo.png"],
+				hash: "2",
+				isHMR: false,
+				buildType: "incremental",
+			});
+			serveProcess.emit("message", {
+				emittedFiles: [],
+				removedFiles: ["assets/old.png"],
+				hash: "3",
+				isHMR: false,
+				buildType: "incremental",
+			});
+
+			assert.deepStrictEqual(copies, [
+				[
+					"/project/.ns-vite-build/ios",
+					"/platform/app/app",
+					["assets/logo.png"],
+				],
+				["/project/.ns-vite-build/ios", "/platform/app/app", []],
+			]);
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", []],
+				["/platform/app/app", ["assets/old.png"]],
+			]);
+			assert.deepStrictEqual(syncEvents, [
+				{
+					files: ["/platform/app/app/assets/logo.png"],
+					hasOnlyHotUpdateFiles: false,
+					hmrData: { hash: "2", fallbackFiles: [] },
+					platform: "ios",
+				},
+			]);
+		});
+
+		it("fails the run when the dev server exits before its first build message", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("exit", 1);
+
+			await assert.isRejected(compiling, "exited with code 1");
+			assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+		});
+
+		it("stops the dev server once", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+
+			const stopping = bundlerCompilerService.stopBundlerCompiler("ios");
+			await flush();
+			serveProcess.emit("exit", 0);
+			serveProcess.emit("close", 0);
+			await stopping;
+
+			assert.deepStrictEqual(serveProcess.killSignals, ["SIGINT"]);
+			assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+			assert.isUndefined((<any>bundlerCompilerService).viteServeProcesses.ios);
+		});
+
+		it("keeps the build process when the package does not support it", async () => {
+			(<any>bundlerCompilerService).supportsViteSingleProcess = () => false;
+			(<any>bundlerCompilerService).waitForPort = async () => true;
+			void compile();
+			await flush();
+
+			assert.isTrue(buildProcessStarted);
+			assert.isUndefined(spawnOptions.env.NS_VITE_SINGLE_PROCESS);
+		});
+	});
+
+	describe("supportsViteSingleProcess", () => {
+		let projectDir: string;
+
+		const writeVitePackage = (pkg: object) => {
+			const dir = path.join(
+				projectDir,
+				"node_modules",
+				"@nativescript",
+				"vite",
+			);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(pkg));
+		};
+		const supports = (platform: string) =>
+			(<any>bundlerCompilerService).supportsViteSingleProcess(platform, {
+				projectDir,
+			});
+
+		beforeEach(() => {
+			projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-sp-"));
+			(<any>bundlerCompilerService).getBundler = () => "vite";
+			testInjector.resolve("fs").readJson = (file: string) =>
+				JSON.parse(fs.readFileSync(file, "utf8"));
+		});
+
+		afterEach(() => {
+			fs.rmSync(projectDir, { recursive: true, force: true });
+		});
+
+		it("reads the platforms the installed @nativescript/vite declares", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { singleProcessDev: ["ios", "visionos"] },
+			});
+
+			assert.isTrue(supports("ios"));
+			assert.isTrue(supports("visionos"));
+			assert.isFalse(supports("android"));
+		});
+
+		it("is off for a package that declares nothing", () => {
+			writeVitePackage({ name: "@nativescript/vite" });
+			assert.isFalse(supports("ios"));
+		});
+
+		it("reads the platforms whose devices use dev-server.json, apart from singleProcessDev", () => {
+			const uses = (platform: string) =>
+				bundlerCompilerService.usesDevServerFile(platform, <any>{
+					projectDir,
+				});
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { singleProcessDev: ["ios"] },
+			});
+			assert.isFalse(uses("iOS"));
+
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: {
+					singleProcessDev: ["ios"],
+					devServerFile: ["ios", "android"],
+				},
+			});
+			assert.isTrue(uses("iOS"));
+			assert.isTrue(uses("android"));
+			assert.isFalse(uses("visionOS"));
+		});
+
+		it("never applies to webpack", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { devServerFile: ["ios"] },
+			});
+			(<any>bundlerCompilerService).getBundler = () => "webpack";
+
+			assert.isFalse(
+				bundlerCompilerService.usesDevServerFile("ios", <any>{ projectDir }),
+			);
+		});
+	});
+
+	describe("getViteMinRuntimeVersion", () => {
+		let projectDir: string;
+
+		const writeVitePackage = (pkg: object) => {
+			const dir = path.join(
+				projectDir,
+				"node_modules",
+				"@nativescript",
+				"vite",
+			);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(pkg));
+		};
+		const minRuntime = (platform: string) =>
+			bundlerCompilerService.getViteMinRuntimeVersion(platform, <any>{
+				projectDir,
+			});
+
+		beforeEach(() => {
+			projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-vite-mrv-"));
+			(<any>bundlerCompilerService).getBundler = () => "vite";
+			testInjector.resolve("fs").readJson = (file: string) =>
+				JSON.parse(fs.readFileSync(file, "utf8"));
+		});
+
+		afterEach(() => {
+			fs.rmSync(projectDir, { recursive: true, force: true });
+		});
+
+		it("is null for a package without minRuntimeVersion", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: { singleProcessDev: ["ios"] },
+			});
+
+			assert.isNull(minRuntime("ios"));
+		});
+
+		it("is null for a platform minRuntimeVersion does not list", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: { minRuntimeVersion: { ios: "9.2.0" } },
+			});
+
+			assert.isNull(minRuntime("android"));
+		});
+
+		it("reads the platform's minimum with the package's version", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				version: "2.0.0",
+				nativescriptCli: {
+					minRuntimeVersion: { ios: "9.2.0", visionos: "9.3.0" },
+				},
+			});
+
+			assert.deepEqual(minRuntime("iOS"), {
+				bundlerPackageName: "@nativescript/vite",
+				bundlerVersion: "2.0.0",
+				minVersion: "9.2.0",
+			});
+			assert.equal(minRuntime("visionos").minVersion, "9.3.0");
+		});
+
+		it("is null when no @nativescript/vite is installed", () => {
+			assert.isNull(minRuntime("ios"));
+		});
+
+		it("never applies to webpack", () => {
+			writeVitePackage({
+				name: "@nativescript/vite",
+				nativescriptCli: { minRuntimeVersion: { ios: "9.2.0" } },
+			});
+			(<any>bundlerCompilerService).getBundler = () => "webpack";
+
+			assert.isNull(minRuntime("ios"));
+		});
+	});
+
+	describe("stopBundlerCompiler", () => {
+		const platformData = <any>{
+			platformNameLowerCase: "ios",
+			appDestinationDirectoryPath: "/platform/app",
+		};
+		const projectData = <any>{
+			projectDir: "/project",
+			bundler: "vite",
+			bundlerConfigPath: "/project/vite.config.ts",
+		};
+
+		function registerOnStart(childProcess: FakeChildProcess): void {
+			(<any>bundlerCompilerService).startBundleProcess = async () => {
+				(<any>bundlerCompilerService).bundlerProcesses[
+					platformData.platformNameLowerCase
+				] = childProcess;
+				return childProcess;
+			};
+		}
+
+		it("does not resolve until the bundler child has exited", async () => {
+			const childProcess = fakeChildProcess(111);
+			(<any>bundlerCompilerService).bundlerProcesses.ios = childProcess;
+
+			let stopped = false;
+			const stopping = bundlerCompilerService
+				.stopBundlerCompiler("ios")
+				.then(() => (stopped = true));
+
+			await flush();
+			assert.deepStrictEqual(childProcess.killSignals, ["SIGINT"]);
+			assert.isFalse(stopped);
+
+			childProcess.emit("close", 0);
+			await stopping;
+
+			assert.isTrue(stopped);
+			assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+		});
+
+		it("kills a child that ignores SIGINT", async () => {
+			const childProcess = fakeChildProcess(222);
+
+			await (<any>bundlerCompilerService).terminate(childProcess, 1);
+
+			assert.deepStrictEqual(childProcess.killSignals, ["SIGINT", "SIGKILL"]);
+		});
+
+		it("does not wait for an exit that already happened", async () => {
+			const childProcess = fakeChildProcess(223);
+			childProcess.exitCode = 1;
+
+			await (<any>bundlerCompilerService).terminate(childProcess, 60_000);
+
+			assert.deepStrictEqual(childProcess.killSignals, ["SIGINT"]);
+		});
+
+		it("does nothing when no bundler is running for the platform", async () => {
+			await bundlerCompilerService.stopBundlerCompiler("ios");
+
+			assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+		});
+
+		it("keeps a replacement watcher when the stopped child exits late", async () => {
+			const first = fakeChildProcess(11);
+			const replacement = fakeChildProcess(12);
+			(<any>bundlerCompilerService).bundlerProcesses.ios = first;
+
+			const stopping = bundlerCompilerService.stopBundlerCompiler("ios");
+			await flush();
+			(<any>bundlerCompilerService).bundlerProcesses.ios = replacement;
+
+			first.emit("close", 0);
+			await stopping;
+
+			assert.strictEqual(
+				(<any>bundlerCompilerService).bundlerProcesses.ios,
+				replacement,
+			);
+		});
+
+		it("keeps a replacement watcher when a closing child runs its own handler", async () => {
+			const first = fakeChildProcess(21);
+			const replacement = fakeChildProcess(22);
+
+			testInjector.resolve("options").hostProjectModuleName = "app";
+			(<any>bundlerCompilerService).getBundler = () => "vite";
+			(<any>bundlerCompilerService).copyViteBundleToNative = () => ({});
+			registerOnStart(first);
+
+			const compilation = bundlerCompilerService.compileWithWatch(
+				platformData,
+				projectData,
+				<any>{ hmr: false },
+			);
+			await flush();
+			first.emit("message", { emittedFiles: ["bundle.mjs"], hash: "hash-1" });
+			await compilation;
+
+			(<any>bundlerCompilerService).bundlerProcesses.ios = replacement;
+			first.emit("close", 1);
+			await flush();
+
+			assert.strictEqual(
+				(<any>bundlerCompilerService).bundlerProcesses.ios,
+				replacement,
+			);
+		});
+
+		it("drops compilations produced by a child it has stopped", async () => {
+			const childProcess = fakeChildProcess(33);
+
+			testInjector.resolve("options").hostProjectModuleName = "app";
+			(<any>bundlerCompilerService).getBundler = () => "vite";
+			(<any>bundlerCompilerService).copyViteBundleToNative = () => ({});
+			registerOnStart(childProcess);
+
+			const emittedEvents: any[] = [];
+			bundlerCompilerService.on(BUNDLER_COMPILATION_COMPLETE, (data) =>
+				emittedEvents.push(data),
+			);
+
+			const compilation = bundlerCompilerService.compileWithWatch(
+				platformData,
+				projectData,
+				<any>{ hmr: false },
+			);
+			await flush();
+			childProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				hash: "hash-1",
+			});
+			await compilation;
+
+			const stopping = bundlerCompilerService.stopBundlerCompiler("ios");
+			await flush();
+			childProcess.emit("close", 0);
+			await stopping;
+
+			childProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				hash: "hash-2",
+			});
+
+			assert.lengthOf(emittedEvents, 0);
 		});
 	});
 });

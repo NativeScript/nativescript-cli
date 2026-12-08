@@ -30,6 +30,41 @@ declare global {
 			prepareData: IPrepareData,
 		): Promise<void>;
 		stopBundlerCompiler(platform: string): Promise<void>;
+		/**
+		 * Whether the installed `@nativescript/vite` reads each device's dev
+		 * server origin from a `dev-server.json` the CLI delivers for
+		 * `platform`, instead of baking one origin into the bundle.
+		 */
+		usesDevServerFile(platform: string, projectData: IProjectData): boolean;
+		/**
+		 * The minimum runtime version the installed `@nativescript/vite`
+		 * declares for `platform` under `nativescriptCli.minRuntimeVersion`;
+		 * null when it declares none or the bundler is not vite.
+		 */
+		getViteMinRuntimeVersion(
+			platform: string,
+			projectData: IProjectData,
+		): IBundlerRuntimeRequirement | null;
+	}
+
+	interface IBundlerRuntimeRequirement {
+		bundlerPackageName: string;
+		/** Null when the bundler's package.json has no version. */
+		bundlerVersion: string | null;
+		/** As declared; may not be valid semver. */
+		minVersion: string;
+	}
+
+	/**
+	 * The bundler's dev server asked for the app process to be restarted,
+	 * because a change cannot be applied as a hot update.
+	 */
+	interface IBundlerAppRestartRequest {
+		projectDir: string;
+		/** Lowercase platform name. */
+		platform: string;
+		/** Human-readable; may combine several requests. */
+		reason: string;
 	}
 
 	interface IBundlerEnvOptions {
@@ -76,6 +111,8 @@ declare global {
 		isHMR?: boolean;
 		filesToCopy?: string[];
 		buildType?: string;
+		/** Output-relative files the build deleted (`@nativescript/vite`'s dev server). */
+		removedFiles?: string[];
 	}
 
 	interface IPlatformProjectService<
@@ -141,6 +178,14 @@ declare global {
 		 * @returns {void}
 		 */
 		prepareAppResources(projectData: IProjectData): void;
+
+		/**
+		 * Lets a dev build reach the bundler's dev server. Runs after `prepareAppResources`.
+		 */
+		prepareDevServerAccess?(
+			projectData: IProjectData,
+			prepareData: TPrepareData,
+		): void;
 
 		/**
 		 * Defines if current platform is prepared (i.e. if <project dir>/platforms/<platform> dir exists).

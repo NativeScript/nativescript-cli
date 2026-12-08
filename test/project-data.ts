@@ -61,6 +61,7 @@ describe("projectData", () => {
 			bundler?: string;
 			buildPath?: string;
 		};
+		existingFiles?: string[];
 	}): IProjectData => {
 		const testInjector = createTestInjector();
 		const fs = testInjector.resolve("fs");
@@ -70,7 +71,11 @@ describe("projectData", () => {
 		);
 
 		fs.exists = (filePath: string) => {
-			return filePath && path.basename(filePath) === "package.json";
+			return (
+				filePath &&
+				(path.basename(filePath) === "package.json" ||
+					!!opts?.existingFiles?.includes(path.basename(filePath)))
+			);
 		};
 
 		fs.readText = (filePath: string) => {
@@ -261,6 +266,36 @@ describe("projectData", () => {
 			assert.equal(
 				projectData.bundlerConfigPath,
 				path.join(projectDir, "webpack.config.js"),
+			);
+		});
+
+		it("defaults to the project's Vite config when the bundler is vite", () => {
+			const projectData = prepareTest({
+				configData: { bundler: "vite" },
+				existingFiles: ["vite.config.mts"],
+			});
+			assert.equal(
+				projectData.bundlerConfigPath,
+				path.join(projectDir, "vite.config.mts"),
+			);
+		});
+
+		it("picks Vite configs in Vite's own lookup order", () => {
+			const projectData = prepareTest({
+				configData: { bundler: "vite" },
+				existingFiles: ["vite.config.mts", "vite.config.ts"],
+			});
+			assert.equal(
+				projectData.bundlerConfigPath,
+				path.join(projectDir, "vite.config.ts"),
+			);
+		});
+
+		it("names vite.config.ts when the bundler is vite and no Vite config exists", () => {
+			const projectData = prepareTest({ configData: { bundler: "vite" } });
+			assert.equal(
+				projectData.bundlerConfigPath,
+				path.join(projectDir, "vite.config.ts"),
 			);
 		});
 

@@ -79,7 +79,9 @@ export class WindowsDeviceLiveSyncService
 			["/FI", `IMAGENAME eq ${processName}.exe`, "/NH", "/FO", "CSV"],
 			{ encoding: "utf8", windowsHide: true },
 		);
-		return (result.stdout || "").toLowerCase().includes(`"${processName.toLowerCase()}.exe"`);
+		return (result.stdout || "")
+			.toLowerCase()
+			.includes(`"${processName.toLowerCase()}.exe"`);
 	}
 
 	public async removeFiles(
@@ -88,8 +90,15 @@ export class WindowsDeviceLiveSyncService
 	): Promise<void> {
 		for (const localToDevicePathData of localToDevicePaths) {
 			const devicePath = localToDevicePathData.getDevicePath();
-			if (fs.existsSync(devicePath)) {
-				fs.unlinkSync(devicePath);
+			// A file the running app holds open can't be removed; keep removing the rest.
+			try {
+				if (fs.existsSync(devicePath)) {
+					fs.unlinkSync(devicePath);
+				}
+			} catch (err) {
+				this.$logger.trace(
+					`[Windows LiveSync] Failed to remove ${devicePath}: ${err}`,
+				);
 			}
 		}
 	}

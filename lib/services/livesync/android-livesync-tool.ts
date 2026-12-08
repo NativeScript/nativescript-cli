@@ -103,8 +103,23 @@ export class AndroidLivesyncTool implements IAndroidLivesyncTool {
 	}
 
 	public async sendFile(filePath: string): Promise<void> {
-		await this.sendFileHeader(filePath);
+		this.verifyActiveConnection();
+		const stats = this.$fs.getFsStats(filePath);
+		await this.sendFileHeader(this.resolveRelativePath(filePath), stats.size);
 		await this.sendFileContent(filePath);
+	}
+
+	public async sendFileFromBuffer(
+		relativeFilePath: string,
+		content: Buffer,
+	): Promise<void> {
+		this.verifyActiveConnection();
+		await this.sendFileHeader(
+			this.$mobileHelper.buildDevicePath(relativeFilePath),
+			content.length,
+		);
+		await this.writeToSocket(content);
+		await this.writeToSocket(crypto.createHash("md5").update(content).digest());
 	}
 
 	public async sendFiles(filePaths: string[]) {
@@ -245,11 +260,12 @@ export class AndroidLivesyncTool implements IAndroidLivesyncTool {
 		return !!this.socketConnection;
 	}
 
-	private async sendFileHeader(filePath: string): Promise<void> {
+	private async sendFileHeader(
+		relativeFilePath: string,
+		fileContentLengthBytes: number,
+	): Promise<void> {
 		this.verifyActiveConnection();
-		const filePathData = this.getFilePathData(filePath);
-		const stats = this.$fs.getFsStats(filePathData.filePath);
-		const fileContentLengthBytes = stats.size;
+		const filePathData = this.getRelativePathData(relativeFilePath);
 		const fileContentLengthString = fileContentLengthBytes.toString();
 		const fileContentLengthSize = Buffer.byteLength(fileContentLengthString);
 		const headerBuffer = Buffer.alloc(
@@ -572,9 +588,16 @@ export class AndroidLivesyncTool implements IAndroidLivesyncTool {
 		filePathLengthBytes: number;
 		filePathLengthString: string;
 		filePathLengthSize: number;
-		filePath: string;
 	} {
-		const relativeFilePath = this.resolveRelativePath(filePath);
+		return this.getRelativePathData(this.resolveRelativePath(filePath));
+	}
+
+	private getRelativePathData(relativeFilePath: string): {
+		relativeFilePath: string;
+		filePathLengthBytes: number;
+		filePathLengthString: string;
+		filePathLengthSize: number;
+	} {
 		const filePathLengthBytes = Buffer.byteLength(relativeFilePath);
 		const filePathLengthString = filePathLengthBytes.toString();
 		const filePathLengthSize = Buffer.byteLength(filePathLengthString);
@@ -584,7 +607,6 @@ export class AndroidLivesyncTool implements IAndroidLivesyncTool {
 			filePathLengthBytes,
 			filePathLengthString,
 			filePathLengthSize,
-			filePath,
 		};
 	}
 

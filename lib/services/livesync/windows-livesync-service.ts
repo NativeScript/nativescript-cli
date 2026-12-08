@@ -1,31 +1,34 @@
-import { PlatformLiveSyncServiceBase } from "./platform-livesync-service-base";
+import { HostLiveSyncServiceBase } from "./host-livesync-service-base";
 import { WindowsDeviceLiveSyncService } from "./windows-device-livesync-service";
 import { IPlatformsDataService } from "../../definitions/platform";
 import { IProjectData } from "../../definitions/project";
 import { IProjectFilesManager, IFileSystem } from "../../common/declarations";
 import { IInjector } from "../../common/definitions/yok";
 import { IOptions } from "../../declarations";
+import { ITempService } from "../../definitions/temp-service";
 import { injector } from "../../common/yok";
 
 export class WindowsLiveSyncService
-	extends PlatformLiveSyncServiceBase
+	extends HostLiveSyncServiceBase
 	implements IPlatformLiveSyncService
 {
 	constructor(
-		protected $platformsDataService: IPlatformsDataService,
-		protected $projectFilesManager: IProjectFilesManager,
+		$platformsDataService: IPlatformsDataService,
+		$projectFilesManager: IProjectFilesManager,
 		private $injector: IInjector,
+		$tempService: ITempService,
 		$devicePathProvider: IDevicePathProvider,
 		$fs: IFileSystem,
 		$logger: ILogger,
 		$options: IOptions,
 	) {
 		super(
-			$fs,
-			$logger,
 			$platformsDataService,
 			$projectFilesManager,
+			$tempService,
 			$devicePathProvider,
+			$fs,
+			$logger,
 			$options,
 		);
 	}

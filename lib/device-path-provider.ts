@@ -5,6 +5,8 @@ import * as path from "path";
 import { IErrors } from "./common/declarations";
 import { IPlatformsDataService } from "./definitions/platform";
 import { injector } from "./common/yok";
+import { isIOSMacDevice } from "./common/mobile/ios/mac/ios-mac-constants";
+import type { IOSMacDevice } from "./common/mobile/ios/mac/ios-mac-device";
 
 export class DevicePathProvider implements IDevicePathProvider {
 	constructor(
@@ -19,7 +21,12 @@ export class DevicePathProvider implements IDevicePathProvider {
 		options: IDeviceProjectRootOptions,
 	): Promise<string> {
 		let projectRoot = "";
-		if (this.$mobileHelper.isApplePlatform(device.deviceInfo.platform)) {
+		if (isIOSMacDevice(device)) {
+			projectRoot = (<IOSMacDevice>device).applicationBundlePath;
+			if (!options.getDirname) {
+				projectRoot = path.join(projectRoot, APP_FOLDER_NAME);
+			}
+		} else if (this.$mobileHelper.isApplePlatform(device.deviceInfo.platform)) {
 			projectRoot = device.isEmulator
 				? await this.$iOSSimResolver.iOSSim.getApplicationPath(
 						device.deviceInfo.identifier,
@@ -55,22 +62,27 @@ export class DevicePathProvider implements IDevicePathProvider {
 			this.$mobileHelper.isXboxPlatform(device.deviceInfo.platform)
 		) {
 			const projectData = options.projectData;
-			if (projectData) {
-				const platformData = this.$platformsDataService.getPlatformData(
-					device.deviceInfo.platform,
-					projectData,
+			if (!projectData) {
+				this.$errors.fail(
+					"Unable to get the application path on the local device without the project data.",
 				);
-				const buildOutputPath = platformData.getBuildOutputPath({} as never);
-				if (options.getDirname) {
-					// Where the installed build's .nsbuildinfo is kept. Not the build output: its
-					// .nsbuildinfo describes the latest build, and sharing that one file made every
-					// build look installed already.
-					return platformData.appDestinationDirectoryPath;
-				}
-				// Sync into bin\app (the registered package root) so the running app
-				// picks up changes without a rebuild.
-				return path.join(buildOutputPath, APP_FOLDER_NAME);
 			}
+			const platformData = this.$platformsDataService.getPlatformData(
+				device.deviceInfo.platform,
+				projectData,
+			);
+			if (options.getDirname) {
+				// Where the installed build's .nsbuildinfo is kept. Not the build output: its
+				// .nsbuildinfo describes the latest build, and sharing that one file made every
+				// build look installed already.
+				return platformData.appDestinationDirectoryPath;
+			}
+			// Sync into bin\app (the registered package root) so the running app
+			// picks up changes without a rebuild.
+			return path.join(
+				platformData.getBuildOutputPath({} as never),
+				APP_FOLDER_NAME,
+			);
 		}
 
 		return fromWindowsRelativePathToUnix(projectRoot);

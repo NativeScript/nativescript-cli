@@ -81,6 +81,7 @@ export class ProjectData implements IProjectData {
 		this.projectIdentifiers.ios = identifier;
 		this.projectIdentifiers.android = identifier;
 		this.projectIdentifiers.visionos = identifier;
+		this.projectIdentifiers.windows = identifier;
 	}
 
 	public projectName: string;
@@ -217,15 +218,33 @@ export class ProjectData implements IProjectData {
 					? path.resolve(this.projectDir, this.nsConfig.webpackConfigPath)
 					: path.join(this.projectDir, "webpack.config.js");
 			this.webpackConfigPath = webpackConfigPath;
+			this.bundler = this?.nsConfig?.bundler ?? "webpack";
 			this.bundlerConfigPath =
 				this.nsConfig && this.nsConfig.bundlerConfigPath
 					? path.resolve(this.projectDir, this.nsConfig.bundlerConfigPath)
-					: webpackConfigPath;
-			this.bundler = this?.nsConfig?.bundler ?? "webpack";
+					: this.bundler === "vite"
+						? this.getDefaultViteConfigPath()
+						: webpackConfigPath;
 			return;
 		}
 
 		this.errorInvalidProject(projectDir);
+	}
+
+	// Vite's own lookup order for a config file in the project root.
+	private getDefaultViteConfigPath(): string {
+		const names = [
+			"vite.config.js",
+			"vite.config.mjs",
+			"vite.config.ts",
+			"vite.config.cjs",
+			"vite.config.mts",
+			"vite.config.cts",
+		];
+		const found = names
+			.map((name) => path.join(this.projectDir, name))
+			.find((configPath) => this.$fs.exists(configPath));
+		return found ?? path.join(this.projectDir, "vite.config.ts");
 	}
 
 	private getPathToAndroidManifest(appResourcesDir: string): string {

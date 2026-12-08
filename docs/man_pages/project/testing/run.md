@@ -7,7 +7,7 @@ position: 12
 
 ### Description
 
-Runs your project on all connected devices or in native emulators for the selected platform.<% if(isConsole && (isLinux || isWindows)) { %>The command will work with all currently running Android devices and emulators.<% } %> The command will prepare, build and deploy the app when necessary. By default listens for changes in your code, synchronizes those changes and refreshes all selected devices.
+Runs your project on all connected devices or in native emulators for the selected platform.<% if(isConsole && isLinux) { %>The command will work with all currently running Android devices and emulators.<% } %><% if(isConsole && isWindows) { %>The command will work with all currently running Android devices and emulators, and with the local Windows machine.<% } %> The command will prepare, build and deploy the app when necessary. By default listens for changes in your code, synchronizes those changes and refreshes all selected devices.
 
 <% if(isHtml) { %>
 When running this command without passing `--release` flag, the HMR (Hot Module Replacement) is enabled by default. In case you want to disable HMR, you can pass `--no-hmr` flag. When `--release` is passed, CLI disables HMR.
@@ -57,7 +57,7 @@ Run on a selected connected device or running emulator. Will start emulator with
 * `--force` - If set, skips the application compatibility checks and forces `npm i` to ensure all dependencies are installed. Otherwise, the command will check the application compatibility with the current CLI version and could fail requiring `ns migrate`.
 
 
-<% if((isConsole && isMacOS) || isHtml) { %>### Arguments
+<% if((isConsole && (isMacOS || isWindows)) || isHtml) { %>### Arguments
 `<Platform>` is the target platform for which you want to run your project. You can set the following target platforms:
  * `android` - Run your project on all Android devices and emulators.
  * `ios` - Run your project on all iOS devices and simulators.

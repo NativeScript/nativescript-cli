@@ -38,10 +38,8 @@ export class AndroidToolsInfo implements NativeScriptDoctor.IAndroidToolsInfo {
 		];
 
 		const isRuntimeVersionLessThan = (targetVersion: string) => {
-			return (
-				runtimeVersion &&
-				semver.lt(semver.coerce(runtimeVersion), targetVersion)
-			);
+			const coercedVersion = semver.coerce(runtimeVersion);
+			return coercedVersion && semver.lt(coercedVersion, targetVersion);
 		};
 
 		if (isRuntimeVersionLessThan("6.1.0")) {
@@ -225,6 +223,7 @@ export class AndroidToolsInfo implements NativeScriptDoctor.IAndroidToolsInfo {
 
 					if (
 						runtimeMinVersion &&
+						semver.valid(runtimeVersion) &&
 						semver.lt(runtimeVersion, runtimeMinVersion)
 					) {
 						warning =
@@ -606,7 +605,7 @@ export class AndroidToolsInfo implements NativeScriptDoctor.IAndroidToolsInfo {
 			if (foundRuntime) {
 				let version = content.devDependencies[foundRuntime];
 
-				if (version.includes("tgz")) {
+				if (!semver.valid(version)) {
 					try {
 						const packagePath = require.resolve(
 							`${foundRuntime}/package.json`,
@@ -616,7 +615,11 @@ export class AndroidToolsInfo implements NativeScriptDoctor.IAndroidToolsInfo {
 						);
 						version = require(packagePath).version;
 					} catch (err) {
-						version = "*";
+						// Not installed: ranges and dist-tags still resolve below, but
+						// protocol specifiers (catalog:, workspace:, file:) and tarballs can't.
+						if (!semver.validRange(version) && /[:/]|tgz/.test(version)) {
+							version = "*";
+						}
 					}
 				}
 

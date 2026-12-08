@@ -1,11 +1,11 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { IFsStats, IReadFileOptions } from "../common/declarations";
 
 /**
  * Wraps the host file system — reads, writes, directory traversal and archive
  * handling used throughout the CLI.
  */
-@Contract({ name: "fs" })
+@LegacyContract({ name: "fs" })
 export abstract class FileSystem {
 	abstract zipFiles(
 		zipFile: string,
