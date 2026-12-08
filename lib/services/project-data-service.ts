@@ -13,7 +13,7 @@ import {
 	SRC_DIR,
 } from "../constants";
 import { parseJson } from "../common/helpers";
-import { exported, memoize } from "../common/decorators";
+import { exported } from "../common/decorators";
 import {
 	IAssetGroup,
 	IAssetItem,
@@ -607,25 +607,8 @@ export class ProjectDataService implements IProjectDataService {
 		return this.getInstalledRuntimePackage(projectDir, platform);
 	}
 
-	@memoize({
-		hashFn(projectDir: string, platform: constants.SupportedPlatform) {
-			return projectDir + ":" + platform;
-		},
-		shouldCache(result: IBasePluginData) {
-			// don't cache when there's no result
-			if (!result) {
-				return false;
-			}
-
-			// don't cache coerced versions
-			if ((result as any)._coerced) {
-				return false;
-			}
-
-			// only cache if version is defined
-			return !!result.version;
-		},
-	})
+	// Not memoized: node_modules can change mid-process (e.g. the install in
+	// ensureAllDependenciesAreInstalled), and a cached version would go stale.
 	private getInstalledRuntimePackage(
 		projectDir: string,
 		platform: constants.SupportedPlatform,
@@ -686,8 +669,6 @@ export class ProjectDataService implements IProjectDataService {
 						runtimePackage.version = semver.coerce(
 							runtimePackage.version,
 						).version;
-
-						(runtimePackage as any)._coerced = true;
 					} else {
 						runtimePackage.version = null;
 					}

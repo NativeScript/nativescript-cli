@@ -182,6 +182,107 @@ describe("iOSLogFilter", () => {
 	const infoLogLevel = "INFO";
 	const fullLogLevel = "FULL";
 
+	it("removes the headers of split messages", () => {
+		testInjector = createTestInjector("app");
+		logFilter = testInjector.resolve(IOSLogFilter);
+		const header =
+			"\u0000Oct 29 20:20:54 iPad app(NativeScript)[1514] <Notice>: ";
+		const chunks = [
+			`${header}[ns 1f 1/3] CONSOLE LOG: a\n`,
+			`${header}[ns 1f 2/3] CONSOLE LOG: b\n`,
+			`${header}[ns 1f 3/3] CONSOLE LOG: c\n`,
+			`${header}CONSOLE LOG: d\n`,
+		];
+
+		const output = chunks
+			.map((chunk) =>
+				logFilter.filterData(chunk, {
+					logLevel: infoLogLevel,
+					projectName: "app",
+				}),
+			)
+			.join("");
+
+		assert.strictEqual(
+			output,
+			"CONSOLE LOG: a\nCONSOLE LOG: b\nCONSOLE LOG: c\nCONSOLE LOG: d\n",
+		);
+	});
+
+	describe("forwarded stdio", () => {
+		const deviceHeader =
+			"\u0000Oct 29 20:20:54 iPad app(NativeScript)[1514] <Notice>: ";
+		const simulatorHeader =
+			"2017-10-09 13:34:38.527844+0300  localhost app[52946]: (NativeScript) ";
+		const lines = [
+			`${deviceHeader}[org.nativescript.stdio:stdout] printed\n`,
+			`${deviceHeader}[org.nativescript.stdio:stderr] logged\n`,
+			`${deviceHeader}[org.nativescript.stdio:stdout] [ns 2 1/2] long\n`,
+			`${deviceHeader}[org.nativescript.stdio:stdout] [ns 2 2/2]  line\n`,
+			`${simulatorHeader}[org.nativescript.stdio:stdout] simulated\n`,
+			`${deviceHeader}CONSOLE LOG: js\n`,
+		];
+		const filter = (cliLogLevel: string) => {
+			testInjector = createTestInjector("app");
+			testInjector.resolve("logger").getLevel = () => cliLogLevel;
+			logFilter = testInjector.resolve(IOSLogFilter);
+			return lines
+				.map((line) =>
+					logFilter.filterData(line, {
+						logLevel: infoLogLevel,
+						projectName: "app",
+					}),
+				)
+				.filter(Boolean)
+				.join("");
+		};
+
+		it("is hidden by default", () => {
+			assert.strictEqual(filter(undefined), "CONSOLE LOG: js\n");
+			assert.strictEqual(filter("INFO"), "CONSOLE LOG: js\n");
+		});
+
+		it("shows from --log debug, labeled with its stream", () => {
+			assert.strictEqual(
+				filter("DEBUG"),
+				[
+					"stdout: printed",
+					"stderr: logged",
+					"stdout: long",
+					"stdout:  line",
+					"stdout: simulated",
+					"CONSOLE LOG: js",
+					"",
+				].join("\n"),
+			);
+		});
+	});
+
+	it("drops other processes' lines that have no image name, such as the kernel's", () => {
+		testInjector = createTestInjector("nsconsoletablet");
+		logFilter = testInjector.resolve(IOSLogFilter);
+		const chunks = [
+			'\u0000Oct 29 20:20:54 iPad nsconsoletablet(NativeScript)[1514] <Notice>: CONSOLE LOG: [ "network", "internet probe -> true (status 200)" ]\n',
+			"\u0000Oct 29 20:20:45 iPad kernel()[0] <Notice>: wlan0:com.apple.p2p.awdl0: isInfraRealtimePacketThresholdAllowed allowed:1 option:32 threshold:50\n",
+			"\u0000Oct 29 20:20:45 iPad kernel()[0] <Notice>: wlan0:com.apple.p2p.awdl0: currentInfraTrafficType:9274 checking if realtime upgrade required\n",
+		];
+
+		const output = chunks
+			.map((chunk) =>
+				logFilter.filterData(chunk, {
+					logLevel: infoLogLevel,
+					projectName: "nsconsoletablet",
+				}),
+			)
+			.filter(Boolean)
+			.join("");
+
+		assert.strictEqual(
+			output,
+			'CONSOLE LOG: [ "network", "internet probe -> true (status 200)" ]\n',
+		);
+	});
+
 	describe("filterData", () => {
 		testData.forEach((data) => {
 			it(`returns correct data on iOS ${data.version} when data comes in chunks`, () => {
@@ -211,7 +312,7 @@ describe("iOSLogFilter", () => {
 
 				assert.deepStrictEqual(
 					output,
-					data.infoExpectedArr.filter((item) => item !== null).join("\n")
+					data.infoExpectedArr.filter((item) => item !== null).join("\n"),
 				);
 			});
 
@@ -220,7 +321,7 @@ describe("iOSLogFilter", () => {
 				logFilter = testInjector.resolve(IOSLogFilter);
 				const actualData = logFilter.filterData(
 					data.originalDataArr.join("\n"),
-					{ logLevel: fullLogLevel, projectName: data.projectName }
+					{ logLevel: fullLogLevel, projectName: data.projectName },
 				);
 				const actualArr = actualData.split("\n").map((line) => line.trim());
 				const expectedArr = data.originalDataArr
@@ -252,7 +353,7 @@ describe("iOSLogFilter", () => {
 				const actualArr = actualData.split("\n").map((line) => line.trim());
 				assert.deepStrictEqual(
 					actualArr,
-					data.simulatorExpectedArr.filter((item) => item !== null)
+					data.simulatorExpectedArr.filter((item) => item !== null),
 				);
 			});
 
@@ -261,11 +362,11 @@ describe("iOSLogFilter", () => {
 				logFilter = testInjector.resolve(IOSLogFilter);
 				const actualData = logFilter.filterData(
 					data.originalDataArr.join("\n"),
-					{ logLevel: infoLogLevel, projectName: data.projectName }
+					{ logLevel: infoLogLevel, projectName: data.projectName },
 				);
 				const actualArr = actualData.split("\n").map((line) => line.trim());
 				const expectedArr = data.infoExpectedArr.filter(
-					(item) => item !== null
+					(item) => item !== null,
 				);
 				assert.deepStrictEqual(actualArr, expectedArr);
 			});

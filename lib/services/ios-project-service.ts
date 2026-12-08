@@ -7,7 +7,7 @@ import * as helpers from "../common/helpers";
 import { attachAwaitDetach } from "../common/helpers";
 import * as projectServiceBaseLib from "./platform-project-service-base";
 import { PlistSession, Reporter } from "../tools/plist-merge/plist-session";
-import { EOL } from "os";
+import { EOL, userInfo } from "os";
 import * as plist from "plist";
 import * as fastGlob from "fast-glob";
 import { IOSProvisionService } from "./ios-provision-service";
@@ -58,6 +58,19 @@ import { injector } from "../common/yok";
 import { INotConfiguredEnvOptions } from "../common/definitions/commands";
 import { IProjectChangesInfo } from "../definitions/project-changes";
 import { ITempService } from "../definitions/temp-service";
+import {
+	DERIVED_DATA_RELATIVE_PATH,
+	getCompilationCachePath,
+	getDerivedDataPath,
+} from "./ios/ios-build-paths";
+import {
+	IOS_MAC_BUILD_DIR_NAME,
+	iOSRuntimeCanRunOnMac,
+} from "../common/mobile/ios/mac/ios-mac-constants";
+import {
+	metadataSectionFlag,
+	setMetadataSectionFlag,
+} from "./ios/embed-metadata-linker-flag";
 
 interface INativeSourceCodeGroup {
 	name: string;
@@ -74,7 +87,10 @@ const FRAMEWORK_EXTENSIONS = [".framework", ".xcframework"];
 
 const getPlatformSdkName = (buildData: IBuildData): string => {
 	const forDevice =
-		!buildData || buildData.buildForDevice || buildData.buildForAppStore;
+		!buildData ||
+		buildData.buildForDevice ||
+		buildData.buildForMac ||
+		buildData.buildForAppStore;
 	const isvisionOS = injector
 		.resolve("devicePlatformsConstants")
 		.isvisionOS(buildData.platform);
@@ -177,14 +193,20 @@ export class IOSProjectService
 				getBuildOutputPath: (options: IBuildData): string => {
 					const config = getConfigurationName(!options || options.release);
 					return path.join(
-						projectRoot,
-						constants.BUILD_DIR,
+						getDerivedDataPath(projectRoot, projectData.projectName),
+						"Build",
+						"Products",
+						...(options?.buildForMac ? [IOS_MAC_BUILD_DIR_NAME] : []),
 						`${config}-${getPlatformSdkName(options)}`,
 					);
 				},
 				getValidBuildOutputData: (
 					buildOptions: IBuildData,
 				): IValidBuildOutputData => {
+					if (buildOptions?.buildForMac) {
+						return { packageNames: [`${projectData.projectName}.app`] };
+					}
+
 					const forDevice =
 						!buildOptions ||
 						!!buildOptions.buildForDevice ||
@@ -437,6 +459,7 @@ export class IOSProjectService
 		buildData: IOSBuildData,
 	): Promise<void> {
 		const platformData = this.getPlatformData(projectData);
+		this.ensureWorkspaceDerivedDataLocation(projectData, platformData);
 
 		// On a first build, the runtime (and any other Swift packages) download
 		// here. Pre-resolve under a clear spinner so the subsequent
@@ -450,7 +473,29 @@ export class IOSProjectService
 			this.emit(constants.BUILD_OUTPUT_EVENT_NAME, data);
 		};
 
-		if (buildData.buildForDevice) {
+		if (buildData.buildForMac) {
+			this.warnIfRuntimeCannotRunOnMac(projectData);
+			if (buildData.iCloudContainerEnvironment) {
+				this.$logger.warn(
+					"--i-cloud-container-environment has no effect when building for the Mac: it is applied when exporting an archive, and Mac builds aren't archived.",
+				);
+			}
+			await this.$iOSSigningService.setupSigningForDevice(
+				projectRoot,
+				projectData,
+				buildData,
+			);
+			await attachAwaitDetach(
+				constants.BUILD_OUTPUT_EVENT_NAME,
+				this.$childProcess,
+				handler,
+				this.$xcodebuildService.buildForMac(
+					platformData,
+					projectData,
+					<any>buildData,
+				),
+			);
+		} else if (buildData.buildForDevice) {
 			await this.$iOSSigningService.setupSigningForDevice(
 				projectRoot,
 				projectData,
@@ -491,6 +536,18 @@ export class IOSProjectService
 		}
 
 		this.validateApplicationIdentifier(projectData);
+	}
+
+	private warnIfRuntimeCannotRunOnMac(projectData: IProjectData): void {
+		const { version } = this.$projectDataService.getRuntimePackage(
+			projectData.projectDir,
+			constants.PlatformTypes.ios,
+		);
+		if (!iOSRuntimeCanRunOnMac(version)) {
+			this.$logger.warn(
+				`@nativescript/ios ${version} stops at launch on a Mac. Use @nativescript/ios 9.1.1 or later, or @nativescript/ios@next.`,
+			);
+		}
 	}
 
 	public isPlatformPrepared(
@@ -783,10 +840,9 @@ export class IOSProjectService
 					this.$options.hostProjectPath,
 					buildFolderPath,
 				);
-				project.addToOtherLinkerFlags(
-					JSON.stringify(
-						`-sectcreate __DATA __TNSMetadata "${metadataPath}/metadata-arm64.bin"`,
-					),
+				setMetadataSectionFlag(
+					project,
+					metadataSectionFlag(`${metadataPath}/metadata-arm64.bin`),
 				);
 
 				// // no shorthand way to get UUID of build phase that i can tell
@@ -820,8 +876,8 @@ export class IOSProjectService
 
 				this.savePbxProj(project, projectData);
 			} catch (err) {
-				this.$logger.trace(
-					"Error adding NativeScript group to host project",
+				this.$logger.error(
+					`Error adding the NativeScript group to the host project ${this.$options.hostProjectPath}. The host project may be left partially configured.`,
 					err,
 				);
 			}
@@ -928,6 +984,8 @@ export class IOSProjectService
 				"The support for Apple Watch App is currently in Beta. For more information about the current development state and any known issues, please check the relevant GitHub issue: https://github.com/NativeScript/nativescript-cli/issues/4589",
 			);
 		}
+
+		this.ensureWorkspaceDerivedDataLocation(projectData, platformData);
 	}
 
 	public prepareAppResources(projectData: IProjectData): void {
@@ -1292,6 +1350,11 @@ export class IOSProjectService
 			projectData,
 			platformData,
 		);
+		await this.$cocoapodsService.applyPodfileBuildSettings(
+			projectData,
+			platformData,
+			this.getCompilationCacheSettings(projectData),
+		);
 		await this.$cocoapodsService.applyPodfileFromExtensions(
 			projectData,
 			platformData,
@@ -1370,11 +1433,82 @@ export class IOSProjectService
 			}
 		}
 
+		// `pod install` may have just created the .xcworkspace, and Swift
+		// packages resolve into the location this sets.
+		this.ensureWorkspaceDerivedDataLocation(projectData, platformData);
+
 		await this.$spmService.applySPMPackages(
 			platformData,
 			projectData,
 			pluginSpmPackages,
 		);
+	}
+
+	/**
+	 * Puts DerivedData inside the platforms folder for both xcodebuild and
+	 * Xcode, so CLI and Xcode builds share one cache. Xcode ignores this
+	 * setting in xcshareddata, so it has to be the per-user file.
+	 */
+	private ensureWorkspaceDerivedDataLocation(
+		projectData: IProjectData,
+		platformData: IPlatformData,
+	): void {
+		if (this.$options.hostProjectPath) {
+			return;
+		}
+
+		const { projectRoot } = platformData;
+		const xcodeprojPath = path.join(
+			projectRoot,
+			`${projectData.projectName}.xcodeproj`,
+		);
+		const podsWorkspacePath = path.join(
+			projectRoot,
+			`${projectData.projectName}.xcworkspace`,
+		);
+		const workspacePaths = [
+			...(this.$fs.exists(xcodeprojPath)
+				? [path.join(xcodeprojPath, "project.xcworkspace")]
+				: []),
+			...(this.$fs.exists(podsWorkspacePath) ? [podsWorkspacePath] : []),
+		];
+		const settings: Record<string, string> = {
+			DerivedDataLocationStyle: "WorkspaceRelativePath",
+			DerivedDataCustomLocation: DERIVED_DATA_RELATIVE_PATH,
+		};
+
+		for (const workspacePath of workspacePaths) {
+			const contentsPath = path.join(workspacePath, "contents.xcworkspacedata");
+			if (!this.$fs.exists(contentsPath)) {
+				this.$fs.writeFile(
+					contentsPath,
+					`<?xml version="1.0" encoding="UTF-8"?>${EOL}<Workspace version = "1.0">${EOL}   <FileRef location = "self:">${EOL}   </FileRef>${EOL}</Workspace>${EOL}`,
+				);
+			}
+
+			const settingsPath = path.join(
+				workspacePath,
+				"xcuserdata",
+				`${userInfo().username}.xcuserdatad`,
+				"WorkspaceSettings.xcsettings",
+			);
+			let existing: Record<string, any> = {};
+			if (this.$fs.exists(settingsPath)) {
+				try {
+					existing = <any>plist.parse(this.$fs.readText(settingsPath));
+				} catch (err) {
+					this.$logger.trace(`Unable to parse ${settingsPath}: `, err);
+				}
+			}
+			if (_.isMatch(existing, settings)) {
+				continue;
+			}
+
+			this.$fs.writeFile(
+				settingsPath,
+				plist.build(<any>{ ...existing, ...settings }),
+			);
+		}
 	}
 
 	public beforePrepareAllPlugins(
@@ -1532,7 +1666,11 @@ export class IOSProjectService
 		projectData: IProjectData,
 	): Promise<void> {
 		const project = this.createPbxProj(projectData);
-		const group = await this.getRootGroup(groupName, sourceFolderPath);
+		const group = await this.getRootGroup(
+			groupName,
+			sourceFolderPath,
+			projectData.projectDir,
+		);
 		// pin the sources to the main app target: without an explicit target the
 		// underlying xcode lib picks whichever "Sources" build phase it finds
 		// first, which can be an extension target (e.g. a widget) once one
@@ -1543,17 +1681,38 @@ export class IOSProjectService
 			filesRelativeToProject: true,
 			target: project.getFirstTarget()?.uuid,
 		});
-		project.addToHeaderSearchPaths(group.path);
-		const headerFiles = this.$fs.exists(sourceFolderPath)
-			? this.$fs.enumerateFilesInDirectorySync(
-					sourceFolderPath,
-					(file, stat) => stat.isDirectory() || path.extname(file) === ".h",
-				)
-			: [];
-		if (
-			headerFiles.length > 0 &&
-			!this.$fs.exists(path.join(sourceFolderPath, "module.modulemap"))
-		) {
+		let headerFiles: string[];
+		let headerSearchPaths: string[];
+		if (fastGlob.isDynamicPattern(sourceFolderPath)) {
+			// A glob is no use as a search path, the folders of its headers and
+			// module maps are.
+			headerFiles = group.files.filter((file) => path.extname(file) === ".h");
+			const moduleMaps = group.files.filter(
+				(file) => path.basename(file) === "module.modulemap",
+			);
+			headerSearchPaths = _.uniq(
+				headerFiles.concat(moduleMaps).map((file) => path.dirname(file)),
+			);
+		} else {
+			const sourceFolder = path.resolve(
+				projectData.projectDir,
+				sourceFolderPath,
+			);
+			headerFiles = this.$fs.exists(sourceFolder)
+				? this.$fs.enumerateFilesInDirectorySync(
+						sourceFolder,
+						(file, stat) => stat.isDirectory() || path.extname(file) === ".h",
+					)
+				: [];
+			headerSearchPaths = [sourceFolder];
+		}
+		headerSearchPaths.forEach((searchPath) =>
+			project.addToHeaderSearchPaths(searchPath),
+		);
+		const hasModuleMap = headerSearchPaths.some((searchPath) =>
+			this.$fs.exists(path.join(searchPath, "module.modulemap")),
+		);
+		if (headerFiles.length > 0 && !hasModuleMap) {
 			this.$logger.warn(
 				`warning: Directory ${sourceFolderPath} with native iOS source code doesn't contain a modulemap file. Metadata for it will not be generated and it will not be accessible from JavaScript. To learn more see https://docs.nativescript.org/guides/ios-source-code`,
 			);
@@ -1597,27 +1756,33 @@ export class IOSProjectService
 		}
 	}
 
-	private async getRootGroup(name: string, rootPath: string) {
+	private async getRootGroup(
+		name: string,
+		rootPath: string,
+		projectRoot: string,
+	) {
 		const filePathsArr: string[] = [];
 		const rootGroup: INativeSourceCodeGroup = {
 			name: name,
 			files: filePathsArr,
+			// nativescript-dev-xcode looks the group up by this exact string. Keep it
+			// as configured: resolving it duplicates the group in prepared projects.
 			path: rootPath,
 		};
 
 		if (fastGlob.isDynamicPattern(rootPath)) {
-			const projectRoot = this.$projectDataService.getProjectData().projectDir;
-			const filePaths = await fastGlob(rootPath);
+			// Relative to the project: --path can run the CLI from anywhere.
+			const filePaths = await fastGlob(rootPath, { cwd: projectRoot });
 			for (const filePath of filePaths) {
-				const sourceFilePath = path.normalize(path.join(projectRoot, filePath));
-				filePathsArr.push(sourceFilePath);
+				filePathsArr.push(path.resolve(projectRoot, filePath));
 			}
 		} else {
-			if (this.$fs.exists(rootPath)) {
-				const stats = this.$fs.getFsStats(rootPath);
-				if (stats.isDirectory() && !this.$fs.isEmptyDir(rootPath)) {
-					this.$fs.readDirectory(rootPath).forEach((fileName) => {
-						const filePath = path.join(rootGroup.path, fileName);
+			const folderPath = path.resolve(projectRoot, rootPath);
+			if (this.$fs.exists(folderPath)) {
+				const stats = this.$fs.getFsStats(folderPath);
+				if (stats.isDirectory() && !this.$fs.isEmptyDir(folderPath)) {
+					this.$fs.readDirectory(folderPath).forEach((fileName) => {
+						const filePath = path.join(folderPath, fileName);
 						filePathsArr.push(filePath);
 					});
 				}
@@ -1684,6 +1849,7 @@ export class IOSProjectService
 		const group = await this.getRootGroup(
 			pluginData.name,
 			pluginPlatformsFolderPath,
+			projectData.projectDir,
 		);
 		project.removePbxGroup(group.name, group.path);
 		project.removeFromHeaderSearchPaths(group.path);
@@ -1872,6 +2038,27 @@ export class IOSProjectService
 			}
 		}
 
+		const compilationCacheSettings =
+			this.getCompilationCacheSettings(projectData);
+		if (compilationCacheSettings) {
+			const tempDir = await this.$tempService.mkdirSync("compilation-cache");
+			const tempXcconfigPath = path.join(tempDir, "compilation-cache.xcconfig");
+			this.$fs.writeFile(
+				tempXcconfigPath,
+				_.map(
+					compilationCacheSettings,
+					(value, key) => `${key} = ${value}${EOL}`,
+				).join(""),
+			);
+			// Merged last, so the app's or a plugin's xcconfig can turn it off.
+			for (const pluginsXcconfigFilePath of pluginsXcconfigFilePaths) {
+				await this.$xcconfigService.mergeFiles(
+					tempXcconfigPath,
+					pluginsXcconfigFilePath,
+				);
+			}
+		}
+
 		for (const pluginsXcconfigFilePath of pluginsXcconfigFilePaths) {
 			// Set Entitlements Property to point to default file if not set explicitly by the user.
 			const entitlementsPropertyValue = this.$xcconfigService.readPropertyValue(
@@ -1907,6 +2094,31 @@ export class IOSProjectService
 				);
 			}
 		}
+	}
+
+	/**
+	 * Xcode's compilation cache replays compiles whose inputs are unchanged,
+	 * even after the project is regenerated and file timestamps change.
+	 */
+	public getCompilationCacheSettings(
+		projectData: IProjectData,
+	): Record<string, string> | null {
+		if (this.$options.hostProjectPath) {
+			return null;
+		}
+
+		const platformData = this.getPlatformData(projectData);
+		return {
+			COMPILATION_CACHE_ENABLE_CACHING:
+				this.$xcconfigService.readPropertyValue(
+					this.getBuildXCConfigFilePath(projectData),
+					"COMPILATION_CACHE_ENABLE_CACHING",
+				) || "YES",
+			COMPILATION_CACHE_CAS_PATH: getCompilationCachePath(
+				projectData.platformsDir,
+				platformData.platformNameLowerCase,
+			),
+		};
 	}
 
 	private getBuildXCConfigFilePath(projectData: IProjectData): string {

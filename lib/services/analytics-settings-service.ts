@@ -5,20 +5,22 @@ import {
 	IAnalyticsSettingsService,
 	IUserSettingsService,
 	IHostInfo,
-	IOsInfo,
 } from "../common/declarations";
 import * as _ from "lodash";
+import { inject } from "../common/di";
 import { injector } from "../common/yok";
+import { OsInfo } from "../contracts/internal/os-info";
 import { color } from "../color";
 
 class AnalyticsSettingsService implements IAnalyticsSettingsService {
 	private static SESSIONS_STARTED_KEY_PREFIX = "SESSIONS_STARTED_";
 
+	private osInfo = inject(OsInfo);
+
 	constructor(
 		private $userSettingsService: IUserSettingsService,
 		private $staticConfig: IStaticConfig,
 		private $hostInfo: IHostInfo,
-		private $osInfo: IOsInfo,
 		private $logger: ILogger,
 	) {}
 
@@ -65,7 +67,7 @@ class AnalyticsSettingsService implements IAnalyticsSettingsService {
 	@exported("analyticsSettingsService")
 	public getUserAgentString(identifier: string): string {
 		let osString = "";
-		const osRelease = this.$osInfo.release();
+		const osRelease = this.osInfo.release();
 
 		if (this.$hostInfo.isWindows) {
 			osString = `Windows NT ${osRelease}`;
@@ -77,12 +79,12 @@ class AnalyticsSettingsService implements IAnalyticsSettingsService {
 			}
 		} else {
 			osString = `Linux x86`;
-			if (this.$osInfo.arch() === "x64") {
+			if (this.osInfo.arch() === "x64") {
 				osString += "_64";
 			}
 		}
 
-		const userAgent = `${identifier} (${osString}; ${this.$osInfo.arch()})`;
+		const userAgent = `${identifier} (${osString}; ${this.osInfo.arch()})`;
 
 		return userAgent;
 	}

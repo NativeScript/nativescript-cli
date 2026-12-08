@@ -115,6 +115,18 @@ interface IOSSPMPackageBase {
 	 * you can list their names here to include the Swift Package with them
 	 */
 	targets?: string[];
+	/**
+	 * Optional: products built as dynamic libraries (`.library(type: .dynamic)`)
+	 * must also be copied into the app bundle. List the subset of `libs` to
+	 * embed; a dynamic product that is linked but not embedded builds fine but
+	 * fails in dyld at launch on a device. App extensions and frameworks listed
+	 * in `targets` only link these products and load them from the app's bundle.
+	 *
+	 * A `.library(...)` without a type uses automatic linkage, which Xcode links
+	 * statically into the target, so it needs no embedding; list only products
+	 * declared `type: .dynamic`.
+	 */
+	embed?: string[];
 }
 
 export interface IOSRemoteSPMPackage extends IOSSPMPackageBase {
@@ -128,6 +140,7 @@ export interface IOSLocalSPMPackage extends IOSSPMPackageBase {
 
 export type IOSSPMPackage = IOSRemoteSPMPackage | IOSLocalSPMPackage;
 export type BundlerType = "webpack" | "rspack" | "vite";
+export type AndroidPluginBuildLocation = "node_modules" | "platforms";
 
 interface INsConfigIOS extends INsConfigPlaform {
 	discardUncaughtJsExceptions?: boolean;
@@ -192,6 +205,19 @@ interface INsConfigAndroid extends INsConfigPlaform {
 	 * Custom runtime package name
 	 */
 	runtimePackageName?: string;
+
+	/**
+	 * Where the CLI builds plugins' native Android code.
+	 *
+	 * - `"node_modules"` (default): each plugin's aar is built into its own
+	 *   `platforms/android` folder inside node_modules.
+	 * - `"platforms"`: node_modules is left untouched. Each plugin's Android files
+	 *   are copied to `platforms/android/.ns-plugins/` and its aar is built there.
+	 *
+	 * `"platforms"` is opt-in while plugins adopt `org.nativescript:gradle-api`,
+	 * and is expected to become the default in a future major version.
+	 */
+	pluginBuildLocation?: AndroidPluginBuildLocation;
 }
 
 interface INsConfigHooks {
@@ -479,6 +505,10 @@ interface IPlatformProjectServiceBase {
 
 interface IBuildForDevice {
 	buildForDevice: boolean;
+	/**
+	 * Build the iOS app for this Mac ("My Mac (Designed for iPad)").
+	 */
+	buildForMac?: boolean;
 }
 
 interface IiCloudContainerEnvironment {
@@ -575,6 +605,12 @@ interface ICocoaPodsService {
 	applyPodfileArchExclusions(
 		projectData: IProjectData,
 		platformData: IPlatformData,
+	): Promise<void>;
+
+	applyPodfileBuildSettings(
+		projectData: IProjectData,
+		platformData: IPlatformData,
+		buildSettings: Record<string, string> | null,
 	): Promise<void>;
 
 	applyPodfileFromExtensions(

@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { IStringDictionary } from "../common/declarations";
 import type { BundlerType, INsConfig } from "../definitions/project";
 
@@ -6,7 +6,7 @@ import type { BundlerType, INsConfig } from "../definitions/project";
  * Describes a NativeScript project — its layout on disk, its resolved
  * configuration and the dependencies declared in its package.json.
  */
-@Contract({ name: "projectData" })
+@LegacyContract({ name: "projectData" })
 export abstract class ProjectData {
 	/** Root directory of the project. */
 	abstract projectDir: string;

@@ -14,12 +14,15 @@ import {
 import { IInjector } from "../../common/definitions/yok";
 import { injector } from "../../common/yok";
 import { IOptions } from "../../declarations";
+import { inject } from "../../common/di";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 
 export class AndroidLiveSyncService
 	extends PlatformLiveSyncServiceBase
 	implements IPlatformLiveSyncService
 {
 	private static MIN_SOCKETS_LIVESYNC_RUNTIME_VERSION = "4.2.0-2018-07-20-02";
+	private devServerOriginService = inject(DevServerOriginService);
 	constructor(
 		protected $platformsDataService: IPlatformsDataService,
 		protected $projectFilesManager: IProjectFilesManager,
@@ -27,7 +30,7 @@ export class AndroidLiveSyncService
 		$devicePathProvider: IDevicePathProvider,
 		$fs: IFileSystem,
 		$logger: ILogger,
-		$options: IOptions
+		$options: IOptions,
 	) {
 		super(
 			$fs,
@@ -35,46 +38,46 @@ export class AndroidLiveSyncService
 			$platformsDataService,
 			$projectFilesManager,
 			$devicePathProvider,
-			$options
+			$options,
 		);
 	}
 
 	protected _getDeviceLiveSyncService(
 		device: Mobile.IDevice,
 		data: IProjectDir,
-		frameworkVersion: string
+		frameworkVersion: string,
 	): INativeScriptDeviceLiveSyncService {
 		if (
 			semver.gt(
 				frameworkVersion,
-				AndroidLiveSyncService.MIN_SOCKETS_LIVESYNC_RUNTIME_VERSION
+				AndroidLiveSyncService.MIN_SOCKETS_LIVESYNC_RUNTIME_VERSION,
 			)
 		) {
 			return this.$injector.resolve<INativeScriptDeviceLiveSyncService>(
 				AndroidDeviceSocketsLiveSyncService,
-				{ device, data }
+				{ device, data },
 			);
 		}
 
 		return this.$injector.resolve<INativeScriptDeviceLiveSyncService>(
 			AndroidDeviceLiveSyncService,
-			{ device, data }
+			{ device, data },
 		);
 	}
 
 	@performanceLog()
 	public async liveSyncWatchAction(
 		device: Mobile.IDevice,
-		liveSyncInfo: ILiveSyncWatchInfo
+		liveSyncInfo: ILiveSyncWatchInfo,
 	): Promise<IAndroidLiveSyncResultInfo> {
 		const liveSyncResult = await super.liveSyncWatchAction(
 			device,
-			liveSyncInfo
+			liveSyncInfo,
 		);
 		const result = await this.finalizeSync(
 			device,
 			liveSyncInfo.projectData,
-			liveSyncResult
+			liveSyncResult,
 		);
 
 		return result;
@@ -82,28 +85,52 @@ export class AndroidLiveSyncService
 
 	@performanceLog()
 	public async fullSync(
-		syncInfo: IFullSyncInfo
+		syncInfo: IFullSyncInfo,
 	): Promise<IAndroidLiveSyncResultInfo> {
 		const liveSyncResult = await super.fullSync(syncInfo);
 		const result = await this.finalizeSync(
 			syncInfo.device,
 			syncInfo.projectData,
-			liveSyncResult
+			liveSyncResult,
 		);
 		return result;
+	}
+
+	/**
+	 * The first launch of a new APK replaces the app directory with the
+	 * APK's, which drops `dev-server.json`, so it is synced again.
+	 */
+	public async syncAfterInstall(
+		device: Mobile.IDevice,
+		liveSyncInfo: ILiveSyncWatchInfo,
+	): Promise<void> {
+		if (
+			!this.devServerOriginService.getDevServerFile(
+				device.deviceInfo.identifier,
+			)
+		) {
+			return;
+		}
+		await this.fullSync({
+			projectData: liveSyncInfo.projectData,
+			device,
+			liveSyncDeviceData: liveSyncInfo.liveSyncDeviceData,
+			watch: true,
+			useHotModuleReload: liveSyncInfo.useHotModuleReload,
+		});
 	}
 
 	private async finalizeSync(
 		device: Mobile.IDevice,
 		projectData: IProjectData,
-		liveSyncResult: ILiveSyncResultInfo
+		liveSyncResult: ILiveSyncResultInfo,
 	): Promise<IAndroidLiveSyncResultInfo> {
 		const liveSyncService = <IAndroidNativeScriptDeviceLiveSyncService>(
 			this.getDeviceLiveSyncService(device, projectData)
 		);
 		const finalizeResult = await liveSyncService.finalizeSync(
 			liveSyncResult,
-			projectData
+			projectData,
 		);
 		const result = _.extend(liveSyncResult, finalizeResult);
 		return result;

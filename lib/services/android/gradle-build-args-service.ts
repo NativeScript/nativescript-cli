@@ -3,27 +3,33 @@ import { Configurations } from "../../common/constants";
 import { IGradleBuildArgsService } from "../../definitions/gradle";
 import { IAndroidBuildData } from "../../definitions/build";
 import { IHooksService, IAnalyticsService } from "../../common/declarations";
+import { inject } from "../../common/di";
 import { injector } from "../../common/yok";
-import { IProjectData } from "../../definitions/project";
+import { FileSystem } from "../../contracts/file-system";
+import { IProjectData, IProjectDataService } from "../../definitions/project";
+import { PlatformTypes } from "../../constants";
+import { getGradleFactsFilePath } from "./gradle-facts";
 
 export class GradleBuildArgsService implements IGradleBuildArgsService {
+	private fs = inject(FileSystem);
+
 	constructor(
 		private $hooksService: IHooksService,
 		private $analyticsService: IAnalyticsService,
 		private $staticConfig: Config.IStaticConfig,
-		private $projectData: IProjectData,
-		private $logger: ILogger
+		private $projectDataService: IProjectDataService,
+		private $logger: ILogger,
 	) {}
 
 	public async getBuildTaskArgs(
-		buildData: IAndroidBuildData
+		buildData: IAndroidBuildData,
 	): Promise<string[]> {
 		const args = this.getBaseTaskArgs(buildData);
 		args.unshift(this.getBuildTaskName(buildData));
 
 		if (
 			await this.$analyticsService.isEnabled(
-				this.$staticConfig.TRACK_FEATURE_USAGE_SETTING_NAME
+				this.$staticConfig.TRACK_FEATURE_USAGE_SETTING_NAME,
 			)
 		) {
 			args.push("-PgatherAnalyticsData=true");
@@ -47,13 +53,20 @@ export class GradleBuildArgsService implements IGradleBuildArgsService {
 	private getBaseTaskArgs(buildData: IAndroidBuildData): string[] {
 		const args = this.getBuildLoggingArgs();
 
-		// ensure we initialize project data
-		this.$projectData.initializeProjectData(buildData.projectDir);
+		const projectData = this.$projectDataService.getProjectData(
+			buildData.projectDir,
+		);
 
 		args.push(
-			`-PappPath=${this.$projectData.getAppDirectoryPath()}`,
-			`-PappResourcesPath=${this.$projectData.getAppResourcesDirectoryPath()}`
+			`-PappPath=${projectData.getAppDirectoryPath()}`,
+			`-PappResourcesPath=${projectData.getAppResourcesDirectoryPath()}`,
 		);
+
+		const factsFile = this.getGradleFactsFile(projectData, buildData);
+		if (factsFile) {
+			args.push(`-Pnativescript.factsFile=${factsFile}`);
+		}
+
 		if (buildData.gradleArgs) {
 			args.push(buildData.gradleArgs);
 		}
@@ -64,11 +77,27 @@ export class GradleBuildArgsService implements IGradleBuildArgsService {
 				`-PksPath=${path.resolve(buildData.keyStorePath)}`,
 				`-Palias=${buildData.keyStoreAlias}`,
 				`-Ppassword=${buildData.keyStoreAliasPassword}`,
-				`-PksPassword=${buildData.keyStorePassword}`
+				`-PksPassword=${buildData.keyStorePassword}`,
 			);
 		}
 
 		return args;
+	}
+
+	private getGradleFactsFile(
+		projectData: IProjectData,
+		buildData: IAndroidBuildData,
+	): string | null {
+		const platformDir =
+			buildData.hostProjectPath ||
+			(projectData.platformsDir &&
+				path.join(projectData.platformsDir, PlatformTypes.android));
+		if (!platformDir) {
+			return null;
+		}
+
+		const factsFile = getGradleFactsFilePath(platformDir);
+		return this.fs.exists(factsFile) ? factsFile : null;
 	}
 
 	private getBuildLoggingArgs(): string[] {
