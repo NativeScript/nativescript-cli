@@ -81,6 +81,7 @@ export class ProjectData implements IProjectData {
 		this.projectIdentifiers.ios = identifier;
 		this.projectIdentifiers.android = identifier;
 		this.projectIdentifiers.visionos = identifier;
+		this.projectIdentifiers.windows = identifier;
 	}
 
 	public projectName: string;

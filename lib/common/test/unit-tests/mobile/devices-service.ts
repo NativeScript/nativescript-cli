@@ -229,6 +229,8 @@ function createTestInjector(): IInjector {
 				(platform.toLowerCase() === "ios" ||
 					platform.toLowerCase() === "visionos")
 			),
+		isWindowsPlatform: (platform: string) =>
+			!!(platform && platform.toLowerCase() === "windows"),
 	});
 
 	testInjector.register("deviceLogProvider", {

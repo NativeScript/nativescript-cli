@@ -7,8 +7,7 @@ import {
 import { IFileSystem, IProjectHelper } from "../common/declarations";
 import { injector } from "../common/yok";
 import * as path from "path";
-import * as fs from "fs";
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
 import { color } from "../color";
 import {
 	ITerminalSpinner,
@@ -150,29 +149,33 @@ export class ProjectCleanupService implements IProjectCleanupService {
 
 	/**
 	 * On Windows, DLLs and EXEs inside the platforms build tree can be held open
-	 * by a previously-running app or by the .NET build tooling. Kill any matching
-	 * processes so the subsequent rmSync can succeed.
+	 * by a previously-running app. Stop the processes whose executable lives
+	 * under the directory (never others that share an image name), so the
+	 * subsequent rmSync can succeed.
 	 */
 	private _releaseWindowsFileLocks(dirPath: string): void {
 		if (process.platform !== "win32") return;
 
-		// Collect exe names from the directory that might be running.
-		const exeNames: string[] = [];
+		// The path goes in as an environment variable, never script text.
+		const script =
+			"$dir = [IO.Path]::GetFullPath($env:NS_CLEAN_DIR).TrimEnd('\\') + '\\'; " +
+			"Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) } | " +
+			"ForEach-Object { $_.Path; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }";
 		try {
-			for (const entry of fs.readdirSync(dirPath, { withFileTypes: true, recursive: true } as any) as unknown as fs.Dirent[]) {
-				if (!entry.isFile()) continue;
-				const name: string = (entry as any).name ?? "";
-				if (name.toLowerCase().endsWith(".exe")) {
-					exeNames.push(name.slice(0, -4));
-				}
+			const killed = execFileSync(
+				"powershell.exe",
+				["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+				{
+					env: { ...process.env, NS_CLEAN_DIR: dirPath },
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "ignore"],
+				},
+			);
+			for (const exe of killed.split(/\r?\n/).filter(Boolean)) {
+				this.$logger.trace(`[clean] Killed process: ${exe}`);
 			}
-		} catch { /* directory might be partially deleted */ }
-
-		for (const name of new Set(exeNames)) {
-			try {
-				execSync(`taskkill /F /IM "${name}.exe" /T`, { stdio: "ignore" });
-				this.$logger.trace(`[clean] Killed process: ${name}.exe`);
-			} catch { /* process not running: ignore */ }
+		} catch {
+			/* best effort: the rmSync reports anything still locked */
 		}
 	}
 }

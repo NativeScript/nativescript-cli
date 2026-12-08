@@ -209,7 +209,12 @@ export class Options implements OptionValueReader {
 				hasSensitiveValue: true,
 			},
 			storeUpload: { type: OptionType.Boolean, hasSensitiveValue: false },
-			msixbundle: { type: OptionType.Boolean, hasSensitiveValue: false },
+			// `--msixbundle` (the file extension) is the spelling the docs used first.
+			msixBundle: {
+				type: OptionType.Boolean,
+				alias: "msixbundle",
+				hasSensitiveValue: false,
+			},
 			sourceProtect: { type: OptionType.Boolean, hasSensitiveValue: false },
 			sourceProtectKeyHex: { type: OptionType.String, hasSensitiveValue: true },
 			arch: { type: OptionType.String, hasSensitiveValue: false },

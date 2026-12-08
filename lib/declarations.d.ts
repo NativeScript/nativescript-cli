@@ -670,7 +670,7 @@ interface IOptions
 	certificatePassword: string;
 	certificateThumbprint: string;
 	storeUpload: boolean;
-	msixbundle: boolean;
+	msixBundle: boolean;
 	arch: string;
 	var: Object;
 	default: Boolean;

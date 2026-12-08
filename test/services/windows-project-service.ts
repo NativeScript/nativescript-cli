@@ -2,7 +2,11 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { assert } from "chai";
-import { WindowsProjectService } from "../../lib/services/windows-project-service";
+import {
+	WindowsProjectService,
+	ensurePhoneManifestNamespace,
+	phoneIdentityGuid,
+} from "../../lib/services/windows-project-service";
 import { injector } from "../../lib/common/yok";
 import * as stubs from "../stubs";
 
@@ -25,8 +29,10 @@ const realFs = <any>{
 		fs.mkdirSync(path.dirname(p), { recursive: true });
 		fs.writeFileSync(p, content);
 	},
-	writeJson: (p: string, value: any) => fs.writeFileSync(p, JSON.stringify(value)),
-	deleteDirectory: (p: string) => fs.rmSync(p, { recursive: true, force: true }),
+	writeJson: (p: string, value: any) =>
+		fs.writeFileSync(p, JSON.stringify(value)),
+	deleteDirectory: (p: string) =>
+		fs.rmSync(p, { recursive: true, force: true }),
 };
 
 function write(file: string, content = "") {
@@ -54,7 +60,10 @@ describe("WindowsProjectService native sources", () => {
 			nsConfig: {},
 		};
 		const projectDataService = <any>{
-			getRuntimePackage: () => ({ name: "@nativescript/windows", version: "0.1.0" }),
+			getRuntimePackage: () => ({
+				name: "@nativescript/windows",
+				version: "0.1.0",
+			}),
 		};
 		service = new WindowsProjectService(
 			realFs,
@@ -103,7 +112,10 @@ describe("WindowsProjectService native sources", () => {
 
 			const stage = path.join(appProjectDir, "plugins", "test-plugin");
 			const props = fs.readFileSync(path.join(stage, "plugin.props"), "utf8");
-			const targets = fs.readFileSync(path.join(stage, "plugin.targets"), "utf8");
+			const targets = fs.readFileSync(
+				path.join(stage, "plugin.targets"),
+				"utf8",
+			);
 			assert.include(props, "lib\\Native.dll");
 			assert.notInclude(props, "Greeter.cs");
 			assert.include(targets, "lib\\Native.dll");
@@ -111,13 +123,29 @@ describe("WindowsProjectService native sources", () => {
 		});
 
 		it("stages scoped plugins under plugins/@scope/name", async () => {
-			const p = plugin("@acme/native", { "src/Acme.cs": "namespace Acme { public class A {} }" });
+			const p = plugin("@acme/native", {
+				"src/Acme.cs": "namespace Acme { public class A {} }",
+			});
 			await service.preparePluginNativeCode(p, projectData);
-			assert.isTrue(fs.existsSync(path.join(appProjectDir, "plugins", "@acme", "native", "src", "Acme.cs")));
+			assert.isTrue(
+				fs.existsSync(
+					path.join(
+						appProjectDir,
+						"plugins",
+						"@acme",
+						"native",
+						"src",
+						"Acme.cs",
+					),
+				),
+			);
 		});
 
 		it("drops sources a newer plugin version no longer has", async () => {
-			const p = plugin("test-plugin", { "src/Old.cs": "class Old {}", "src/Kept.cs": "class Kept {}" });
+			const p = plugin("test-plugin", {
+				"src/Old.cs": "class Old {}",
+				"src/Kept.cs": "class Kept {}",
+			});
 			await service.preparePluginNativeCode(p, projectData);
 			fs.rmSync(path.join(p.fullPath, "platforms", "windows", "src", "Old.cs"));
 			await service.preparePluginNativeCode(p, projectData);
@@ -130,8 +158,14 @@ describe("WindowsProjectService native sources", () => {
 
 	describe("prepareAppResources", () => {
 		it("mirrors App_Resources/Windows, C# sources included", () => {
-			write(path.join(projectDir, "App_Resources", "Windows", "src", "Fixtures.cs"), "class Fixtures {}");
-			write(path.join(projectDir, "App_Resources", "Windows", "app.csproj"), "<Project />");
+			write(
+				path.join(projectDir, "App_Resources", "Windows", "src", "Fixtures.cs"),
+				"class Fixtures {}",
+			);
+			write(
+				path.join(projectDir, "App_Resources", "Windows", "app.csproj"),
+				"<Project />",
+			);
 			service.prepareAppResources(projectData);
 
 			const dest = path.join(appProjectDir, "App_Resources", "Windows");
@@ -159,7 +193,9 @@ describe("WindowsProjectService native sources", () => {
 			fs.rmSync(src, { recursive: true });
 			service.prepareAppResources(projectData);
 
-			assert.isFalse(fs.existsSync(path.join(appProjectDir, "App_Resources", "Windows")));
+			assert.isFalse(
+				fs.existsSync(path.join(appProjectDir, "App_Resources", "Windows")),
+			);
 		});
 	});
 
@@ -167,19 +203,95 @@ describe("WindowsProjectService native sources", () => {
 		it("removes the staged sources of uninstalled plugins", async () => {
 			const kept = plugin("kept-plugin", { "src/Kept.cs": "class Kept {}" });
 			const scoped = plugin("@acme/kept", { "src/Acme.cs": "class Acme {}" });
-			write(path.join(appProjectDir, "plugins", "removed-plugin", "src", "Removed.cs"), "class Removed {}");
-			write(path.join(appProjectDir, "plugins", "@acme", "removed", "src", "Gone.cs"), "class Gone {}");
+			write(
+				path.join(
+					appProjectDir,
+					"plugins",
+					"removed-plugin",
+					"src",
+					"Removed.cs",
+				),
+				"class Removed {}",
+			);
+			write(
+				path.join(
+					appProjectDir,
+					"plugins",
+					"@acme",
+					"removed",
+					"src",
+					"Gone.cs",
+				),
+				"class Gone {}",
+			);
 
-			injector.register("pluginsService", { getAllInstalledPlugins: async () => [kept, scoped] });
+			injector.register("pluginsService", {
+				getAllInstalledPlugins: async () => [kept, scoped],
+			});
 			await service.prepareProject(projectData, {});
 
 			const plugins = path.join(appProjectDir, "plugins");
-			assert.isTrue(fs.existsSync(path.join(plugins, "kept-plugin", "src", "Kept.cs")));
-			assert.isTrue(fs.existsSync(path.join(plugins, "@acme", "kept", "src", "Acme.cs")));
+			assert.isTrue(
+				fs.existsSync(path.join(plugins, "kept-plugin", "src", "Kept.cs")),
+			);
+			assert.isTrue(
+				fs.existsSync(path.join(plugins, "@acme", "kept", "src", "Acme.cs")),
+			);
 			assert.isFalse(fs.existsSync(path.join(plugins, "removed-plugin")));
 			assert.isFalse(fs.existsSync(path.join(plugins, "@acme", "removed")));
-			const aggregate = fs.readFileSync(path.join(plugins, "Plugins.props"), "utf8");
+			const aggregate = fs.readFileSync(
+				path.join(plugins, "Plugins.props"),
+				"utf8",
+			);
 			assert.include(aggregate, "kept-plugin\\plugin.props");
 		});
+	});
+});
+
+describe("Windows phone identity", () => {
+	const mp = 'xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"';
+
+	it("declares the mp prefix and marks it ignorable", () => {
+		const out = ensurePhoneManifestNamespace(
+			'<Package xmlns="x" IgnorableNamespaces="uap rescap"><mp:PhoneIdentity /></Package>',
+		);
+		assert.include(out, mp);
+		assert.include(out, 'IgnorableNamespaces="uap rescap mp"');
+	});
+
+	it("leaves a manifest that already declares mp alone", () => {
+		const manifest = `<Package xmlns="x" ${mp} IgnorableNamespaces="mp uap"></Package>`;
+		assert.equal(ensurePhoneManifestNamespace(manifest), manifest);
+	});
+
+	it("adds no IgnorableNamespaces attribute the manifest doesn't have", () => {
+		const out = ensurePhoneManifestNamespace('<Package xmlns="x"></Package>');
+		assert.equal(out, `<Package xmlns="x" ${mp}></Package>`);
+	});
+
+	it("accepts GUIDs and treats empty values as unset", () => {
+		const guid = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+		assert.equal(
+			phoneIdentityGuid(guid, "--phone-product-id", "PhoneProductId"),
+			guid,
+		);
+		assert.isNull(
+			phoneIdentityGuid(undefined, "--phone-product-id", "PhoneProductId"),
+		);
+		assert.isNull(
+			phoneIdentityGuid("", "--phone-product-id", "PhoneProductId"),
+		);
+	});
+
+	it("rejects values that aren't GUIDs", () => {
+		assert.throws(
+			() =>
+				phoneIdentityGuid(
+					'x" Evil="1',
+					"--phone-publisher-id",
+					"PhonePublisherId",
+				),
+			/--phone-publisher-id .* must be a GUID/,
+		);
 	});
 });

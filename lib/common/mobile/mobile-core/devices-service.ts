@@ -1145,6 +1145,15 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
+		// The local Windows machine is the only Windows target: there is no
+		// emulator to start, only the device to discover.
+		if (this.$mobileHelper.isWindowsPlatform(platform)) {
+			await this.$windowsDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+
 		const emulatorServices = this.resolveEmulatorServices(platform);
 		if (!emulatorServices) {
 			this.$errors.fail(
@@ -1172,10 +1181,6 @@ export class DevicesService
 			this.$hostInfo.isDarwin
 		) {
 			await this.$iOSSimulatorDiscovery.startLookingForDevices(
-				deviceLookingOptions,
-			);
-		} else if (this.$mobileHelper.isWindowsPlatform(platform)) {
-			await this.$windowsDeviceDiscovery.startLookingForDevices(
 				deviceLookingOptions,
 			);
 		}

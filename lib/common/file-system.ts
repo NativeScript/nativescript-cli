@@ -429,15 +429,29 @@ export class FileSystem implements IFileSystem {
 				return;
 			} catch (e) {
 				if (e.code === "EPERM" && attempt < maxAttempts) {
-					Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs * attempt);
+					Atomics.wait(
+						new Int32Array(new SharedArrayBuffer(4)),
+						0,
+						0,
+						delayMs * attempt,
+					);
 					continue;
 				}
-				
+
 				// Use fs.cpSync rather than this.copyFile: shelljs cp places src as a
 				// child of dest when dest already exists, whereas cpSync always writes
 				// to the dest path itself regardless of whether it pre-exists.
-				if (e.code === "EPERM" && process.platform === "win32") {
-					fs.cpSync(oldPath, newPath, { recursive: true });
+				// A rename never merges into an existing destination, so neither does this.
+				if (
+					e.code === "EPERM" &&
+					process.platform === "win32" &&
+					!this.exists(newPath)
+				) {
+					fs.cpSync(oldPath, newPath, {
+						recursive: true,
+						force: false,
+						errorOnExist: true,
+					});
 					this.deleteDirectory(oldPath);
 					return;
 				}

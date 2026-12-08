@@ -581,6 +581,11 @@ export class ProjectDataService implements IProjectDataService {
 		platform: constants.SupportedPlatform,
 	): IBasePluginData {
 		platform = platform.toLowerCase() as constants.SupportedPlatform;
+		// The legacy `nativescript.tns-*` keys predate Windows; reading them here
+		// would hand a Windows project the iOS runtime.
+		if (platform === PlatformTypes.windows) {
+			return this.getInstalledRuntimePackage(projectDir, platform);
+		}
 		const packageJson = this.$fs.readJson(
 			path.join(projectDir, constants.PACKAGE_JSON_FILE_NAME),
 		);
