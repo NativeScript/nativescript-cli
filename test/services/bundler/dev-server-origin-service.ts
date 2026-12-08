@@ -110,6 +110,18 @@ describe("chooseDevServerOrigin", () => {
 		assert.equal(origin({ lanAddress: undefined }), "http://127.0.0.1:5173");
 	});
 
+	it("uses the loopback for an app on the dev machine itself, even preferring the LAN", () => {
+		assert.equal(origin({ runsOnHost: true }), "http://127.0.0.1:5173");
+		assert.equal(
+			origin({ runsOnHost: true, preferLan: true }),
+			"http://127.0.0.1:5173",
+		);
+		assert.equal(
+			origin({ runsOnHost: true, envHost: "10.0.0.5" }),
+			"http://10.0.0.5:5173",
+		);
+	});
+
 	describe("when the user prefers the LAN address", () => {
 		it("gives it to every device, whatever route it has", () => {
 			for (const inputs of [
@@ -255,6 +267,8 @@ describe("DevServerOriginService", () => {
 		injector.register("mobileHelper", {
 			isAndroidPlatform: (platform: string) =>
 				platform.toLowerCase() === "android",
+			isWindowsPlatform: (platform: string) =>
+				platform.toLowerCase() === "windows",
 		});
 		injector.register("viteHmrPortService", {
 			getPort: async (platform: string) =>
@@ -289,6 +303,18 @@ describe("DevServerOriginService", () => {
 		} else {
 			process.env.NS_HMR_PREFER_LAN_HOST = previousPreferLan;
 		}
+	});
+
+	it("gives a Windows app the loopback without a warning", async () => {
+		tunnelAddresses["local"] = "fd00::2";
+
+		assert.equal(
+			await service.chooseOrigin(device("local", "Windows")),
+			"http://127.0.0.1:5173",
+		);
+		interfaces = {};
+		await service.chooseOrigin(device("local", "Windows"));
+		assert.deepEqual(warnings, []);
 	});
 
 	it("reads NS_HMR_PREFER_LAN_HOST from the environment", async () => {
