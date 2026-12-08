@@ -6,8 +6,8 @@ import { IFileSystem, IStringDictionary } from "../../../declarations";
 export class IOSSimulatorFileSystem implements Mobile.IDeviceFileSystem {
 	constructor(
 		private iosSim: any,
-		private $fs: IFileSystem,
-		private $logger: ILogger
+		protected $fs: IFileSystem,
+		protected $logger: ILogger
 	) {}
 
 	public async listFiles(devicePath: string): Promise<void> {

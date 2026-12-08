@@ -23,6 +23,12 @@ export const RSPACK_PLUGIN_NAME = "@nativescript/rspack";
 // and tells `@nativescript/vite` where via `NS_VITE_DIST_DIR`; the package's
 // own fallback (`.ns-vite-build`) only applies to standalone `vite` runs.
 export const VITE_DIST_FOLDER_NAME = ".ns-vite-build";
+/**
+ * Per-device file next to `bundle.mjs` that tells a Vite HMR app the dev
+ * server's origin and token. Never part of the shared platforms app folder:
+ * the origin differs between devices.
+ */
+export const DEV_SERVER_FILE_NAME = "dev-server.json";
 export const TNS_CORE_MODULES_WIDGETS_NAME = "tns-core-modules-widgets";
 export const UI_MOBILE_BASE_NAME = "@nativescript/ui-mobile-base";
 export const TNS_ANDROID_RUNTIME_NAME = "tns-android";
@@ -85,6 +91,8 @@ export const CONFIG_FILE_NAME_DISPLAY = "nativescript.config.(js|ts)";
 export const CONFIG_FILE_NAME_JS = "nativescript.config.js";
 export const CONFIG_FILE_NAME_TS = "nativescript.config.ts";
 export const DEPENDENCIES_JSON_NAME = "dependencies.json";
+export const GRADLE_FACTS_FILE_NAME = "nativescript-gradle.json";
+export const ANDROID_PLUGIN_MIRRORS_DIR_NAME = ".ns-plugins";
 export const APK_EXTENSION_NAME = ".apk";
 export const AAB_EXTENSION_NAME = ".aab";
 export const APKS_EXTENSION_NAME = ".apks";
@@ -257,6 +265,8 @@ export const FILES_CHANGE_EVENT_NAME = "filesChangeEvent";
 export const INITIAL_SYNC_EVENT_NAME = "initialSyncEvent";
 export const PREPARE_READY_EVENT_NAME = "prepareReadyEvent";
 export const BUNDLER_COMPILATION_COMPLETE = "bundlerCompilationComplete";
+/** Payload: `IBundlerAppRestartRequest`. */
+export const BUNDLER_APP_RESTART_REQUESTED = "bundlerAppRestartRequested";
 
 export class DebugCommandErrors {
 	public static UNABLE_TO_USE_FOR_DEVICE_AND_EMULATOR =

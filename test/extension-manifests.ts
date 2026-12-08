@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { ExtensibilityService } from "../lib/services/extensibility-service";
-import { Yok, getInjector, setGlobalInjector } from "../lib/common/yok";
+import { Yok, getRootInjector, setGlobalInjector } from "../lib/common/yok";
 import { LoggerStub } from "./stubs";
 import { clearReportedDeprecations } from "../lib/common/deprecation";
 import { CommandsDelimiters } from "../lib/common/constants";
@@ -13,6 +13,8 @@ import {
 	IExtensionData,
 } from "../lib/common/definitions/extensibility";
 import { IStringDictionary } from "../lib/common/declarations";
+import { runInInjectionContext } from "../lib/common/di";
+import { registerLazyCommand } from "../lib/common/services/command-definition-adapter";
 
 // Every assertion about registered commands goes through the per-test
 // injector: the service takes $injector as a constructor dependency. The
@@ -39,7 +41,7 @@ describe("extension manifests", () => {
 	beforeEach(() => {
 		profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-ext-manifest-"));
 		testInjector = getTestInjector();
-		previousProcessInjector = getInjector();
+		previousProcessInjector = getRootInjector();
 		setGlobalInjector(testInjector);
 		requiredPaths = [];
 		capture = (<any>global).__nsmCapture = {
@@ -137,6 +139,30 @@ describe("extension manifests", () => {
 		}
 		global.__nsmCapture.loadedModules.push(${JSON.stringify(marker)});
 		global.$injector.registerCommand(${JSON.stringify(commandName)}, TestCommand);`;
+
+	/**
+	 * A legacy-shape main module that registers a definition of its own, the
+	 * way an extension written against the CLI's helper does - through the
+	 * running CLI's copy of it, resolved by path because the fixture is written
+	 * outside the repo.
+	 */
+	const selfRegisteringModule = (commandName: string, marker: string): string =>
+		`const { registerCommand } = require(${JSON.stringify(
+			require.resolve("../lib/common/services/command-definition-adapter"),
+		)});
+		const { COMMAND_OWNER } = require(${JSON.stringify(
+			require.resolve("../lib/common/contracts/command-registry"),
+		)});
+		registerCommand({
+			name: ${JSON.stringify(commandName)},
+			params: "any",
+			run: (ctx) => {
+				global.__nsmCapture.executed.push({
+					marker: ${JSON.stringify(marker)},
+					owner: ctx.injector.get(COMMAND_OWNER, { optional: true }),
+				});
+			},
+		});`;
 
 	const getTestInjector = (): IInjector => {
 		const testInjector = new Yok();
@@ -347,6 +373,33 @@ describe("extension manifests", () => {
 			assert.include(getLogger(testInjector).traceOutput, DEPRECATION_API);
 			assert.isUndefined(extensionData.commands);
 		});
+
+		it("attributes a definition the main module registers to the extension", async () => {
+			const extensionName = "nsm-self-register-ext";
+			writeExtension(
+				extensionName,
+				{ commands: ["nsmselfreg"] },
+				{ "main.js": selfRegisteringModule("nsmselfreg", "self-run") },
+			);
+
+			const extensibilityService = resolveService(testInjector);
+			await extensibilityService.loadExtension(extensionName);
+
+			await testInjector.resolveCommand("nsmselfreg").execute([]);
+			assert.deepStrictEqual(capture.executed, [
+				{ marker: "self-run", owner: extensionName },
+			]);
+
+			assert.deepStrictEqual(
+				runInInjectionContext(testInjector, () =>
+					registerLazyCommand<any>("nsmselfreg", () => <any>null),
+				),
+				{
+					registered: false,
+					rejection: { reason: "claimed", owner: extensionName },
+				},
+			);
+		});
 	});
 
 	describe("getInstalledExtensionsData", () => {
@@ -470,7 +523,7 @@ describe("extension manifests", () => {
 			global.__nsmCapture.loadedModules.push(${JSON.stringify(marker)});
 			${exportAs} = defineCommand({
 				name: ${JSON.stringify(commandName)},
-				arguments: "any",
+				params: "any",
 				async run(ctx) {
 					global.__nsmCapture.executed.push({ marker: ${JSON.stringify(
 						marker,
@@ -968,6 +1021,53 @@ describe("extension manifests", () => {
 			]);
 			assert.isOk(testInjector.resolveCommand("nsmdefaults|*default"));
 			assert.deepEqual(capture.loadedModules, ["defaults-default"]);
+		});
+	});
+
+	describe("scoped extensions", () => {
+		it("loads an installed scoped extension lazily without reinstalling", async () => {
+			const extensionName = "@nsm/scoped-ext";
+			const contractsPath = require.resolve("../lib/contracts");
+			writeExtension(
+				extensionName,
+				{ commands: { "nsmscoped|run": "./dist/run.js" } },
+				{
+					"main.js": mainModule("scoped-main"),
+					"dist/run.js": `const { defineCommand } = require(${JSON.stringify(contractsPath)});
+						global.__nsmCapture.loadedModules.push("scoped-run");
+						module.exports = defineCommand({
+							name: "nsmscoped|run",
+							params: "any",
+							async run(ctx) {
+								global.__nsmCapture.executed.push({ marker: "scoped-run", args: ctx.args });
+							},
+						});`,
+				},
+			);
+
+			let installCalled = false;
+			testInjector.register("packageManager", {
+				install: async () => {
+					installCalled = true;
+					throw new Error("should not reinstall an installed scoped extension");
+				},
+			});
+
+			const extensibilityService = resolveService(testInjector);
+			const data = await extensibilityService.loadExtension(extensionName);
+
+			assert.isFalse(installCalled);
+			assert.equal(data.extensionName, extensionName);
+			assert.deepEqual(capture.loadedModules, []);
+
+			const command = testInjector.resolveCommand("nsmscoped|run");
+			assert.isOk(command);
+			assert.deepEqual(capture.loadedModules, ["scoped-run"]);
+
+			await command.execute(["ok"]);
+			assert.deepEqual(capture.executed, [
+				{ marker: "scoped-run", args: ["ok"] },
+			]);
 		});
 	});
 });

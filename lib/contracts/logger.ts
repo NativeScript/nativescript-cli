@@ -1,9 +1,9 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 
 /**
  * Writes the CLI's output, filtered by the configured log level.
  */
-@Contract({ name: "logger" })
+@LegacyContract({ name: "logger" })
 export abstract class Logger {
 	abstract initialize(opts?: ILoggerOptions): void;
 

@@ -3,7 +3,7 @@ import * as semver from "semver";
 import * as constants from "../constants";
 import { globSync, GlobOptions } from "glob";
 import * as _ from "lodash";
-import simpleGit, { SimpleGit } from "simple-git";
+import { simpleGit, SimpleGit } from "simple-git";
 import { UpdateControllerBase } from "./update-controller-base";
 import { fromWindowsRelativePathToUnix, getHash } from "../common/helpers";
 import {

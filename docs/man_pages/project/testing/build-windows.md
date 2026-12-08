@@ -15,7 +15,7 @@ Builds the project for Windows. A debug build produces the app layout in `platfo
 
 Usage | Synopsis
 ---|---
-General | `$ ns build windows [--release [--certificate <File Path> --certificate-password <Password>] [--certificate-thumbprint <Thumbprint>] [--store-upload] [--msixbundle]] [--arch <Architecture>] [--copy-to <File Path>] [--env.*]`
+General | `$ ns build windows [--release [--certificate <File Path> --certificate-password <Password>] [--certificate-thumbprint <Thumbprint>] [--store-upload] [--msix-bundle]] [--arch <Architecture>] [--copy-to <File Path>] [--env.*]`
 
 ### Options
 
@@ -24,7 +24,7 @@ General | `$ ns build windows [--release [--certificate <File Path> --certificat
 * `--certificate-password` - Provides the password for the certificate specified with `--certificate`.
 * `--certificate-thumbprint` - Signs the release MSIX using an already-installed certificate identified by its thumbprint, instead of a `.pfx` file. Used together with `--release`. Takes precedence over `--certificate`.
 * `--store-upload` - When set with `--release`, produces an unsigned `.msixupload` bundle for submission to the Microsoft Store (the Store re-signs it). No local certificate is required.
-* `--msixbundle` - When set with `--release`, produces an MSIX bundle (`.msixbundle`). Implied by `--store-upload`.
+* `--msix-bundle` (or `--msixbundle`) - When set with `--release`, produces an MSIX bundle (`.msixbundle`). Implied by `--store-upload`.
 * `--arch` - Sets the target architecture for the build (for example `x64`, `arm64`). Defaults to `x64`.
 * `--copy-to` - Specifies the file path where the built package will be copied. If it points to a non-existent directory path, it will be created. If the specified value is an existing directory, the original file name will be used.
 * `--env.*` - Specifies additional flags that the bundler may process. Can be passed multiple times. Supported additional flags:

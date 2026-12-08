@@ -112,6 +112,11 @@ export class ErrorsStub implements IErrors {
 		return action();
 	}
 
+	async reportCommandError(
+		error: any,
+		printHelpCommand: () => Promise<void>,
+	): Promise<void> {}
+
 	executeAction(action: Function): any {
 		return action();
 	}
@@ -227,6 +232,18 @@ export class DeviceLogProviderStub
 		this.logger.info(line, platform, deviceIdentifier, {
 			[LoggerConfigData.skipNewLine]: true,
 		});
+	}
+
+	logEntry(
+		entry: Mobile.IiOSLogEntry,
+		platform: string,
+		deviceIdentifier: string,
+	): void {
+		this.logData(entry.message, platform, deviceIdentifier);
+	}
+
+	getProjectNameForDevice(deviceIdentifier: string): string {
+		return this.currentDeviceProjectNames[deviceIdentifier];
 	}
 
 	setLogLevel(level: string, deviceIdentifier?: string): void {}

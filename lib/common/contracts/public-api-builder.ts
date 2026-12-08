@@ -5,7 +5,7 @@ import { Contract } from "../di/contract";
  * `require('nativescript')`. Bound by the compatibility constraints of the
  * published library surface; do not add new entries through it.
  */
-@Contract({ name: "publicApiBuilder" })
+@Contract()
 export abstract class PublicApiBuilder {
 	abstract requirePublic(names: string | string[], file: string): void;
 	abstract requirePublicClass(names: string | string[], file: string): void;

@@ -13,6 +13,7 @@ import {
 } from "../../definitions/platform";
 import { IAnalyticsService, IFileSystem } from "../../common/declarations";
 import { injector } from "../../common/yok";
+import { isIOSMacDevice } from "../../common/mobile/ios/mac/ios-mac-constants";
 
 export class DeviceInstallAppService implements IDeviceInstallAppService {
 	constructor(
@@ -96,11 +97,12 @@ export class DeviceInstallAppService implements IDeviceInstallAppService {
 		device: Mobile.IDevice,
 		buildData: IBuildData,
 		packageFile?: string,
-	): Promise<void> {
+	): Promise<boolean> {
 		const shouldInstall = await this.shouldInstall(device, buildData);
 		if (shouldInstall) {
 			await this.installOnDevice(device, buildData, packageFile);
 		}
+		return shouldInstall;
 	}
 
 	public async shouldInstall(
@@ -139,7 +141,11 @@ export class DeviceInstallAppService implements IDeviceInstallAppService {
 			await this.$buildInfoFileService.getDeviceBuildInfo(device, projectData);
 		const localBuildInfo = this.$buildInfoFileService.getLocalBuildInfo(
 			platformData,
-			{ ...buildData, buildForDevice: !device.isEmulator },
+			{
+				...buildData,
+				buildForDevice: !device.isEmulator,
+				buildForMac: isIOSMacDevice(device),
+			},
 		);
 
 		return (

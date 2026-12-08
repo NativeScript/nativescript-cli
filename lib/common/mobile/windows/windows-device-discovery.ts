@@ -27,9 +27,9 @@ export class WindowsDeviceDiscovery
 		}
 
 		if (!this._deviceAdded) {
-			this._deviceAdded = true;
 			const device = this.$injector.resolve<WindowsDevice>(WindowsDevice);
 			this.addDevice(device);
+			this._deviceAdded = true;
 		}
 	}
 }

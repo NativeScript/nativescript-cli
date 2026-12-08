@@ -10,9 +10,12 @@ import {
 	CONFIG_FILE_NAME_TS,
 	AssetConstants,
 	ProjectTypes,
+	PlatformTypes,
 } from "../../lib/constants";
 import { DevicePlatformsConstants } from "../../lib/common/mobile/device-platforms-constants";
 import { basename, join } from "path";
+import * as nodeFs from "fs";
+import { tmpdir } from "os";
 import { FileSystem } from "../../lib/common/file-system";
 import { regExpEscape } from "../../lib/common/helpers";
 import {
@@ -802,6 +805,91 @@ describe("projectDataService", () => {
 			const appExecutableFiles =
 				projectDataService.getAppExecutableFiles("projectDir");
 			assert.deepStrictEqual(appExecutableFiles, testCase.expectedResult);
+		});
+	});
+
+	describe("getRuntimePackage", () => {
+		let projectDir: string;
+
+		beforeEach(() => {
+			projectDir = nodeFs.mkdtempSync(join(tmpdir(), "ns-runtime-pkg-"));
+		});
+
+		afterEach(() => {
+			nodeFs.rmSync(projectDir, { recursive: true, force: true });
+		});
+
+		const writeInstalledRuntime = (version: string) => {
+			const runtimeDir = join(
+				projectDir,
+				"node_modules",
+				"@nativescript",
+				"android",
+			);
+			nodeFs.mkdirSync(runtimeDir, { recursive: true });
+			nodeFs.writeFileSync(
+				join(runtimeDir, PACKAGE_JSON_FILE_NAME),
+				JSON.stringify({ name: "@nativescript/android", version }),
+			);
+		};
+
+		it("reflects the runtime installed in node_modules after it changes", () => {
+			const testInjector = createTestInjector();
+			testInjector.register("pluginsService", {
+				getDependenciesFromPackageJson: () => ({
+					dependencies: [] as { name: string; version: string }[],
+					devDependencies: [
+						{ name: "@nativescript/android", version: "^9.2.0" },
+					],
+				}),
+			});
+			const fs = testInjector.resolve<IFileSystem>("fs");
+			fs.readJson = (filePath: string): any =>
+				basename(filePath) === PACKAGE_JSON_FILE_NAME &&
+				nodeFs.existsSync(filePath)
+					? JSON.parse(nodeFs.readFileSync(filePath, "utf8"))
+					: null;
+
+			const projectDataService =
+				testInjector.resolve<IProjectDataService>("projectDataService");
+
+			writeInstalledRuntime("9.1.3");
+			assert.strictEqual(
+				projectDataService.getRuntimePackage(projectDir, PlatformTypes.android)
+					.version,
+				"9.1.3",
+			);
+
+			writeInstalledRuntime("9.2.0");
+			assert.strictEqual(
+				projectDataService.getRuntimePackage(projectDir, PlatformTypes.android)
+					.version,
+				"9.2.0",
+			);
+		});
+
+		it("never reads a legacy iOS runtime declaration for Windows", () => {
+			const testInjector = createTestInjector();
+			testInjector.register("pluginsService", {
+				getDependenciesFromPackageJson: () => ({
+					dependencies: [] as { name: string; version: string }[],
+					devDependencies: [
+						{ name: "@nativescript/windows", version: "1.0.0" },
+					],
+				}),
+			});
+			const fs = testInjector.resolve<IFileSystem>("fs");
+			fs.readJson = (): any => ({
+				nativescript: { "tns-ios": { version: "6.5.0" } },
+			});
+
+			const projectDataService =
+				testInjector.resolve<IProjectDataService>("projectDataService");
+
+			assert.deepStrictEqual(
+				projectDataService.getRuntimePackage(projectDir, PlatformTypes.windows),
+				{ name: "@nativescript/windows", version: "1.0.0" },
+			);
 		});
 	});
 });
