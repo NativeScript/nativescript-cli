@@ -232,7 +232,15 @@ export class LinuxProjectService
 	): Promise<void> {
 		const release = !!buildConfig?.release;
 		const arch = this.arch();
-		const runtimeDir = path.join(projectRoot, "runtime", arch);
+		// The installed package's runtime, so upgrading it needs no `ns platform clean linux`.
+		const installed = path.join(
+			this.frameworkDir(projectData),
+			"runtime",
+			arch,
+		);
+		const runtimeDir = this.$fs.exists(path.join(installed, "ns-linux"))
+			? installed
+			: path.join(projectRoot, "runtime", arch);
 		const runtime = path.join(runtimeDir, "ns-linux");
 		if (!this.$fs.exists(runtime)) {
 			throw new Error(
@@ -566,16 +574,16 @@ export class LinuxProjectService
 
 	/** Typings of the SDK C APIs (`index.d.ts` references the GUI modules). */
 	public sdkTypingsDir(projectData: IProjectData): string {
-		return path.join(
-			this.toolsDir(projectData, this.arch()),
-			"..",
-			"..",
-			"typings",
-		);
+		return path.join(this.frameworkDir(projectData), "typings");
 	}
 
 	/** Build tools (metadata generator, filter) stay in the runtime package. */
 	private toolsDir(projectData: IProjectData, arch: string): string {
+		return path.join(this.frameworkDir(projectData), "tools", arch);
+	}
+
+	/** The installed runtime package's `framework` folder. */
+	private frameworkDir(projectData: IProjectData): string {
 		const runtimePackage = this.$projectDataService.getRuntimePackage(
 			projectData.projectDir,
 			constants.PlatformTypes.linux,
@@ -585,8 +593,6 @@ export class LinuxProjectService
 			constants.NODE_MODULES_FOLDER_NAME,
 			runtimePackage.name,
 			"framework",
-			"tools",
-			arch,
 		);
 	}
 
