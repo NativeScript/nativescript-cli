@@ -2,7 +2,10 @@ import { annotate } from "../helpers";
 import { getContractName } from "./contract";
 import { resolveForwardRef } from "./forward-ref";
 import { runInInjectionContext } from "./inject";
-import { getInjectionTokenName } from "./injection-token";
+import {
+	getInjectionTokenFactory,
+	getInjectionTokenName,
+} from "./injection-token";
 import { normalizeProvider } from "./providers";
 import type {
 	InternalProvider,
@@ -93,7 +96,8 @@ export class Injector {
 			throw new Error("inject options cannot combine self and skipSelf");
 		}
 		token = resolveForwardRef(token);
-		const found = this.findRecord(token, options);
+		const found =
+			this.findRecord(token, options) || this.selfProvided(token, options);
 		if (!found) {
 			if (options && options.optional) {
 				return null;
@@ -202,7 +206,10 @@ export class Injector {
 	}
 
 	public has(token: ProviderToken): boolean {
-		return !!this.findRecord(token);
+		return (
+			!!this.findRecord(token) ||
+			!!getInjectionTokenFactory(resolveForwardRef(token))
+		);
 	}
 
 	/**
@@ -349,6 +356,30 @@ export class Injector {
 		return this.parent ? this.parent.findRecord(token) : undefined;
 	}
 
+	/**
+	 * A token with a factory of its own is registered at the root the first
+	 * time it is resolved without a provider, so every injector of the tree
+	 * shares one value whichever of them asked first.
+	 */
+	private selfProvided(
+		token: ProviderToken,
+		options?: InjectOptions,
+	): { record: IProviderRecord; owner: Injector } | undefined {
+		const factory = getInjectionTokenFactory(token);
+		const outOfReach =
+			options &&
+			(options.self ? this.parent : options.skipSelf && !this.parent);
+		if (!factory || outOfReach) {
+			return undefined;
+		}
+		let root: Injector = this;
+		while (root.parent) {
+			root = root.parent;
+		}
+		root.register({ provide: token, useFactory: factory });
+		return { record: root.findRecordLocal(token), owner: root };
+	}
+
 	private instantiate(
 		record: IProviderRecord,
 		ctorArguments?: { [key: string]: any },
@@ -466,6 +497,9 @@ function displayNameOf(token: ProviderToken): string {
 	const injectionTokenName = getInjectionTokenName(token);
 	if (injectionTokenName !== undefined) {
 		return `InjectionToken(${injectionTokenName})`;
+	}
+	if (typeof token === "object") {
+		return String(token);
 	}
 	return (
 		getContractName(token) || (<Function>token).name || "<anonymous class>"

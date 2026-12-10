@@ -4,12 +4,14 @@ import {
 	inject,
 	runInInjectionContext,
 	Contract,
+	LegacyContract,
+	getContractName,
 	InjectionToken,
 	provide,
 	forwardRef,
 } from "../lib/common/di";
 
-@Contract({ name: "diTestGreeter" })
+@LegacyContract({ name: "diTestGreeter" })
 abstract class Greeter {
 	abstract greet(): string;
 }
@@ -20,10 +22,90 @@ class GreeterImpl extends Greeter {
 	}
 }
 
-@Contract({ name: "diTestDevice" })
+@LegacyContract({ name: "diTestDevice" })
 abstract class Device {
 	abstract id: string;
 }
+
+describe("di: injection tokens with a factory", () => {
+	it("provide themselves, once, for the whole tree", () => {
+		let built = 0;
+		const token = new InjectionToken<object>({
+			factory: () => ({ id: ++built }),
+		});
+		const root = new Injector();
+
+		assert.isTrue(root.has(token));
+		const value = root.createChild().createChild().get(token);
+		assert.strictEqual(root.get(token), value);
+		assert.strictEqual(built, 1);
+	});
+
+	it("run the factory against the root, whichever injector asked", () => {
+		const NAME = new InjectionToken<string>("diTestFactoryName");
+		const token = new InjectionToken<string>({ factory: () => inject(NAME) });
+		const root = new Injector([{ provide: NAME, useValue: "root" }]);
+		const child = root.createChild([{ provide: NAME, useValue: "child" }]);
+
+		assert.strictEqual(child.get(token), "root");
+	});
+
+	it("give way to a provider, at the root or in a child", () => {
+		const token = new InjectionToken<string>({ factory: () => "factory" });
+		const root = new Injector([{ provide: token, useValue: "root" }]);
+		const child = root.createChild([{ provide: token, useValue: "child" }]);
+
+		assert.strictEqual(root.get(token), "root");
+		assert.strictEqual(child.get(token), "child");
+	});
+
+	it("respect self and skipSelf", () => {
+		const token = new InjectionToken<string>({ factory: () => "factory" });
+		const root = new Injector();
+		const child = root.createChild();
+
+		assert.isNull(child.get(token, { self: true, optional: true }));
+		assert.isNull(root.get(token, { skipSelf: true, optional: true }));
+		assert.strictEqual(root.get(token, { self: true }), "factory");
+		assert.strictEqual(child.get(token, { skipSelf: true }), "factory");
+	});
+
+	it("keep a description as a registry name", () => {
+		const token = new InjectionToken<string>("diTestFactoryNamed", {
+			factory: () => "factory",
+		});
+		const root = new Injector();
+
+		assert.strictEqual(root.get(token), "factory");
+		assert.strictEqual(root.get("$diTestFactoryNamed"), "factory");
+	});
+
+	it("may be retried after a factory that threw", () => {
+		let fail = true;
+		const token = new InjectionToken<string>({
+			factory: () => {
+				if (fail) {
+					throw new Error("not yet");
+				}
+				return "built";
+			},
+		});
+		const root = new Injector();
+
+		assert.throws(() => root.get(token), "not yet");
+		fail = false;
+		assert.strictEqual(root.get(token), "built");
+	});
+
+	it("are told apart without names, and reported as tokens", () => {
+		const first = new InjectionToken<string>();
+		const second = new InjectionToken<string>();
+		const root = new Injector([{ provide: first, useValue: "first" }]);
+
+		assert.strictEqual(root.get(first), "first");
+		assert.throws(() => root.get(second), "unable to resolve InjectionToken");
+	});
+});
 
 describe("di: tokens and resolution", () => {
 	it("resolves one singleton via the class, the name, and the $-prefixed name", () => {
@@ -41,9 +123,64 @@ describe("di: tokens and resolution", () => {
 		assert.throws(() => injector.get(<any>GreeterImpl), /unable to resolve/);
 	});
 
+	describe("contracts without a name", () => {
+		it("resolve by the class only", () => {
+			@Contract()
+			abstract class Unnamed {}
+			class UnnamedImpl extends Unnamed {}
+			const injector = new Injector([provide(Unnamed, UnnamedImpl)]);
+
+			assert.instanceOf(injector.get(Unnamed), UnnamedImpl);
+			assert.isUndefined(getContractName(Unnamed));
+			assert.isFalse(injector.has("Unnamed"));
+		});
+
+		it("stay distinct when two classes share a class name", () => {
+			const declare = () => {
+				@Contract()
+				abstract class SameName {}
+				return SameName;
+			};
+			const first = declare();
+			const second = declare();
+			const injector = new Injector([
+				{ provide: first, useValue: "first" },
+				{ provide: second, useValue: "second" },
+			]);
+
+			assert.strictEqual(injector.get(first), <any>"first");
+			assert.strictEqual(injector.get(second), <any>"second");
+		});
+
+		it("name the class when unresolvable", () => {
+			@Contract()
+			abstract class Unregistered {}
+
+			assert.throws(
+				() => new Injector().get(Unregistered),
+				"unable to resolve Unregistered",
+			);
+		});
+	});
+
+	it("still names a contract declared with the deprecated Contract({ name })", () => {
+		@Contract({ name: "diTestDeprecatedForm" })
+		abstract class DeprecatedForm {}
+		class DeprecatedFormImpl extends DeprecatedForm {}
+		const injector = new Injector([
+			provide(DeprecatedForm, DeprecatedFormImpl),
+		]);
+
+		assert.equal(getContractName(DeprecatedForm), "diTestDeprecatedForm");
+		assert.strictEqual(
+			injector.get("diTestDeprecatedForm"),
+			injector.get(DeprecatedForm),
+		);
+	});
+
 	it("throws on a duplicate contract name at declaration time", () => {
 		assert.throws(() => {
-			@Contract({ name: "diTestGreeter" })
+			@LegacyContract({ name: "diTestGreeter" })
 			abstract class Duplicate {}
 			void Duplicate;
 		}, /already used/);
@@ -183,7 +320,7 @@ describe("di: InjectionToken", () => {
 
 	it("throws when a contract name collides with a token description", () => {
 		assert.throws(() => {
-			@Contract({ name: "diTestModuleToken" })
+			@LegacyContract({ name: "diTestModuleToken" })
 			abstract class Collides {}
 			void Collides;
 		}, /already used by an injection token/);

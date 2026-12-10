@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type * as child_process from "child_process";
 import type {
 	IExecOptions,
@@ -9,7 +9,7 @@ import type {
 /**
  * Promise-based wrapper around Node's `child_process` module.
  */
-@Contract({ name: "childProcess" })
+@LegacyContract({ name: "childProcess" })
 export abstract class ChildProcess {
 	abstract exec(
 		command: string,

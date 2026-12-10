@@ -19,6 +19,10 @@ import { ProjectDataService } from "../lib/services/project-data-service";
 import { ProjectFilesManager } from "../lib/common/services/project-files-manager";
 import { ResourceLoader } from "../lib/common/resource-loader";
 import { PluginsService } from "../lib/services/plugins-service";
+import { provide } from "../lib/common/di";
+import { NativeFileHashesMemo } from "../lib/contracts/internal/native-file-hashes-memo";
+import { NativeFileHashesMemoImpl } from "../lib/services/native-file-hashes-memo";
+import { AndroidPluginMirrorService } from "../lib/contracts/internal/android-plugin-mirror-service";
 import { addPluginCommandDefinition } from "../lib/commands/plugin/add-plugin";
 import { registerCommand } from "../lib/common/services/command-definition-adapter";
 import { MessagesService } from "../lib/common/services/messages-service";
@@ -179,6 +183,10 @@ function createTestInjector() {
 	testInjector.register(
 		"androidPluginBuildService",
 		stubs.AndroidPluginBuildServiceStub,
+	);
+	testInjector.register({ provide: AndroidPluginMirrorService, useValue: {} });
+	testInjector.register(
+		provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
 	);
 	testInjector.register("analyticsSettingsService", {});
 	testInjector.register(
@@ -701,6 +709,7 @@ describe("Plugins service", () => {
 				pluginsService: null,
 				isPreparePluginNativeCodeCalled: false,
 				dataPassedToWriteJson: null,
+				hashedFiles: [],
 			};
 
 			const unitTestsInjector = new Yok();
@@ -733,11 +742,13 @@ describe("Plugins service", () => {
 					oldPluginNativeHashes: IStringDictionary,
 					currentPluginNativeHashes: IStringDictionary,
 				) => !!opts.hasChangesInShasums,
-				generateHashes: async (files: string[]): Promise<IStringDictionary> =>
-					testData.isPreparePluginNativeCodeCalled &&
-					opts.pluginHashesAfterPrepare
+				generateHashes: async (files: string[]): Promise<IStringDictionary> => {
+					testData.hashedFiles.push(files);
+					return testData.isPreparePluginNativeCodeCalled &&
+						opts.pluginHashesAfterPrepare
 						? opts.pluginHashesAfterPrepare
-						: pluginHashes,
+						: pluginHashes;
+				},
 			});
 
 			unitTestsInjector.register("fs", {
@@ -773,10 +784,14 @@ describe("Plugins service", () => {
 			);
 			unitTestsInjector.register("nodeModulesDependenciesBuilder", {});
 			unitTestsInjector.register("tempService", stubs.TempServiceStub);
+			unitTestsInjector.register(
+				provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+			);
 
 			const pluginsService: PluginsService =
 				unitTestsInjector.resolve(PluginsService);
 			testData.pluginsService = pluginsService;
+			testData.memo = unitTestsInjector.get(NativeFileHashesMemo);
 			testData.pluginData = samplePluginData;
 			return testData;
 		};
@@ -830,6 +845,21 @@ describe("Plugins service", () => {
 			});
 		});
 
+		it("reuses hashes remembered earlier in the prepare only before preparing the plugin", async () => {
+			const testData = setupTest({ hasPluginPlatformsDir: true });
+			testData.memo.remember("some_file", "remembered");
+
+			await testData.pluginsService.preparePluginNativeCode({
+				pluginData: testData.pluginData,
+				platform,
+				projectData,
+			});
+
+			assert.isTrue(testData.isPreparePluginNativeCodeCalled);
+			assert.deepStrictEqual(testData.hashedFiles, [[], ["some_file"]]);
+			assert.isUndefined(testData.memo.take("some_file"));
+		});
+
 		it("does not prepare the files when plugin has platforms dir and files have not changed since then", async () => {
 			const testData = setupTest({
 				hasChangesInShasums: false,
@@ -866,6 +896,9 @@ describe("Plugins service", () => {
 		);
 		unitTestsInjector.register("nodeModulesDependenciesBuilder", {});
 		unitTestsInjector.register("tempService", stubs.TempServiceStub);
+		unitTestsInjector.register(
+			provide(NativeFileHashesMemo, NativeFileHashesMemoImpl),
+		);
 		return unitTestsInjector;
 	};
 

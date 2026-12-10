@@ -1,11 +1,11 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { ISpawnResult } from "../common/declarations";
 import type { IOptions } from "../declarations";
 
 /**
  * Verifies the host OS configuration — the code behind `ns doctor`.
  */
-@Contract({ name: "doctorService" })
+@LegacyContract({ name: "doctorService" })
 export abstract class DoctorService {
 	/**
 	 * Verifies the host OS configuration and prints warnings to the users.

@@ -39,7 +39,8 @@ import {
 } from "./stubs";
 import { xcode } from "../lib/node/xcode";
 import { mkdtempSync } from "fs";
-import { tmpdir } from "os";
+import { tmpdir, userInfo } from "os";
+import * as plist from "plist";
 import * as path from "path";
 import { CocoaPodsPlatformManager } from "../lib/services/cocoapods-platform-manager";
 import { XcodebuildService } from "../lib/services/ios/xcodebuild-service";
@@ -126,6 +127,7 @@ function createTestInjector(
 	testInjector.register("devicesService", DevicesService);
 	testInjector.register("iOSDeviceDiscovery", IOSDeviceDiscovery);
 	testInjector.register("iOSSimulatorDiscovery", IOSSimulatorDiscoveryMock);
+	testInjector.register("iOSMacDeviceDiscovery", IOSSimulatorDiscoveryMock);
 	testInjector.register("iOSSimResolver", {});
 	testInjector.register("androidDeviceDiscovery", AndroidDeviceDiscovery);
 	testInjector.register("messages", Messages);
@@ -406,6 +408,9 @@ describeOnMacOS("Cocoapods support", () => {
 			const projectPath = mkdtempSync(path.join(tmpdir(), `${projectName}-`));
 
 			const testInjector = createTestInjector(projectPath, projectName);
+			// Keeps the expected Podfile to the plugin's own section.
+			testInjector.resolve("iOSProjectService").getCompilationCacheSettings =
+				(): null => null;
 			const fs: IFileSystem = testInjector.resolve("fs");
 
 			const packageJsonData = {
@@ -516,6 +521,9 @@ describeOnMacOS("Cocoapods support", () => {
 			const projectPath = mkdtempSync(path.join(tmpdir(), `${projectName}-`));
 
 			const testInjector = createTestInjector(projectPath, projectName);
+			// Keeps the expected Podfile to the plugin's own section.
+			testInjector.resolve("iOSProjectService").getCompilationCacheSettings =
+				(): null => null;
 			const fs: IFileSystem = testInjector.resolve("fs");
 
 			const packageJsonData = {
@@ -1392,7 +1400,7 @@ describeOnMacOS("Merge Project XCConfig files", () => {
 		});
 	});
 
-	it("creates empty plugins-<config>.xcconfig in case there are no build.xcconfig in App_Resources and in plugins", async () => {
+	it("creates plugins-<config>.xcconfig with only the compilation cache settings when there are no build.xcconfig in App_Resources and in plugins", async () => {
 		await (<any>iOSProjectService).mergeProjectXcconfigFiles(projectData);
 
 		const destinationFilePaths =
@@ -1403,9 +1411,48 @@ describeOnMacOS("Merge Project XCConfig files", () => {
 				fs.exists(destinationFilePath),
 				`Target build xcconfig ${destinationFilePath} is missing.`,
 			);
-			const content = fs.readFile(destinationFilePath).toString();
-			assert.equal(content, "");
+			assert.equal(
+				xcconfigService.readPropertyValue(
+					destinationFilePath,
+					"COMPILATION_CACHE_ENABLE_CACHING",
+				),
+				"YES",
+			);
+			assert.equal(
+				xcconfigService.readPropertyValue(
+					destinationFilePath,
+					"COMPILATION_CACHE_CAS_PATH",
+				),
+				path.join(
+					projectData.platformsDir,
+					".cache",
+					"ios",
+					"CompilationCache",
+				),
+			);
 		});
+	});
+
+	it("lets the app's build.xcconfig turn compilation caching off", async () => {
+		fs.writeFile(
+			appResourcesXcconfigPath,
+			"COMPILATION_CACHE_ENABLE_CACHING = NO",
+		);
+
+		await (<any>iOSProjectService).mergeProjectXcconfigFiles(projectData);
+
+		_.each(
+			xcconfigService.getPluginsXcconfigFilePaths(projectRoot),
+			(destinationFilePath) => {
+				assert.equal(
+					xcconfigService.readPropertyValue(
+						destinationFilePath,
+						"COMPILATION_CACHE_ENABLE_CACHING",
+					),
+					"NO",
+				);
+			},
+		);
 	});
 });
 
@@ -1439,6 +1486,279 @@ describe("handleNativeDependenciesChange", () => {
 			"podInstall",
 			"podMerge",
 		]);
+	});
+});
+
+describe("workspace DerivedData location", () => {
+	const projectName = "myTestProjectName";
+	const settingsFile = (workspacePath: string) =>
+		path.join(
+			workspacePath,
+			"xcuserdata",
+			`${userInfo().username}.xcuserdatad`,
+			"WorkspaceSettings.xcsettings",
+		);
+
+	function setup() {
+		const dir = mkdtempSync(path.join(tmpdir(), "derivedDataLocation-"));
+		const testInjector = createTestInjector(dir, projectName);
+		const iOSProjectService = testInjector.resolve("iOSProjectService");
+		const projectData = testInjector.resolve("projectData");
+		const platformData = iOSProjectService.getPlatformData(projectData);
+		const fs: IFileSystem = testInjector.resolve("fs");
+		const xcodeprojPath = path.join(
+			platformData.projectRoot,
+			`${projectName}.xcodeproj`,
+		);
+		fs.createDirectory(xcodeprojPath);
+		const writeSettings = () =>
+			iOSProjectService.ensureWorkspaceDerivedDataLocation(
+				projectData,
+				platformData,
+			);
+		return { fs, platformData, xcodeprojPath, writeSettings };
+	}
+
+	it("points the project and pods workspaces at the CLI's DerivedData folder", () => {
+		const { fs, platformData, xcodeprojPath, writeSettings } = setup();
+		const podsWorkspacePath = path.join(
+			platformData.projectRoot,
+			`${projectName}.xcworkspace`,
+		);
+		fs.createDirectory(podsWorkspacePath);
+
+		writeSettings();
+
+		const projectWorkspacePath = path.join(
+			xcodeprojPath,
+			"project.xcworkspace",
+		);
+		assert.isTrue(
+			fs.exists(path.join(projectWorkspacePath, "contents.xcworkspacedata")),
+		);
+		for (const workspacePath of [projectWorkspacePath, podsWorkspacePath]) {
+			assert.deepStrictEqual(
+				plist.parse(fs.readText(settingsFile(workspacePath))),
+				{
+					DerivedDataLocationStyle: "WorkspaceRelativePath",
+					DerivedDataCustomLocation: path.join("build", "DerivedData"),
+				},
+			);
+		}
+	});
+
+	it("keeps other workspace settings", () => {
+		const { fs, xcodeprojPath, writeSettings } = setup();
+		const file = settingsFile(path.join(xcodeprojPath, "project.xcworkspace"));
+		fs.writeFile(
+			file,
+			plist.build({
+				DerivedDataLocationStyle: "Default",
+				ShowSharedSchemesAutomaticallyEnabled: true,
+			}),
+		);
+
+		writeSettings();
+
+		assert.deepStrictEqual(plist.parse(fs.readText(file)), {
+			DerivedDataLocationStyle: "WorkspaceRelativePath",
+			DerivedDataCustomLocation: path.join("build", "DerivedData"),
+			ShowSharedSchemesAutomaticallyEnabled: true,
+		});
+	});
+});
+
+describe("embed metadata linker flag", () => {
+	const projectName = "embedHost";
+	const targetName = "TNSBlank";
+
+	/**
+	 * A host project with a real pbxproj (test/files/project.pbxproj), wired so
+	 * the service reads and writes that file instead of a mock.
+	 */
+	function setup() {
+		const projectPath = mkdtempSync(
+			path.join(tmpdir(), "embedMetadataProject-"),
+		);
+		const hostProjectPath = mkdtempSync(
+			path.join(tmpdir(), "embedMetadataHost-"),
+		);
+		const pbxProjPath = path.join(
+			hostProjectPath,
+			`${targetName}.xcodeproj`,
+			"project.pbxproj",
+		);
+		require("fs").mkdirSync(path.dirname(pbxProjPath), { recursive: true });
+		require("fs").copyFileSync(
+			path.join(__dirname, "files", "project.pbxproj"),
+			pbxProjPath,
+		);
+
+		const testInjector = createTestInjector(projectPath, projectName, xcode);
+		const iOSProjectService: IOSProjectService =
+			testInjector.resolve("iOSProjectService");
+		(<any>testInjector.resolve("options")).hostProjectPath = hostProjectPath;
+
+		// `--hostProjectPath` moves the platform root into the host project.
+		iOSProjectService.getPlatformData(testInjector.resolve("projectData"));
+		testInjector.resolve("xcprojService").findXcodeProject = () =>
+			path.dirname(pbxProjPath);
+
+		const flagsOfTarget = (): any[] => {
+			const project = new xcode.project(pbxProjPath);
+			project.parseSync();
+			const configurations = project.pbxXCBuildConfigurationSection();
+			return Object.keys(configurations)
+				.filter((key) => !/_comment$/.test(key))
+				.map((key) => configurations[key].buildSettings)
+				.filter(
+					(buildSettings: any) =>
+						buildSettings && buildSettings.PRODUCT_NAME === targetName,
+				)
+				.map((buildSettings: any) => buildSettings.OTHER_LDFLAGS);
+		};
+
+		const seedFlags = (entries: string[]) => {
+			const project = new xcode.project(pbxProjPath);
+			project.parseSync();
+			const configurations = project.pbxXCBuildConfigurationSection();
+			for (const key of Object.keys(configurations)) {
+				if (/_comment$/.test(key)) {
+					continue;
+				}
+				const buildSettings = configurations[key].buildSettings;
+				if (buildSettings && buildSettings.PRODUCT_NAME === targetName) {
+					buildSettings.OTHER_LDFLAGS = entries;
+				}
+			}
+			require("fs").writeFileSync(pbxProjPath, project.writeSync({}));
+		};
+
+		const prepare = () =>
+			iOSProjectService.prepareProject(
+				testInjector.resolve("projectData"),
+				<any>{},
+			);
+
+		return { prepare, flagsOfTarget, seedFlags, projectName };
+	}
+
+	const metadataDirectives = (flags: any): string[] =>
+		(Array.isArray(flags) ? flags : [flags])
+			.filter((entry: any) => typeof entry === "string")
+			.filter((entry: string) => entry.includes("__TNSMetadata"));
+
+	it("keeps a single metadata directive no matter how often embed runs", async () => {
+		const { prepare, flagsOfTarget, projectName } = setup();
+
+		await prepare();
+		await prepare();
+		await prepare();
+
+		const configurations = flagsOfTarget();
+		assert.isNotEmpty(configurations);
+		for (const flags of configurations) {
+			const directives = metadataDirectives(flags);
+			assert.lengthOf(
+				directives,
+				1,
+				`expected one metadata directive, got ${JSON.stringify(flags)}`,
+			);
+			assert.include(directives[0], `${projectName}/metadata-arm64.bin`);
+		}
+	});
+
+	it("replaces duplicates left by earlier versions and keeps unrelated flags", async () => {
+		const stale = JSON.stringify(
+			'-sectcreate __DATA __TNSMetadata "../embedHost/metadata-arm64.bin"',
+		);
+		const unrelated = JSON.stringify("-ObjC");
+		const { prepare, flagsOfTarget, seedFlags, projectName } = setup();
+		seedFlags(['"$(inherited)"', unrelated, stale, stale]);
+
+		await prepare();
+
+		for (const flags of flagsOfTarget()) {
+			assert.lengthOf(metadataDirectives(flags), 1);
+			assert.include(flags, unrelated);
+			assert.include(flags, '"$(inherited)"');
+			assert.include(
+				JSON.stringify(flags),
+				`${projectName}/metadata-arm64.bin`,
+			);
+		}
+	});
+
+	it("does not add $(inherited) to a host that left it out", async () => {
+		const unrelated = JSON.stringify("-ObjC");
+		const { prepare, flagsOfTarget, seedFlags } = setup();
+		seedFlags([unrelated]);
+
+		await prepare();
+
+		for (const flags of flagsOfTarget()) {
+			assert.lengthOf(metadataDirectives(flags), 1);
+			assert.include(flags, unrelated);
+			assert.notInclude(flags, '"$(inherited)"');
+		}
+	});
+
+	it("preserves repeated whitespace in unrelated flag arguments when stripping a directive", async () => {
+		const combined = JSON.stringify(
+			'-force_load "libs/My  Library.a" -sectcreate __DATA __TNSMetadata "../embedHost/metadata-arm64.bin"',
+		);
+		const { prepare, flagsOfTarget, seedFlags } = setup();
+		seedFlags(['"$(inherited)"', combined]);
+
+		await prepare();
+
+		for (const flags of flagsOfTarget()) {
+			assert.lengthOf(metadataDirectives(flags), 1);
+			assert.include(flags, JSON.stringify('-force_load "libs/My  Library.a"'));
+		}
+	});
+
+	it("reports a broken host project instead of hiding it at trace level", async () => {
+		const logged: any[] = [];
+		const testInjector = createTestInjector(
+			mkdtempSync(path.join(tmpdir(), "embedMetadataBroken-")),
+			projectName,
+			xcode,
+		);
+		// Registered before the service resolves its logger.
+		testInjector.register("logger", {
+			error: (...args: any[]) => logged.push(args),
+			warn: (): void => undefined,
+			info: (): void => undefined,
+			debug: (): void => undefined,
+			trace: (...args: any[]) => logged.push(["trace", ...args]),
+		});
+		const iOSProjectService: IOSProjectService =
+			testInjector.resolve("iOSProjectService");
+		(<any>testInjector.resolve("options")).hostProjectPath = mkdtempSync(
+			path.join(tmpdir(), "embedMetadataBrokenHost-"),
+		);
+		// The host project's pbxproj exists but the group cannot be added to it.
+		testInjector.resolve("xcprojService").findXcodeProject = () =>
+			(<any>testInjector.resolve("options")).hostProjectPath;
+		(<any>iOSProjectService).createPbxProj = (): any => ({
+			addPbxGroup: () => {
+				throw new Error("host project is read-only");
+			},
+			pbxGroupByName: (): any => null,
+		});
+
+		await iOSProjectService.prepareProject(
+			testInjector.resolve("projectData"),
+			<any>{},
+		);
+
+		const reported = logged.filter((entry) => entry[0] !== "trace");
+		assert.isNotEmpty(
+			reported,
+			`host-project setup failures must not stay at trace level, got ${JSON.stringify(logged)}`,
+		);
+		assert.include(String(reported[0][0]), "host project");
 	});
 });
 

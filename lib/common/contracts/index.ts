@@ -14,6 +14,7 @@ export type {
 	DeferredCommandRejection,
 	DeferredCommandResult,
 } from "./command-registry";
+export { CliOptions } from "./cli-options";
 export { COMMAND_CONTEXT } from "./command-context";
 export { COMMAND_PRECONDITIONS } from "./command-preconditions";
 export type { CommandPrecondition } from "./command-preconditions";

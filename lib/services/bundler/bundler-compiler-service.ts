@@ -8,6 +8,7 @@ import { performanceLog } from "../../common/decorators";
 import {
 	WEBPACK_PLUGIN_NAME,
 	BUNDLER_COMPILATION_COMPLETE,
+	BUNDLER_APP_RESTART_REQUESTED,
 	PackageManagers,
 	CONFIG_FILE_NAME_DISPLAY,
 	VITE_DIST_FOLDER_NAME,
@@ -34,11 +35,14 @@ import {
 } from "../../common/declarations";
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 import { injector } from "../../common/yok";
+import { inject } from "../../common/di";
 import {
 	resolvePackagePath,
 	resolvePackageJSONPath,
 } from "../../helpers/package-path-helper";
+import { commandShortcutsOwnTerminal } from "../key-shortcuts";
 
 // todo: move out of here
 interface IBundlerMessage<T = any> {
@@ -59,15 +63,54 @@ const debugLog = false;
 /** Grace period a bundler child gets to honour SIGINT before it is killed. */
 const BUNDLER_STOP_TIMEOUT_MS = 5000;
 
+/**
+ * IPC message `vite serve` (`@nativescript/vite`) sends when a change can only
+ * be applied by restarting the app process.
+ */
+const VITE_APP_RESTART_MESSAGE_TYPE = "nativescript:restart";
+
+/**
+ * Set to "1" on `vite serve` when it runs alone. `@nativescript/vite` releases
+ * that list `nativescriptCli.singleProcessDev` may read it to write
+ * `bundle.mjs` and the app's static files themselves and send the build
+ * messages a `vite build --watch` would.
+ */
+const VITE_SINGLE_PROCESS_ENV = "NS_VITE_SINGLE_PROCESS";
+
+function isViteBuildMessage(message: unknown): message is IBundlerEmitMessage {
+	return (
+		!!message &&
+		typeof message === "object" &&
+		Array.isArray((message as IBundlerEmitMessage).emittedFiles)
+	);
+}
+
+interface ViteDevServerHooks {
+	singleProcess?: boolean;
+	/** Runs right after the spawn, before any event of the child can arrive. */
+	onSpawn?: (childProcess: child_process.ChildProcess) => void;
+	onMessage?: (message: unknown) => void;
+	onExit?: (code: number) => void;
+	/** The child could not be spawned or signalled; `exit` may never follow. */
+	onError?: (err: Error) => void;
+}
+
 export class BundlerCompilerService
 	extends EventEmitter
 	implements IBundlerCompilerService
 {
+	private devServerOriginService = inject(DevServerOriginService);
 	private bundlerProcesses: IDictionary<child_process.ChildProcess> = {};
 	// Vite-only: the long-lived `vite serve` dev server the device fetches
 	// modules and HMR updates from. Keyed by platform, managed by this CLI
 	// so users no longer need a separate `concurrently`/`wait-on` process.
 	private viteServeProcesses: IDictionary<child_process.ChildProcess> = {};
+	private pendingAppRestarts: IDictionary<{
+		reasons: string[];
+		timer: NodeJS.Timeout;
+	}> = {};
+	/** Restart requests within this window collapse into one restart. */
+	private appRestartDebounceMs = 300;
 	private expectedHashes: IStringDictionary = {};
 
 	constructor(
@@ -135,6 +178,17 @@ export class BundlerCompilerService
 			let isFirstBundlerWatchCompilation = true;
 			prepareData.watch = true;
 
+			if (
+				this.isViteSingleProcessSession(platformData, projectData, prepareData)
+			) {
+				this.watchWithViteDevServer(
+					platformData,
+					projectData,
+					prepareData,
+				).then(resolve, reject);
+				return;
+			}
+
 			// Bring up the Vite HMR dev server the device fetches modules /
 			// HMR updates from. No-op unless bundler is vite + hmr + watch.
 			// Fired in parallel with the build watcher; both child processes
@@ -188,37 +242,12 @@ export class BundlerCompilerService
 							console.log("Received Vite IPC message:", message);
 						}
 
-						// Copy Vite output files directly to platform destination
-						const { distOutput, destDir } = this.getViteBuildPaths(
+						this.applyViteBuildMessage(
+							message,
 							platformData,
 							projectData,
+							isFirstBundlerWatchCompilation,
 						);
-
-						if (debugLog) {
-							console.log(`Copying from ${distOutput} to ${destDir}.`);
-						}
-
-						// Determine which files to copy based on build type and changes
-						if (
-							message.buildType === "incremental" &&
-							message.emittedFiles &&
-							message.emittedFiles.length > 0
-						) {
-							// Incremental builds: only copy files that are likely affected by the changes
-							const filesToCopy = this.getIncrementalFilesToCopy(
-								message.emittedFiles,
-							);
-							if (debugLog) {
-								console.log("Incremental build - files to copy:", filesToCopy);
-							}
-
-							this.copyViteBundleToNative(distOutput, destDir, filesToCopy);
-						} else {
-							if (debugLog) {
-								console.log("Full build - copying all files.");
-							}
-							this.copyViteBundleToNative(distOutput, destDir);
-						}
 
 						// Resolve the promise on first build completion — gated on
 						// the HMR dev server being reachable (no-op resolve for
@@ -234,39 +263,7 @@ export class BundlerCompilerService
 								);
 							}
 							viteDevServerStartup.then(() => resolve(childProcess));
-							return;
 						}
-
-						// Transform Vite message to match webpack format
-						const files = (message as IBundlerEmitMessage).emittedFiles.map(
-							(file) =>
-								path.join(
-									platformData.appDestinationDirectoryPath,
-									this.$options.hostProjectModuleName,
-									file,
-								),
-						);
-
-						const data = {
-							files,
-							hasOnlyHotUpdateFiles: message.isHMR || false,
-							hmrData: {
-								hash: (message as IBundlerEmitMessage).hash || "",
-								fallbackFiles: [] as string[],
-							},
-							platform: platformData.platformNameLowerCase,
-						};
-
-						this.$logger.info(
-							`Vite build completed! Files copied to native platform.`,
-						);
-
-						if (debugLog) {
-							console.log(
-								"Emitting BUNDLER_COMPILATION_COMPLETE for full build.",
-							);
-						}
-						this.emit(BUNDLER_COMPILATION_COMPLETE, data);
 
 						return;
 					}
@@ -414,6 +411,160 @@ export class BundlerCompilerService
 			} catch (err) {
 				reject(err);
 			}
+		});
+	}
+
+	/**
+	 * Copies a Vite build message's files into the native app and, for every
+	 * message but the initial build's, emits the live sync event for them.
+	 */
+	private applyViteBuildMessage(
+		message: IBundlerEmitMessage,
+		platformData: IPlatformData,
+		projectData: IProjectData,
+		isInitialBuild: boolean,
+	): void {
+		const { distOutput, destDir } = this.getViteBuildPaths(
+			platformData,
+			projectData,
+		);
+
+		if (debugLog) {
+			console.log(`Copying from ${distOutput} to ${destDir}.`);
+		}
+
+		const removedFiles = message.removedFiles || [];
+		this.removeViteFilesFromNative(destDir, removedFiles);
+
+		if (
+			message.buildType === "incremental" &&
+			(message.emittedFiles.length > 0 || removedFiles.length > 0)
+		) {
+			// Incremental builds: only copy files that are likely affected by the changes
+			const filesToCopy = this.getIncrementalFilesToCopy(message.emittedFiles);
+			if (debugLog) {
+				console.log("Incremental build - files to copy:", filesToCopy);
+			}
+
+			this.copyViteBundleToNative(distOutput, destDir, filesToCopy);
+		} else {
+			if (debugLog) {
+				console.log("Full build - copying all files.");
+			}
+			this.copyViteBundleToNative(distOutput, destDir);
+		}
+
+		// Live sync only adds and replaces files on the device, so a removal
+		// alone has nothing to sync.
+		if (
+			isInitialBuild ||
+			(message.emittedFiles.length === 0 && removedFiles.length > 0)
+		) {
+			return;
+		}
+
+		// Transform Vite message to match webpack format
+		const files = message.emittedFiles.map((file) =>
+			path.join(
+				platformData.appDestinationDirectoryPath,
+				this.$options.hostProjectModuleName,
+				file,
+			),
+		);
+
+		const data = {
+			files,
+			hasOnlyHotUpdateFiles: message.isHMR || false,
+			hmrData: {
+				hash: message.hash || "",
+				fallbackFiles: [] as string[],
+			},
+			platform: platformData.platformNameLowerCase,
+		};
+
+		this.$logger.info(`Vite build completed! Files copied to native platform.`);
+
+		if (debugLog) {
+			console.log("Emitting BUNDLER_COMPILATION_COMPLETE for full build.");
+		}
+		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
+	}
+
+	private removeViteFilesFromNative(destDir: string, files: string[]): void {
+		for (const file of files) {
+			const target = path.resolve(destDir, file);
+			if (!target.startsWith(destDir + path.sep)) {
+				continue;
+			}
+			try {
+				if (this.$fs.exists(target)) {
+					this.$fs.deleteFile(target);
+				}
+			} catch (error) {
+				this.$logger.warn(
+					`Failed to remove ${file} from the native app: ${error instanceof Error ? error.message : error}`,
+				);
+			}
+		}
+	}
+
+	/**
+	 * Runs a Vite HMR session on `vite serve` alone: it writes the app's
+	 * bundle and static files itself and sends the messages `vite build
+	 * --watch` would. Resolves on the first, which it sends once it listens
+	 * with the app's boot modules transformed.
+	 */
+	private watchWithViteDevServer(
+		platformData: IPlatformData,
+		projectData: IProjectData,
+		prepareData: IPrepareData,
+	): Promise<child_process.ChildProcess> {
+		const platform = platformData.platformNameLowerCase;
+		return new Promise((resolve, reject) => {
+			let childProcess: child_process.ChildProcess;
+			let isInitialBuild = true;
+			this.spawnViteDevServer(platformData, projectData, prepareData, {
+				singleProcess: true,
+				onSpawn: (spawned) => {
+					childProcess = spawned;
+					this.bundlerProcesses[platform] = spawned;
+				},
+				onMessage: (message) => {
+					if (!isViteBuildMessage(message)) {
+						return;
+					}
+					if (debugLog) {
+						console.log("Received Vite IPC message:", message);
+					}
+					this.applyViteBuildMessage(
+						message,
+						platformData,
+						projectData,
+						isInitialBuild,
+					);
+					if (isInitialBuild) {
+						isInitialBuild = false;
+						this.$logger.info(`Vite dev server ready (HMR for ${platform}).`);
+						resolve(childProcess);
+					}
+				},
+				onExit: (code) => {
+					this.forgetBundlerProcess(platform, childProcess);
+					if (isInitialBuild) {
+						reject(
+							new Error(
+								`The Vite dev server exited with code ${code} before it wrote the app's bundle.`,
+							),
+						);
+					}
+				},
+				onError: (err) => {
+					if (isInitialBuild) {
+						this.forgetBundlerProcess(platform, childProcess);
+						reject(err);
+					}
+				},
+			}).catch(reject);
 		});
 	}
 
@@ -600,6 +751,7 @@ export class BundlerCompilerService
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
 						prepareData,
+						projectData,
 					)
 				: {}),
 		};
@@ -645,15 +797,106 @@ export class BundlerCompilerService
 	}
 
 	/**
+	 * Whether the installed `@nativescript/vite` can run the session on
+	 * `vite serve` alone for `platform`: its package.json lists the platform
+	 * under `nativescriptCli.singleProcessDev`.
+	 */
+	private supportsViteSingleProcess(
+		platform: string,
+		projectData: IProjectData,
+	): boolean {
+		return this.getViteCliCapabilityPlatforms(
+			"singleProcessDev",
+			projectData,
+		).includes(platform);
+	}
+
+	public usesDevServerFile(
+		platform: string,
+		projectData: IProjectData,
+	): boolean {
+		return (
+			this.getBundler() === "vite" &&
+			this.getViteCliCapabilityPlatforms("devServerFile", projectData).includes(
+				platform.toLowerCase(),
+			)
+		);
+	}
+
+	public getViteMinRuntimeVersion(
+		platform: string,
+		projectData: IProjectData,
+	): IBundlerRuntimeRequirement | null {
+		if (this.getBundler() !== "vite") {
+			return null;
+		}
+		const packageJSON = this.readBundlerPackageJSON(projectData);
+		const minVersion =
+			packageJSON?.nativescriptCli?.minRuntimeVersion?.[platform.toLowerCase()];
+		if (typeof minVersion !== "string") {
+			return null;
+		}
+		return {
+			bundlerPackageName: this.getBundlerPackageName(),
+			bundlerVersion:
+				typeof packageJSON.version === "string" ? packageJSON.version : null,
+			minVersion,
+		};
+	}
+
+	/**
+	 * The platforms the installed `@nativescript/vite` lists under
+	 * `nativescriptCli.<capability>` in its package.json.
+	 */
+	private getViteCliCapabilityPlatforms(
+		capability: "singleProcessDev" | "devServerFile",
+		projectData: IProjectData,
+	): string[] {
+		const platforms =
+			this.readBundlerPackageJSON(projectData)?.nativescriptCli?.[capability];
+		return Array.isArray(platforms) ? platforms : [];
+	}
+
+	private readBundlerPackageJSON(projectData: IProjectData): any {
+		try {
+			const packageJSONPath = resolvePackageJSONPath(
+				this.getBundlerPackageName(),
+				{ paths: [projectData.projectDir] },
+			);
+			return packageJSONPath ? this.$fs.readJson(packageJSONPath) : null;
+		} catch {
+			return null;
+		}
+	}
+
+	private isViteSingleProcessSession(
+		platformData: IPlatformData,
+		projectData: IProjectData,
+		prepareData: IPrepareData,
+	): boolean {
+		return (
+			this.isViteHmrSession(prepareData) &&
+			this.supportsViteSingleProcess(
+				platformData.platformNameLowerCase,
+				projectData,
+			)
+		);
+	}
+
+	/**
 	 * Environment both Vite children (the build watcher and the dev server)
 	 * must share for a platform: the staging directory, and — for HMR
 	 * sessions — the dev-server port. The port is resolved here, once, and
-	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the URLs baked into
-	 * `bundle.mjs`, the server's bind and the `adb reverse` tunnel all match.
+	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the server's bind,
+	 * the device origins and the `adb reverse` tunnel all match. When the
+	 * devices read their origin from `dev-server.json`, the server also gets
+	 * the token the CLI writes into that file; otherwise the package bakes
+	 * the origin into `bundle.mjs`.
 	 */
 	private async getViteChildEnv(
 		platform: string,
 		prepareData: IPrepareData,
+		projectData: IProjectData,
 	): Promise<IStringDictionary> {
 		const env: IStringDictionary = {
 			NS_VITE_DIST_DIR: this.getViteDistRelativeDir(platform),
@@ -662,6 +905,9 @@ export class BundlerCompilerService
 			env.NS_HMR_PORT = String(
 				await this.$viteHmrPortService.getPort(platform),
 			);
+			if (this.usesDevServerFile(platform, projectData)) {
+				env.NS_HMR_TOKEN = this.devServerOriginService.getToken(platform);
+			}
 		}
 		return env;
 	}
@@ -676,11 +922,11 @@ export class BundlerCompilerService
 	 * baked into the app. Historically users wired this up themselves with
 	 * `concurrently`/`wait-on`, which left two uncoordinated processes both
 	 * touching adb during cold start (the source of the Android
-	 * "Searching for devices…" freeze). By spawning it here as a child of
-	 * the CLI, the dev server inherits the CLI's environment — crucially
-	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` set by the
-	 * run-controller — so the CLI is the single adb owner and the dev
-	 * server never spawns adb itself.
+	 * "Searching for devices…" freeze). The CLI is the single adb owner. A
+	 * `@nativescript/vite` that reads `dev-server.json` knows no device
+	 * origin and never runs adb; an older one inherits the
+	 * `NS_ADB_REVERSE_READY`/`NS_DEVICE_SERIAL`/`NS_ADB_PATH` the
+	 * run-controller sets, so it doesn't spawn adb either.
 	 *
 	 * No-op unless bundler is vite, HMR is on, watch mode, and not release.
 	 * Best-effort: failures are logged, never thrown — a dev-server hiccup
@@ -700,78 +946,11 @@ export class BundlerCompilerService
 				return;
 			}
 
-			const viteEnv = await this.getViteChildEnv(key, prepareData);
-			const port = Number(viteEnv.NS_HMR_PORT);
-
-			const envData = this.buildEnvData(
-				platformData.platformNameLowerCase,
-				projectData,
-				prepareData,
-			);
-			const cliArgs = await this.buildEnvCommandLineParams(
-				envData,
+			const { port } = await this.spawnViteDevServer(
 				platformData,
 				projectData,
 				prepareData,
 			);
-
-			const additionalNodeArgs =
-				semver.major(process.version) <= 8 ? ["--harmony"] : [];
-			if (await this.shouldUsePreserveSymlinksOption()) {
-				additionalNodeArgs.push("--preserve-symlinks");
-			}
-
-			// `vite serve` (not `build`): runs the dev server and watches on
-			// its own — no `--watch`. Env flags (`--env.android --env.hmr …`)
-			// go after `--` so vite's CLI doesn't choke on unknown options.
-			const args = [
-				...additionalNodeArgs,
-				this.getBundlerExecutablePath(projectData),
-				"serve",
-				`--config=${projectData.bundlerConfigPath}`,
-				`--mode=development`,
-				"--",
-				...cliArgs,
-			].filter(Boolean);
-
-			const options: { [key: string]: any } = {
-				cwd: projectData.projectDir,
-				// Inherit so the dev server's URLs/logs stream to the user as
-				// before. No IPC needed here — the build watcher provides the
-				// bundle-complete IPC; the dev server is fetched over HTTP/ws.
-				stdio: "inherit",
-				env: {
-					...process.env,
-					NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
-					...viteEnv,
-				},
-			};
-			if (this.$hostInfo.isWindows) {
-				Object.assign(options.env, { APPDATA: process.env.appData });
-			}
-
-			this.$logger.info(
-				`Starting Vite dev server (HMR) for ${key} on port ${port}…`,
-			);
-
-			const childProcess = this.$childProcess.spawn(
-				process.execPath,
-				args,
-				options,
-			);
-			this.viteServeProcesses[key] = childProcess;
-			await this.$cleanupService.addKillProcess(childProcess.pid.toString());
-
-			childProcess.once("exit", (code: number) => {
-				if (this.viteServeProcesses[key] === childProcess) {
-					delete this.viteServeProcesses[key];
-				}
-				if (code) {
-					this.$logger.warn(
-						`Vite dev server for ${key} exited with code ${code}.`,
-					);
-				}
-			});
 
 			// Bounded readiness probe so we can surface a clear log once the
 			// device can actually reach modules.
@@ -793,6 +972,173 @@ export class BundlerCompilerService
 			this.$logger.warn(
 				`Failed to start the Vite dev server: ${err}. HMR may be unavailable.`,
 			);
+		}
+	}
+
+	private async spawnViteDevServer(
+		platformData: IPlatformData,
+		projectData: IProjectData,
+		prepareData: IPrepareData,
+		hooks: ViteDevServerHooks = {},
+	): Promise<{ childProcess: child_process.ChildProcess; port: number }> {
+		const key = platformData.platformNameLowerCase;
+		const viteEnv = await this.getViteChildEnv(key, prepareData, projectData);
+		const port = Number(viteEnv.NS_HMR_PORT);
+
+		const envData = this.buildEnvData(
+			platformData.platformNameLowerCase,
+			projectData,
+			prepareData,
+		);
+		const cliArgs = await this.buildEnvCommandLineParams(
+			envData,
+			platformData,
+			projectData,
+			prepareData,
+		);
+
+		const additionalNodeArgs =
+			semver.major(process.version) <= 8 ? ["--harmony"] : [];
+		if (await this.shouldUsePreserveSymlinksOption()) {
+			additionalNodeArgs.push("--preserve-symlinks");
+		}
+
+		// `vite serve` (not `build`): runs the dev server and watches on
+		// its own — no `--watch`. Env flags (`--env.android --env.hmr …`)
+		// go after `--` so vite's CLI doesn't choke on unknown options.
+		const args = [
+			...additionalNodeArgs,
+			this.getBundlerExecutablePath(projectData),
+			"serve",
+			`--config=${projectData.bundlerConfigPath}`,
+			`--mode=development`,
+			"--",
+			...cliArgs,
+		].filter(Boolean);
+
+		const options: { [key: string]: any } = {
+			cwd: projectData.projectDir,
+			// Logs stream straight to the user; the IPC channel carries
+			// app-restart requests, and the build messages when the server runs
+			// alone. Vite reads a terminal stdin for shortcuts of its own, which
+			// would take the keys meant for the CLI's; otherwise its shortcuts are
+			// the only ones the terminal has.
+			stdio: [
+				commandShortcutsOwnTerminal() ? "ignore" : "inherit",
+				"inherit",
+				"inherit",
+				"ipc",
+			],
+			env: {
+				...process.env,
+				NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
+				...viteEnv,
+				...(hooks.singleProcess ? { [VITE_SINGLE_PROCESS_ENV]: "1" } : {}),
+			},
+		};
+		if (this.$hostInfo.isWindows) {
+			Object.assign(options.env, { APPDATA: process.env.appData });
+		}
+
+		this.$logger.info(
+			`Starting Vite dev server (HMR) for ${key} on port ${port}…`,
+		);
+
+		const childProcess = this.$childProcess.spawn(
+			process.execPath,
+			args,
+			options,
+		);
+		this.viteServeProcesses[key] = childProcess;
+		hooks.onSpawn?.(childProcess);
+
+		childProcess.on("message", (message: unknown) => {
+			hooks.onMessage?.(message);
+			this.handleViteServeMessage(message, key, projectData.projectDir);
+		});
+
+		childProcess.on("error", (err: Error) => {
+			this.$logger.trace(`Vite dev server for ${key} failed: ${err}`);
+			hooks.onError?.(err);
+		});
+
+		childProcess.once("exit", (code: number) => {
+			if (this.viteServeProcesses[key] === childProcess) {
+				delete this.viteServeProcesses[key];
+				this.cancelAppRestart(key);
+			}
+			if (code) {
+				this.$logger.warn(
+					`Vite dev server for ${key} exited with code ${code}.`,
+				);
+			}
+			hooks.onExit?.(code);
+		});
+
+		await this.$cleanupService.addKillProcess(childProcess.pid.toString());
+
+		return { childProcess, port };
+	}
+
+	/**
+	 * Unknown message shapes are ignored without a log, so a newer
+	 * `@nativescript/vite` can add message types without breaking this CLI.
+	 */
+	private handleViteServeMessage(
+		message: unknown,
+		platform: string,
+		projectDir: string,
+	): void {
+		if (
+			!message ||
+			typeof message !== "object" ||
+			(message as { type?: unknown }).type !== VITE_APP_RESTART_MESSAGE_TYPE
+		) {
+			return;
+		}
+
+		const { reason } = message as { reason?: unknown };
+		this.requestAppRestart(
+			platform,
+			projectDir,
+			typeof reason === "string" && reason
+				? reason
+				: "the Vite dev server requested it",
+		);
+	}
+
+	private requestAppRestart(
+		platform: string,
+		projectDir: string,
+		reason: string,
+	): void {
+		const pending = this.pendingAppRestarts[platform] || {
+			reasons: [],
+			timer: null,
+		};
+		if (!pending.reasons.includes(reason)) {
+			pending.reasons.push(reason);
+		}
+		clearTimeout(pending.timer);
+		pending.timer = setTimeout(() => {
+			delete this.pendingAppRestarts[platform];
+			const request: IBundlerAppRestartRequest = {
+				projectDir,
+				platform,
+				reason: pending.reasons.join("; "),
+			};
+			this.emit(BUNDLER_APP_RESTART_REQUESTED, request);
+		}, this.appRestartDebounceMs);
+		// A pending timer must not be what keeps the CLI alive.
+		pending.timer.unref?.();
+		this.pendingAppRestarts[platform] = pending;
+	}
+
+	private cancelAppRestart(platform: string): void {
+		const pending = this.pendingAppRestarts[platform];
+		if (pending) {
+			clearTimeout(pending.timer);
+			delete this.pendingAppRestarts[platform];
 		}
 	}
 
@@ -1034,7 +1380,12 @@ export class BundlerCompilerService
 		// Tear down the Vite dev server we manage alongside the build watcher.
 		const viteServeProcess = this.viteServeProcesses[platform];
 		if (viteServeProcess) {
-			await this.terminate(viteServeProcess);
+			viteServeProcess.removeAllListeners("message");
+			this.cancelAppRestart(platform);
+			// Already stopped above when it is the session's only process.
+			if (viteServeProcess !== bundlerProcess) {
+				await this.terminate(viteServeProcess);
+			}
 			if (this.viteServeProcesses[platform] === viteServeProcess) {
 				delete this.viteServeProcesses[platform];
 			}

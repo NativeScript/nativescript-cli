@@ -201,6 +201,7 @@ function createTestInjector(): IInjector {
 	testInjector.register("errors", ErrorsStub);
 	testInjector.register("iOSDeviceDiscovery", IOSDeviceDiscoveryStub);
 	testInjector.register("iOSSimulatorDiscovery", IOSSimulatorDiscoveryStub);
+	testInjector.register("iOSMacDeviceDiscovery", IOSDeviceDiscoveryStub);
 	testInjector.register("androidDeviceDiscovery", AndroidDeviceDiscoveryStub);
 	testInjector.register("staticConfig", { CLIENT_NAME: "unit-tests" });
 	testInjector.register("devicePlatformsConstants", DevicePlatformsConstants);
@@ -1235,6 +1236,39 @@ describe("devicesService", () => {
 				}),
 				constants.ERROR_CANNOT_RESOLVE_DEVICE,
 			);
+		});
+
+		it("stops waiting for physical devices once the requested simulator is found", async () => {
+			let waitedForRequestedDevice = false;
+			(<any>iOSDeviceDiscovery).startLookingForDevices = (
+				options: Mobile.IDeviceLookingOptions,
+			) =>
+				new Promise<void>((resolve) => {
+					const poll = setInterval(() => {
+						if (options.isRequestedDeviceFound?.()) {
+							waitedForRequestedDevice = true;
+							clearInterval(poll);
+							resolve();
+						}
+					}, 5);
+				});
+			(<any>iOSSimulatorDiscovery).startLookingForDevices = async () => {
+				iOSSimulatorDiscovery.emit(
+					DeviceDiscoveryEventNames.DEVICE_FOUND,
+					iOSSimulator,
+				);
+			};
+
+			await devicesService.initialize({
+				platform: "ios",
+				deviceId: iOSSimulator.deviceInfo.identifier,
+				skipEmulatorStart: true,
+			});
+
+			assert.isTrue(waitedForRequestedDevice);
+			assert.deepStrictEqual(devicesService.getDeviceInstances(), <any>[
+				iOSSimulator,
+			]);
 		});
 
 		describe("when only deviceIdentifier is passed", () => {

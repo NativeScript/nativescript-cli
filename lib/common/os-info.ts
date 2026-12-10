@@ -1,8 +1,9 @@
 import * as os from "os";
-import { IOsInfo } from "./declarations";
+import { OsInfo } from "../contracts/internal/os-info";
+import { provide } from "./di";
 import { injector } from "./yok";
 
-export class OsInfo implements IOsInfo {
+export class OsInfoImpl implements OsInfo {
 	public type(): string {
 		return os.type();
 	}
@@ -20,4 +21,4 @@ export class OsInfo implements IOsInfo {
 	}
 }
 
-injector.register("osInfo", OsInfo);
+injector.register(provide(OsInfo, OsInfoImpl));

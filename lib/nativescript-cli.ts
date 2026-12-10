@@ -34,6 +34,7 @@ if (process.platform === "win32") {
 
 import { installUncaughtExceptionListener } from "./common/errors";
 import { settlePromises } from "./common/helpers";
+import { COMMAND_LINE_EXPECTED } from "./common/contracts/command-line-expected";
 import { injector } from "./common/yok";
 import { IErrors, ICommandDispatcher } from "./common/declarations";
 import { ErrorCodes } from "./common/enums";
@@ -46,6 +47,8 @@ import { color } from "./color";
 installUncaughtExceptionListener(
 	process.exit.bind(process, ErrorCodes.UNCAUGHT),
 );
+
+injector.register({ provide: COMMAND_LINE_EXPECTED, useValue: true });
 
 const logger: ILogger = injector.resolve("logger");
 export const originalProcessOn = process.on.bind(process);

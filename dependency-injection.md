@@ -37,13 +37,31 @@ Tokens: `@Contract`
 -------------------
 
 A token is an abstract class annotated with `@Contract`. The class is both the
-compile-time type and the runtime lookup key; the decorator records the token's
-canonical string name:
+compile-time type and the runtime lookup key:
 
 ```ts
 import { Contract } from "nativescript/contracts";
 
-@Contract({ name: "doctorService" }) // canonical form, no `$`
+@Contract()
+export abstract class ReportWriter {
+	abstract write(report: string): Promise<void>;
+}
+```
+
+Such a token resolves by the class and nothing else: it has no string spelling,
+and a duplicated copy of the class is a different token.
+
+Implementations do not become tokens by extending or implementing a contract;
+only the decorated class itself is a token.
+
+### Named contracts: `@LegacyContract`
+
+`@LegacyContract` adds a canonical string name, which the token also answers to:
+
+```ts
+import { LegacyContract } from "nativescript/contracts";
+
+@LegacyContract({ name: "doctorService" }) // canonical form, no `$`
 export abstract class DoctorService {
 	abstract canExecuteLocalBuild(configuration?: {
 		platform?: string;
@@ -51,6 +69,15 @@ export abstract class DoctorService {
 	}): Promise<boolean>;
 }
 ```
+
+A name exists for compatibility. Use one only when the service has to stay
+reachable by callers that cannot hold the class:
+
+- code that resolves it by string — hook parameters, `$`-prefixed constructor
+  parameters, `resolve("name")`, string registrations;
+- an extension whose dependency tree carries its own copy of the contract. This
+  is why the contracts exported from `nativescript/contracts` are named, the
+  recent ones included: without a name, such a copy cannot be resolved.
 
 Rules:
 
@@ -60,8 +87,34 @@ Rules:
   same name **throws at load time**, because a duplicate would silently alias
   two tokens.
 - The options object leaves room for future fields without changing call sites.
-- Implementations do not become tokens by extending or implementing a contract;
-  only the decorated class itself is a token.
+
+`@Contract({ name })` is the deprecated spelling of `@LegacyContract({ name })`
+and behaves identically.
+
+### Internal contracts
+
+Only what `nativescript/contracts` exports is a supported API. Contracts for the
+CLI's own plumbing live in `lib/contracts/internal` and are never exported from
+it: they may change or disappear in any release, even where a name keeps them
+resolvable by string or a deep `require()` reaches the file. A public contract's
+signature must not mention an internal one.
+
+To move an existing service onto an internal contract:
+
+1. Declare the contract in `lib/contracts/internal`, as a `@LegacyContract`
+   under the name the service is registered with.
+2. Turn the ambient interface into an alias of it
+   (`interface IOsInfo extends OsInfo {}`).
+3. Rename the implementation to `*Impl` and register it with
+   `injector.register(provide(OsInfo, OsInfoImpl))` — or by its name, while it
+   still takes `$`-prefixed constructor parameters. The `injector.require()`
+   entry in the bootstrap stays as it is.
+4. Move consumers from `$osInfo` parameters to `inject(OsInfo)` fields, in as
+   many steps as convenient: both reach the same instance.
+
+`lib/contracts/internal/os-info.ts` is the worked example. A service that never
+had a string name takes a plain `@Contract()` and a `provideLazy()` registration
+instead.
 
 Tokens for non-classes: `InjectionToken`
 ----------------------------------------
@@ -81,12 +134,12 @@ class ProjectPatcher {
 }
 ```
 
-The description **is** the registry name, exactly as a contract's name is, so a
+The description **is** the registry name, exactly as a named contract's is, so a
 token is a typed alias onto an existing registration and nothing has to change
 where the value is registered — `injector.register("xcode", xcode)` keeps
 serving `inject(XCODE)`. A leading `$` in the description is stripped.
 
-Names are minted in the same registry `@Contract` uses, so a token and a
+Names are minted in the same registry `@LegacyContract` uses, so a token and a
 contract cannot claim the same name: the second one **throws at load time**,
 rather than silently aliasing one registration under two tokens.
 
@@ -101,6 +154,26 @@ and the provider literals:
 Prefer a `@Contract` class when the dependency is a service: it also carries
 the service's shape. Reach for `InjectionToken` only when there is nothing to
 decorate.
+
+### Tokens that provide themselves
+
+A token may carry a `factory`, and then needs no registration:
+
+```ts
+export const CLOCK = new InjectionToken<Clock>({
+	factory: () => new SystemClock(inject(TimeZone)),
+});
+```
+
+The factory runs the first time the token is resolved and nothing provides it.
+It runs once, in the root injector's injection context, and the root keeps the
+value: every injector of the tree shares it, whichever asked first. A provider
+registered for the token, at the root or in a child, is used instead, which is
+how a test replaces it.
+
+The description is optional. A token without one has no string spelling and
+resolves by identity only, and a duplicated copy of it is a different token.
+`new InjectionToken("name", { factory })` has both.
 
 Resolving: `inject()` and `Injector`
 ------------------------------------
@@ -193,7 +266,7 @@ instance. Transient instances are still retained by the container so
 
 String keys are accepted anywhere a token is (`{ provide: "logger", useValue }`)
 — that is how the legacy facade registers, and how per-call overrides address
-not-yet-migrated dependencies. New registrations should mint a `@Contract`
+not-yet-migrated dependencies. New registrations should declare a `@Contract`
 class, or an `InjectionToken` when there is no class to decorate, instead of a
 new string name.
 
@@ -217,13 +290,15 @@ Resolution semantics
   injector level before delegating to the parent. Both keys index the same
   provider record, so re-registering a service by its string name (as plugins
   are documented to do with `$logger`) stays visible to `inject(Logger)`
-  consumers. This holds for `@Contract` classes and `InjectionToken`s alike.
+  consumers. This holds for `@LegacyContract` classes and `InjectionToken`s
+  alike; a `@Contract` class has no name and resolves by identity only.
 - A leading `$` is stripped from string tokens: `get("$fs")` and `get("fs")`
   are the same registration.
-- The name fallback also makes **duplicated token copies interchangeable**: if
-  an extension's dependency tree carries its own copy of a contract class or
-  injection token, that copy resolves to the same provider by name. "Works
-  locally, breaks when installed" is not a failure mode of this design.
+- The name fallback also makes **duplicated copies of a named token
+  interchangeable**: if an extension's dependency tree carries its own copy of a
+  `@LegacyContract` class or injection token, that copy resolves to the same
+  provider by name. "Works locally, breaks when installed" is not a failure mode
+  of the tokens `nativescript/contracts` exports.
 - Cyclic dependencies fail with the full resolution path
   (`Cyclic dependency detected on dependency 'a'. Resolution path: a -> b -> a`).
 
@@ -267,9 +342,9 @@ $injector.register(provide(DoctorService, DoctorServiceImpl));
 runInInjectionContext($injector, () => inject(DoctorService));
 ```
 
-- Legacy string names are permanent: a contract's token name is its interop
-  identity, used by hooks, plugins, and the public API. Nothing is deleted
-  per-service.
+- Legacy string names stay while published plugins and hooks depend on them: a
+  named contract's name is its interop identity, used by hooks, plugins, and the
+  public API. Nothing is deleted per-service.
 - Every legacy member (`resolve`, `register`, `require*`, the command-registry
   surface) carries `@deprecated` JSDoc naming its replacement.
 - Legacy usage at the external entry points (param-name hooks, require-time

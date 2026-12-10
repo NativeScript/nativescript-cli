@@ -3,10 +3,12 @@ import { AndroidBundleValidatorMessages, PlatformTypes } from "../constants";
 import { VersionValidatorHelper } from "./version-validator-helper";
 import * as semver from "semver";
 import { IProjectDataService, IProjectData } from "../definitions/project";
-import { IOptions, IAndroidBundleValidatorHelper } from "../declarations";
+import { IAndroidBundleValidatorHelper } from "../declarations";
 import { IBuildData, IAndroidBuildData } from "../definitions/build";
 import { IErrors } from "../common/declarations";
+import { inject } from "../common/di";
 import { injector } from "../common/yok";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 
 export class AndroidBundleValidatorHelper
 	extends VersionValidatorHelper
@@ -14,10 +16,11 @@ export class AndroidBundleValidatorHelper
 	public static MIN_RUNTIME_VERSION = "5.0.0";
 	public static MIN_ANDROID_WITH_AAB_SUPPORT = "4.4.0";
 
+	private options = inject(AndroidBundleOptions);
+
 	constructor(
 		protected $projectData: IProjectData,
 		protected $errors: IErrors,
-		protected $options: IOptions,
 		protected $projectDataService: IProjectDataService,
 		private $mobileHelper: Mobile.IMobileHelper
 	) {
@@ -25,7 +28,7 @@ export class AndroidBundleValidatorHelper
 	}
 
 	public validateNoAab(): void {
-		if (this.$options.aab) {
+		if (this.options.aab) {
 			this.$errors.failWithHelp(
 				AndroidBundleValidatorMessages.AAB_NOT_SUPPORTED_BY_COMMNAND_MESSAGE
 			);
@@ -33,7 +36,7 @@ export class AndroidBundleValidatorHelper
 	}
 
 	public validateRuntimeVersion(projectData: IProjectData): void {
-		if (this.$options.aab) {
+		if (this.options.aab) {
 			const runtimePackage = this.$projectDataService.getRuntimePackage(
 				projectData.projectDir,
 				PlatformTypes.android

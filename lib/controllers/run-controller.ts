@@ -1,5 +1,6 @@
 import { HmrConstants, DeviceDiscoveryEventNames } from "../common/constants";
 import {
+	BUNDLER_APP_RESTART_REQUESTED,
 	PREPARE_READY_EVENT_NAME,
 	TrackActionNames,
 	DEBUGGER_DETACHED_EVENT_NAME,
@@ -24,10 +25,23 @@ import {
 } from "../common/declarations";
 import { IInjector } from "../common/definitions/yok";
 import { ViteHmrPortService } from "../contracts/vite-hmr-port-service";
+import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-service";
+import { DevServerOriginService } from "../contracts/internal/dev-server-origin-service";
 import { injector } from "../common/yok";
+import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
+import { inject } from "../common/di";
+
+const TUNNEL_REOPEN_INTERVAL_MS = 60_000;
 
 export class RunController extends EventEmitter implements IRunController {
+	private devServerOriginService = inject(DevServerOriginService);
+	private iOSDeviceTunnelService = inject(IOSDeviceTunnelService);
+	private pendingSyncAfterInstall = new Set<string>();
+	private lastTunnelReopen: IDictionary<number> = {};
 	private prepareReadyEventHandler: any = null;
+	private appRestartRequestHandler: (
+		request: IBundlerAppRestartRequest,
+	) => void = null;
 	private _syncInProgress = false;
 	private _pendingSyncs: Map<
 		string,
@@ -41,6 +55,7 @@ export class RunController extends EventEmitter implements IRunController {
 	constructor(
 		protected $analyticsService: IAnalyticsService,
 		private $buildController: IBuildController,
+		private $bundlerCompilerService: IBundlerCompilerService,
 		private $debugController: IDebugController,
 		private $deviceInstallAppService: IDeviceInstallAppService,
 		protected $devicesService: Mobile.IDevicesService,
@@ -124,6 +139,16 @@ export class RunController extends EventEmitter implements IRunController {
 				this.prepareReadyEventHandler,
 			);
 		}
+		if (!this.appRestartRequestHandler) {
+			this.appRestartRequestHandler = (request) =>
+				this.restartApplicationOnPlatform(request);
+			this.$bundlerCompilerService.on(
+				BUNDLER_APP_RESTART_REQUESTED,
+				this.appRestartRequestHandler,
+			);
+		}
+		// A tunnel can drop during the initial sync.
+		this.attachTunnelLostHandler();
 		await this.syncInitialDataOnDevices(
 			projectData,
 			liveSyncInfo,
@@ -153,6 +178,13 @@ export class RunController extends EventEmitter implements IRunController {
 				(descriptor) =>
 					_.includes(deviceIdentifiersToRemove, descriptor.identifier),
 			).map((descriptor) => descriptor.identifier);
+
+			for (const deviceIdentifier of removedDeviceIdentifiers) {
+				this.pendingSyncAfterInstall.delete(deviceIdentifier);
+				delete this.lastTunnelReopen[deviceIdentifier];
+				this.devServerOriginService.forget(deviceIdentifier);
+				await this.iOSDeviceTunnelService.close(deviceIdentifier);
+			}
 
 			// Handle the case when no more devices left for any of the persisted platforms
 
@@ -196,6 +228,14 @@ export class RunController extends EventEmitter implements IRunController {
 						this.prepareReadyEventHandler,
 					);
 					this.prepareReadyEventHandler = null;
+				}
+
+				if (this.appRestartRequestHandler) {
+					this.$bundlerCompilerService.removeListener(
+						BUNDLER_APP_RESTART_REQUESTED,
+						this.appRestartRequestHandler,
+					);
+					this.appRestartRequestHandler = null;
 				}
 
 				const projectData = this.$projectDataService.getProjectData(projectDir);
@@ -344,6 +384,36 @@ export class RunController extends EventEmitter implements IRunController {
 				(device: Mobile.IDevice) => !!findCurrentDescriptor(device),
 			),
 		);
+	}
+
+	private async restartApplicationOnPlatform(
+		request: IBundlerAppRestartRequest,
+	): Promise<void> {
+		const { projectDir, platform, reason } = request;
+		const onPlatform = this.$devicesService
+			.getDevicesForPlatform(platform)
+			.map((device) => device.deviceInfo.identifier);
+		const deviceIdentifiers = this.$liveSyncProcessDataService
+			.getDeviceDescriptors(projectDir)
+			.map((descriptor) => descriptor.identifier)
+			.filter((identifier) => onPlatform.includes(identifier));
+
+		// An empty list would mean "every device" to `restartApplication`.
+		if (!deviceIdentifiers.length) {
+			this.$logger.trace(
+				`Ignoring the ${platform} app restart request (${reason}): no ${platform} device in the session.`,
+			);
+			return;
+		}
+
+		this.$logger.info(`Restarting the app on ${platform}: ${reason}`);
+		try {
+			await this.restartApplication({ projectDir, deviceIdentifiers });
+		} catch (err) {
+			this.$logger.warn(
+				`Unable to restart the app on ${platform}: ${err.message || err}`,
+			);
+		}
 	}
 
 	protected async refreshApplication(
@@ -586,6 +656,116 @@ export class RunController extends EventEmitter implements IRunController {
 		);
 	}
 
+	@cache()
+	private attachTunnelLostHandler(): void {
+		this.iOSDeviceTunnelService.onTunnelLost((deviceIdentifier) =>
+			this.switchDevServerOrigin(deviceIdentifier),
+		);
+	}
+
+	/**
+	 * Points the device's `dev-server.json` at the origin it can use now and
+	 * restarts only its app, so it reconnects there.
+	 */
+	private async switchDevServerOrigin(deviceIdentifier: string): Promise<void> {
+		const previous = this.devServerOriginService.getOrigin(deviceIdentifier);
+		if (!previous) {
+			return;
+		}
+		for (const projectDir in this.$liveSyncProcessDataService.getAllPersistedData()) {
+			const descriptor = _.find(
+				this.$liveSyncProcessDataService.getDeviceDescriptors(projectDir),
+				(d) => d.identifier === deviceIdentifier,
+			);
+			if (!descriptor) {
+				continue;
+			}
+			const switched = await this.addActionToChain(projectDir, async () => {
+				try {
+					if (!this.devServerOriginService.getOrigin(deviceIdentifier)) {
+						return false;
+					}
+					const device =
+						this.$devicesService.getDeviceByIdentifier(deviceIdentifier);
+					await this.reopenUsbTunnel(device);
+					const origin = await this.devServerOriginService.chooseOrigin(device);
+					if (origin === previous) {
+						return false;
+					}
+					const platformLiveSyncService =
+						this.$liveSyncServiceResolver.resolveLiveSyncService(
+							device.deviceInfo.platform,
+						);
+					if (!platformLiveSyncService.syncDevServerFile) {
+						return false;
+					}
+					this.$logger.info(
+						`Switching ${device.deviceInfo.displayName || deviceIdentifier} to the Vite dev server at ${origin} and restarting the app.`,
+					);
+					await platformLiveSyncService.syncDevServerFile(
+						device,
+						this.$projectDataService.getProjectData(projectDir),
+						descriptor,
+					);
+					return true;
+				} catch (err) {
+					this.$logger.warn(
+						`Unable to point ${deviceIdentifier} at another Vite dev server origin: ${err.message || err}. Restart the run to reconnect.`,
+					);
+					return false;
+				}
+			});
+			if (switched) {
+				await this.restartApplication({
+					projectDir,
+					deviceIdentifiers: [deviceIdentifier],
+				});
+			}
+		}
+	}
+
+	/**
+	 * A device still on USB gets a new tunnel, so it doesn't fall back to the
+	 * LAN. At most once a minute per device: a holder that keeps exiting
+	 * would otherwise reopen and lose the tunnel in a loop.
+	 */
+	private async reopenUsbTunnel(device: Mobile.IDevice): Promise<void> {
+		if (!this.shouldUseUsbTunnel(device)) {
+			return;
+		}
+		const id = device.deviceInfo.identifier;
+		const now = Date.now();
+		if (now - (this.lastTunnelReopen[id] ?? 0) < TUNNEL_REOPEN_INTERVAL_MS) {
+			return;
+		}
+		this.lastTunnelReopen[id] = now;
+		await this.iOSDeviceTunnelService.open(device);
+	}
+
+	private shouldUseUsbTunnel(device: Mobile.IDevice): boolean {
+		return (
+			!this.$mobileHelper.isAndroidPlatform(device.deviceInfo.platform) &&
+			!device.isEmulator &&
+			!isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST) &&
+			!process.env.NS_HMR_HOST?.trim()
+		);
+	}
+
+	/**
+	 * Delivers `dev-server.json` after an install. A device whose delivery
+	 * failed gets it on its next sync instead of the fast path.
+	 */
+	private async syncAfterInstall(
+		platformLiveSyncService: IPlatformLiveSyncService,
+		device: Mobile.IDevice,
+		watchInfo: ILiveSyncWatchInfo,
+	): Promise<void> {
+		const id = device.deviceInfo.identifier;
+		this.pendingSyncAfterInstall.add(id);
+		await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+		this.pendingSyncAfterInstall.delete(id);
+	}
+
 	private async syncInitialDataOnDevices(
 		projectData: IProjectData,
 		liveSyncInfo: ILiveSyncInfo,
@@ -596,7 +776,6 @@ export class RunController extends EventEmitter implements IRunController {
 			platform: string;
 			isEmulator: boolean;
 		}> = {};
-
 		const deviceAction = async (device: Mobile.IDevice) => {
 			const deviceDescriptor = _.find(
 				deviceDescriptors,
@@ -615,19 +794,26 @@ export class RunController extends EventEmitter implements IRunController {
 				},
 			);
 
-			// For Android + Vite HMR, own the `adb reverse` ourselves —
-			// with our SDK-resolved adb, scoped to this exact serial, and
-			// only after the device is up — then hand the bundler the
-			// result via env vars. This MUST run before `prepare` (which
-			// spawns the Vite bundler that inherits `process.env`) so the
-			// bundler trusts the tunnel instead of racing us to spawn its
-			// own adb during config-load. See packages/vite hardening.
-			await this.setupAndroidViteHmrReverse(
+			const usesDevServerFile = this.usesDevServerFile(
 				device,
 				projectData,
 				liveSyncInfo,
-				"pre-build",
 			);
+			if (!usesDevServerFile) {
+				// For Android + Vite HMR, own the `adb reverse` ourselves —
+				// with our SDK-resolved adb, scoped to this exact serial, and
+				// only after the device is up — then hand the bundler the
+				// result via env vars. This MUST run before `prepare` (which
+				// spawns the Vite bundler that inherits `process.env`) so the
+				// bundler trusts the tunnel instead of racing us to spawn its
+				// own adb during config-load. See packages/vite hardening.
+				await this.setupAndroidViteHmrReverse(
+					device,
+					projectData,
+					liveSyncInfo,
+					"pre-build",
+				);
+			}
 
 			const prepareResultData =
 				await this.$prepareController.prepare(prepareData);
@@ -635,6 +821,7 @@ export class RunController extends EventEmitter implements IRunController {
 			const buildData = {
 				...deviceDescriptor.buildData,
 				buildForDevice: !device.isEmulator,
+				buildForMac: isIOSMacDevice(device),
 			};
 			const platformData = this.$platformsDataService.getPlatformData(
 				device.deviceInfo.platform,
@@ -693,6 +880,10 @@ export class RunController extends EventEmitter implements IRunController {
 					this.$liveSyncServiceResolver.resolveLiveSyncService(
 						platformData.platformNameLowerCase,
 					);
+				if (usesDevServerFile) {
+					await this.chooseDevServerOrigin(device);
+				}
+
 				const { force, useHotModuleReload, skipWatcher } = liveSyncInfo;
 				const liveSyncResultInfo = await platformLiveSyncService.fullSync({
 					force,
@@ -703,16 +894,18 @@ export class RunController extends EventEmitter implements IRunController {
 					liveSyncDeviceData: deviceDescriptor,
 				});
 
-				// Re-establish the adb reverse on the CURRENT transport right
-				// before launch — the transport can change during build/install
-				// and drop the mapping set in `pre-build`, which would leave the
-				// app unable to reach the Vite dev server at 127.0.0.1.
-				await this.setupAndroidViteHmrReverse(
-					device,
-					projectData,
-					liveSyncInfo,
-					"pre-launch",
-				);
+				if (!usesDevServerFile) {
+					// Re-establish the adb reverse on the CURRENT transport right
+					// before launch — the transport can change during build/install
+					// and drop the mapping set in `pre-build`, which would leave the
+					// app unable to reach the Vite dev server at 127.0.0.1.
+					await this.setupAndroidViteHmrReverse(
+						device,
+						projectData,
+						liveSyncInfo,
+						"pre-launch",
+					);
+				}
 
 				await this.refreshApplication(
 					projectData,
@@ -769,9 +962,80 @@ export class RunController extends EventEmitter implements IRunController {
 	}
 
 	/**
+	 * Whether the device reads its dev server origin from a `dev-server.json`
+	 * the CLI delivers, rather than from the bundle.
+	 */
+	private usesDevServerFile(
+		device: Mobile.IDevice,
+		projectData: IProjectData,
+		liveSyncInfo: ILiveSyncInfo,
+	): boolean {
+		return (
+			projectData.bundler === "vite" &&
+			!liveSyncInfo.skipWatcher &&
+			!!liveSyncInfo.useHotModuleReload &&
+			!liveSyncInfo.release &&
+			this.$bundlerCompilerService.usesDevServerFile(
+				device.deviceInfo.platform,
+				projectData,
+			)
+		);
+	}
+
+	/**
+	 * Sets up the device's route to the dev server and records the origin its
+	 * `dev-server.json` carries. Must run before the full sync: that sync
+	 * delivers the file, and on Android it launches the app.
+	 */
+	private async chooseDevServerOrigin(device: Mobile.IDevice): Promise<void> {
+		const { platform, identifier } = device.deviceInfo;
+		const preferLan = isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST);
+		let adbReverse = false;
+		let port: number;
+		if (this.$mobileHelper.isAndroidPlatform(platform)) {
+			if (
+				!isTruthyEnvFlag(process.env.NS_HMR_NO_ADB_REVERSE) &&
+				!preferLan &&
+				!process.env.NS_HMR_HOST?.trim()
+			) {
+				port = await this.$viteHmrPortService.getPort(platform);
+				try {
+					adbReverse = await this.ensureAndroidReverse(
+						device,
+						identifier,
+						port,
+					);
+				} catch (err) {
+					this.$logger.trace(
+						`Setting up adb reverse tcp:${port} on ${identifier} failed: ${err}`,
+					);
+				}
+			}
+		} else if (this.shouldUseUsbTunnel(device)) {
+			await this.iOSDeviceTunnelService.open(device);
+		}
+
+		const origin = await this.devServerOriginService.chooseOrigin(device, {
+			adbReverse,
+		});
+		if (port && !adbReverse) {
+			this.$logger.warn(
+				`Could not confirm 'adb reverse tcp:${port}' on ${identifier}, so the app uses the Vite dev server at ${origin}. If this persists, cold-boot or wipe the emulator, or set NS_HMR_NO_ADB_REVERSE=1.`,
+			);
+		} else {
+			this.$logger.info(
+				`${device.deviceInfo.displayName || identifier} uses the Vite dev server at ${origin}.`,
+			);
+		}
+	}
+
+	/**
 	 * Set up `adb reverse tcp:<port> tcp:<port>` for an Android device
 	 * when the project bundles with Vite in HMR/watch mode, then export
 	 * the result to the bundler subprocess via environment variables.
+	 * Only for a `@nativescript/vite` that bakes the origin into
+	 * `bundle.mjs`; see `chooseDevServerOrigin` for one that reads
+	 * `dev-server.json`.
 	 *
 	 * The Vite dev-host helper prefers an ADB tunnel (device-side
 	 * `127.0.0.1:<port>` → host) over the emulator's flaky slirp NAT
@@ -1006,7 +1270,11 @@ export class RunController extends EventEmitter implements IRunController {
 						rebuiltInformation[platformData.platformNameLowerCase]
 							.packageFilePath,
 					);
-					await platformLiveSyncService.syncAfterInstall(device, watchInfo);
+					await this.syncAfterInstall(
+						platformLiveSyncService,
+						device,
+						watchInfo,
+					);
 					await this.refreshApplication(
 						projectData,
 						{
@@ -1106,6 +1374,14 @@ export class RunController extends EventEmitter implements IRunController {
 						);
 					};
 
+					if (this.pendingSyncAfterInstall.has(device.deviceInfo.identifier)) {
+						await this.syncAfterInstall(
+							platformLiveSyncService,
+							device,
+							watchInfo,
+						);
+					}
+
 					if (liveSyncInfo.useHotModuleReload) {
 						try {
 							this.$logger.trace(
@@ -1123,10 +1399,21 @@ export class RunController extends EventEmitter implements IRunController {
 						}
 					}
 
-					await this.$deviceInstallAppService.installOnDeviceIfNeeded(
-						device,
-						deviceDescriptor.buildData,
-					);
+					const reinstalled =
+						await this.$deviceInstallAppService.installOnDeviceIfNeeded(
+							device,
+							deviceDescriptor.buildData,
+						);
+					if (
+						reinstalled &&
+						this.usesDevServerFile(device, projectData, liveSyncInfo)
+					) {
+						await this.syncAfterInstall(
+							platformLiveSyncService,
+							device,
+							watchInfo,
+						);
+					}
 					watchInfo.connectTimeout = null;
 					await watchAction();
 				}

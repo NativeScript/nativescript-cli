@@ -1,4 +1,4 @@
-import { Contract } from "../common/di/contract";
+import { LegacyContract } from "../common/di/contract";
 import type { IAppInstalledInfo } from "../common/declarations";
 
 /**
@@ -12,7 +12,7 @@ export interface DevicesService extends NodeJS.EventEmitter {}
 /**
  * Discovers connected devices and emulators and executes actions against them.
  */
-@Contract({ name: "devicesService" })
+@LegacyContract({ name: "devicesService" })
 export abstract class DevicesService {
 	/** The platform the service has been initialized for. */
 	abstract platform: string;

@@ -6,7 +6,12 @@ import { inject, runInInjectionContext } from "../../lib/common/di";
 import { COMMAND_OWNER } from "../../lib/common/contracts/command-registry";
 import { CommandsService } from "../../lib/common/services/commands-service";
 import { HooksService } from "../../lib/common/services/hooks-service";
-import { defineCommand, stringOption } from "../../lib/common/define-command";
+import {
+	defineCommand,
+	defineOptions,
+	stringOption,
+} from "../../lib/common/define-command";
+import { COMMAND_LINE_EXPECTED } from "../../lib/common/contracts/command-line-expected";
 import { registerCommand } from "../../lib/common/services/command-definition-adapter";
 import { Options } from "../../lib/options";
 import { LoggerStub } from "../stubs";
@@ -24,7 +29,11 @@ interface IDispatchHarness {
 }
 
 const createHarness = (
-	opts: { disableCommandHooks?: boolean; realOptions?: boolean } = {},
+	opts: {
+		disableCommandHooks?: boolean;
+		realOptions?: boolean;
+		commandLine?: boolean;
+	} = {},
 ): IDispatchHarness => {
 	const testInjector = new Yok();
 	const harness = <IDispatchHarness>(<unknown>{
@@ -73,6 +82,10 @@ const createHarness = (
 		trackOptions: async (): Promise<void> => undefined,
 	});
 	if (opts.realOptions) {
+		testInjector.register({
+			provide: COMMAND_LINE_EXPECTED,
+			useValue: !!opts.commandLine,
+		});
 		testInjector.register("hostInfo", {});
 		testInjector.register("settingsService", {
 			setSettings: (): any => undefined,
@@ -82,6 +95,7 @@ const createHarness = (
 	} else {
 		testInjector.register("options", {
 			validateOptions: (): void => undefined,
+			recordCommandLine: (): void => undefined,
 		});
 	}
 	testInjector.register("commandsService", CommandsService);
@@ -270,6 +284,55 @@ describe("CommandsService in-process dispatch", () => {
 			]);
 
 			assert.deepEqual(inProcess.hooks, commandLine.hooks);
+		});
+
+		it("gives option groups the subcommand's values before the parent's hooks", async () => {
+			const argv = process.argv;
+			process.argv = [
+				"node",
+				"ns",
+				"dctest-groups",
+				"child",
+				"--level",
+				"typed",
+			];
+			try {
+				const harness = createHarness({
+					realOptions: true,
+					commandLine: true,
+				});
+				const Level = defineOptions({
+					level: stringOption({ default: "group" }),
+				});
+				const Unlisted = defineOptions({
+					level: stringOption({ default: "unlisted" }),
+				});
+				const level = harness.injector.get(Level);
+				const unlisted = harness.injector.get(Unlisted);
+				const seen: string[] = [];
+				harness.injector.resolve("hooksService").executeBeforeHooks = async (
+					name: string,
+				): Promise<any[]> => {
+					seen.push(`${name}: ${level.level} ${unlisted.level}`);
+					return [];
+				};
+				register(harness.injector, {
+					name: "dctest-groups|child",
+					options: [Level],
+					run: (): void => undefined,
+				});
+
+				await harness.commandsService.tryExecuteCommand("dctest-groups", [
+					"child",
+				]);
+
+				assert.deepEqual(seen, [
+					"dctest-groups-child: typed unlisted",
+					"dctest-groups|child: typed unlisted",
+				]);
+			} finally {
+				process.argv = argv;
+			}
 		});
 
 		it("rejects with the subcommand's failure instead of exiting", async () => {

@@ -41,11 +41,12 @@ declare global {
 			buildData: IBuildData,
 			packageFile?: string,
 		): Promise<void>;
+		/** Resolves whether it installed the app. */
 		installOnDeviceIfNeeded(
 			device: Mobile.IDevice,
 			buildData: IBuildData,
 			packageFile?: string,
-		): Promise<void>;
+		): Promise<boolean>;
 		shouldInstall(
 			device: Mobile.IDevice,
 			buildData: IBuildData,

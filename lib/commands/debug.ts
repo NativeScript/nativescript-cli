@@ -4,10 +4,12 @@ import {
 	booleanOption,
 	CommandContext,
 	CommandName,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	defineCommand,
 	stringOption,
 } from "../common/define-command";
+import { AndroidBundleOptions } from "../option-groups/android-bundle-options";
 import { inject } from "../common/di";
 import { hasValidAndroidSigning } from "../common/helpers";
 import { ANDROID_APP_BUNDLE_SIGNING_ERROR_MESSAGE } from "../constants";
@@ -37,22 +39,24 @@ import { ProjectData } from "../contracts/project-data";
 /** Which `$devicePlatformsConstants` entry a command debugs. */
 type DebugPlatform = "iOS" | "Android" | "visionOS";
 
-const debugCommandOptions = {
-	...platformSigningOptions,
-	force: booleanOption(),
-	release: booleanOption(),
-	aab: booleanOption(),
-	start: booleanOption(),
-	emulator: booleanOption(),
-	forDevice: booleanOption(),
-	inspector: booleanOption(),
-	device: stringOption(),
-	timeout: stringOption(),
-	keyStorePath: stringOption(),
-	keyStorePassword: stringOption(),
-	keyStoreAlias: stringOption(),
-	keyStoreAliasPassword: stringOption(),
-} satisfies CommandOptionsSchema;
+const debugCommandOptions = [
+	AndroidBundleOptions,
+	{
+		...platformSigningOptions,
+		force: booleanOption(),
+		release: booleanOption(),
+		start: booleanOption(),
+		emulator: booleanOption(),
+		forDevice: booleanOption(),
+		inspector: booleanOption(),
+		device: stringOption(),
+		timeout: stringOption(),
+		keyStorePath: stringOption(),
+		keyStorePassword: stringOption(),
+		keyStoreAlias: stringOption(),
+		keyStoreAliasPassword: stringOption(),
+	} satisfies CommandOptionsSchema,
+] satisfies CommandOptionsInput;
 
 type DebugCommandContext = CommandContext<typeof debugCommandOptions>;
 

@@ -4,18 +4,26 @@
 // This module must stay side-effect-free: an extension's duplicated CLI copy
 // may load it, and it must never boot a second runtime. In particular nothing
 // here may import lib/common/yok (whose import creates global.$injector).
+//
+// Contracts under ./internal are never exported from here: they carry no
+// compatibility promise and change shape in any release.
 
 export {
 	Contract,
+	LegacyContract,
 	getContractName,
 	CONTRACT_NAME,
 } from "../common/di/contract";
-export type { IContractOptions } from "../common/di/contract";
+export type {
+	IContractOptions,
+	ILegacyContractOptions,
+} from "../common/di/contract";
 export {
 	InjectionToken,
 	getInjectionTokenName,
 	INJECTION_TOKEN_NAME,
 } from "../common/di/injection-token";
+export type { InjectionTokenOptions } from "../common/di/injection-token";
 export { inject, runInInjectionContext } from "../common/di/inject";
 export { forwardRef, resolveForwardRef } from "../common/di/forward-ref";
 export { Injector } from "../common/di/injector";
@@ -67,6 +75,8 @@ export {
 	numberOption,
 	arrayOption,
 	objectOption,
+	defineOptions,
+	isOptionsGroup,
 } from "../common/define-command";
 export type {
 	ParamSpec,
@@ -89,11 +99,17 @@ export type {
 	CommandFailOptions,
 	CommandOptionSpec,
 	DefaultedCommandOptionSpec,
+	CommandOptionsInput,
 	CommandOptionsSchema,
 	CommandOptionSpecInit,
 	CommandOptionType,
 	CommandOptionValues,
+	OptionsSchemaOf,
+	OptionsGroup,
+	OptionValuesOf,
 } from "../common/define-command";
+// The process-level option group.
+export { CliOptions } from "../common/contracts/cli-options";
 // Promoted from the internal contracts index: the class form reads it in a
 // field initializer, and a per-command provider is written against it.
 export { COMMAND_CONTEXT } from "../common/contracts/command-context";

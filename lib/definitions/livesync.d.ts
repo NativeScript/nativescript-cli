@@ -311,6 +311,15 @@ declare global {
 			device: Mobile.IDevice,
 			liveSyncInfo: ILiveSyncWatchInfo,
 		): Promise<void>;
+		/**
+		 * Writes the device's current `dev-server.json` into the app already on
+		 * it, outside a full sync. The app reads it when it next starts.
+		 */
+		syncDevServerFile?(
+			device: Mobile.IDevice,
+			projectData: IProjectData,
+			liveSyncDeviceData: ILiveSyncDeviceDescriptor,
+		): Promise<void>;
 	}
 
 	interface IRestartApplicationInfo {
@@ -413,6 +422,14 @@ declare global {
 		 * @returns {Promise<void>}
 		 */
 		sendFile(filePath: string): Promise<void>;
+		/**
+		 * Sends `content` as the file at `relativeFilePath` in the app directory
+		 * on the device. The runtime writes it before it handles the next operation.
+		 */
+		sendFileFromBuffer(
+			relativeFilePath: string,
+			content: Buffer,
+		): Promise<void>;
 		/**
 		 * Sends files through the socket.
 		 * @param filePaths - Array of files that will be send by the socket.

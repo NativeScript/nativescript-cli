@@ -75,6 +75,7 @@ import {
 } from "../lib/common/declarations";
 import {
 	IAndroidPluginBuildService,
+	IStaleAar,
 	IPluginBuildOptions,
 } from "../lib/definitions/android-plugin-migrator";
 import { IInjector } from "../lib/common/definitions/yok";
@@ -749,6 +750,22 @@ export class AndroidPluginBuildServiceStub implements IAndroidPluginBuildService
 
 	migrateIncludeGradle(options: IPluginBuildOptions): boolean {
 		return true;
+	}
+
+	hasOutdatedAar(options: IPluginBuildOptions): boolean {
+		return false;
+	}
+
+	hasAarSources(platformsAndroidDirPath: string): boolean {
+		return false;
+	}
+
+	getStaleAars(options: IPluginBuildOptions, dir?: string): IStaleAar[] {
+		return [];
+	}
+
+	getShippedBuildOutputAars(options: IPluginBuildOptions): string[] {
+		return [];
 	}
 }
 
@@ -1540,6 +1557,7 @@ export class InjectorStub extends Yok implements IInjector {
 		this.register("devicesService", {
 			getDevice: (): Mobile.IDevice => undefined,
 			getDeviceByIdentifier: (): Mobile.IDevice => undefined,
+			getDeviceByDeviceOption: (): Mobile.IDevice => undefined,
 		});
 		this.register("terminalSpinnerService", TerminalSpinnerServiceStub);
 	}

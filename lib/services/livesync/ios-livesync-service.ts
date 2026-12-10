@@ -2,10 +2,11 @@ import * as path from "path";
 
 import { IOSDeviceLiveSyncService } from "./ios-device-livesync-service";
 import { PlatformLiveSyncServiceBase } from "./platform-livesync-service-base";
-import { APP_FOLDER_NAME } from "../../constants";
+import { APP_FOLDER_NAME, DEV_SERVER_FILE_NAME } from "../../constants";
 import { LiveSyncPaths } from "../../common/constants";
 import { performanceLog } from "../../common/decorators";
 import { IPlatformsDataService } from "../../definitions/platform";
+import { IProjectData } from "../../definitions/project";
 import {
 	IFileSystem,
 	IProjectFilesManager,
@@ -15,11 +16,15 @@ import { IInjector } from "../../common/definitions/yok";
 import { injector } from "../../common/yok";
 import { ITempService } from "../../definitions/temp-service";
 import { IOptions } from "../../declarations";
+import { inject } from "../../common/di";
+import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 
 export class IOSLiveSyncService
 	extends PlatformLiveSyncServiceBase
 	implements IPlatformLiveSyncService
 {
+	private devServerOriginService = inject(DevServerOriginService);
+
 	constructor(
 		protected $fs: IFileSystem,
 		protected $platformsDataService: IPlatformsDataService,
@@ -45,7 +50,9 @@ export class IOSLiveSyncService
 		const device = syncInfo.device;
 
 		if (device.isEmulator) {
-			return super.fullSync(syncInfo);
+			const result = await super.fullSync(syncInfo);
+			await this.writeDevServerFile(result.deviceAppData);
+			return result;
 		}
 		const projectData = syncInfo.projectData;
 		const platformData = this.$platformsDataService.getPlatformData(
@@ -66,10 +73,18 @@ export class IOSLiveSyncService
 
 		const filesToTransfer =
 			this.$fs.enumerateFilesInDirectorySync(projectFilesPath);
+		const devServerFile = await this.createDevServerFile(
+			device.deviceInfo.identifier,
+		);
 
-		await this.$fs.zipFiles(tempZip, filesToTransfer, (res) => {
-			return path.join(APP_FOLDER_NAME, path.relative(projectFilesPath, res));
-		});
+		await this.$fs.zipFiles(
+			tempZip,
+			devServerFile ? [...filesToTransfer, devServerFile] : filesToTransfer,
+			(res) =>
+				res === devServerFile
+					? path.join(APP_FOLDER_NAME, DEV_SERVER_FILE_NAME)
+					: path.join(APP_FOLDER_NAME, path.relative(projectFilesPath, res)),
+		);
 
 		const deviceProjectRootPath =
 			await deviceAppData.getDeviceProjectRootPath();
@@ -234,7 +249,17 @@ export class IOSLiveSyncService
 		device: Mobile.IDevice,
 		liveSyncInfo: ILiveSyncWatchInfo,
 	): Promise<void> {
-		if (!device.isEmulator) {
+		if (device.isEmulator) {
+			await this.writeDevServerFile(
+				await this.getAppData({
+					projectData: liveSyncInfo.projectData,
+					device,
+					liveSyncDeviceData: liveSyncInfo.liveSyncDeviceData,
+					watch: true,
+					useHotModuleReload: liveSyncInfo.useHotModuleReload,
+				}),
+			);
+		} else {
 			// In this case we should execute fullsync because iOS Runtime requires the full content of app dir to be extracted in the root of sync dir.
 			await this.fullSync({
 				projectData: liveSyncInfo.projectData,
@@ -244,6 +269,62 @@ export class IOSLiveSyncService
 				useHotModuleReload: liveSyncInfo.useHotModuleReload,
 			});
 		}
+	}
+
+	public async syncDevServerFile(
+		device: Mobile.IDevice,
+		projectData: IProjectData,
+		liveSyncDeviceData: ILiveSyncDeviceDescriptor,
+	): Promise<void> {
+		await this.writeDevServerFile(
+			await this.getAppData({
+				projectData,
+				device,
+				liveSyncDeviceData,
+				watch: true,
+				useHotModuleReload: true,
+			}),
+		);
+	}
+
+	/**
+	 * Writes the device's `dev-server.json` next to `bundle.mjs` in the
+	 * installed app (a simulator) or the synced one (a device).
+	 */
+	private async writeDevServerFile(
+		deviceAppData: Mobile.IDeviceAppData,
+	): Promise<void> {
+		const localPath = await this.createDevServerFile(
+			deviceAppData.device.deviceInfo.identifier,
+		);
+		if (!localPath) {
+			return;
+		}
+		const devicePath = path.join(
+			await deviceAppData.getDeviceProjectRootPath(),
+			DEV_SERVER_FILE_NAME,
+		);
+		await deviceAppData.device.fileSystem.putFile(
+			localPath,
+			devicePath,
+			deviceAppData.appIdentifier,
+		);
+	}
+
+	private async createDevServerFile(
+		deviceIdentifier: string,
+	): Promise<string | null> {
+		const content =
+			this.devServerOriginService.getDevServerFile(deviceIdentifier);
+		if (!content) {
+			return null;
+		}
+		const localPath = await this.$tempService.path({
+			prefix: "dev-server",
+			suffix: ".json",
+		});
+		this.$fs.writeFile(localPath, content);
+		return localPath;
 	}
 
 	protected _getDeviceLiveSyncService(

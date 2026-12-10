@@ -6,12 +6,20 @@ import { OptionType } from "../lib/common/enums";
 
 interface ITestSetup {
 	injector: Yok;
-	validatedWith: { called: boolean; allowUnknown?: boolean };
+	validatedWith: {
+		called: boolean;
+		allowUnknown?: boolean;
+		commandLineGroups?: readonly object[];
+	};
 }
 
 function createTestInjector(command: ICommand): ITestSetup {
 	const injector = new Yok();
-	const validatedWith: { called: boolean; allowUnknown?: boolean } = {
+	const validatedWith: {
+		called: boolean;
+		allowUnknown?: boolean;
+		commandLineGroups?: readonly object[];
+	} = {
 		called: false,
 	};
 
@@ -26,9 +34,14 @@ function createTestInjector(command: ICommand): ITestSetup {
 	injector.register("hooksService", {});
 	injector.register("logger", { warn: (): void => undefined });
 	injector.register("options", {
-		validateOptions: (dashedOptions: any, allowUnknown?: boolean): void => {
+		validateOptions: (
+			dashedOptions: any,
+			allowUnknown?: boolean,
+			commandLineGroups?: readonly object[],
+		): void => {
 			validatedWith.called = true;
 			validatedWith.allowUnknown = allowUnknown;
+			validatedWith.commandLineGroups = commandLineGroups;
 		},
 	});
 	injector.register("staticConfig", {});
@@ -43,6 +56,7 @@ function createTestInjector(command: ICommand): ITestSetup {
 /** What an in-process dispatch touched, recorded off the collaborators. */
 interface IDispatchRecord {
 	primedWith: { dashedOptions: any; allowUnknown?: boolean }[];
+	commandLineParses: number;
 	hooks: string[];
 	analytics: string[];
 	executed: string[][];
@@ -62,6 +76,7 @@ function createDispatchInjector(command: ICommand): {
 	const injector = new Yok();
 	const record: IDispatchRecord = {
 		primedWith: [],
+		commandLineParses: 0,
 		hooks: [],
 		analytics: [],
 		executed: [],
@@ -74,7 +89,12 @@ function createDispatchInjector(command: ICommand): {
 	const options: any = {
 		options: { watch: cliOption },
 		argv: initialArgv,
-		validateOptions(dashedOptions: any, allowUnknown?: boolean): void {
+		validateOptions(
+			dashedOptions: any,
+			allowUnknown?: boolean,
+			commandLineGroups?: readonly object[],
+		): void {
+			record.commandLineParses += commandLineGroups ? 1 : 0;
 			record.primedWith.push({ dashedOptions, allowUnknown });
 			// The real parser merges the command's declarations into the shared
 			// table and re-parses, replacing both.
@@ -173,6 +193,20 @@ describe("commands-service", () => {
 			await (<any>service).tryExecuteCommandAction("info", []);
 
 			assert.isTrue(validatedWith.called);
+			assert.deepEqual(validatedWith.commandLineGroups, []);
+		});
+
+		it("passes the option groups the typed command lists", async () => {
+			const group = {};
+			const { injector, validatedWith } = createTestInjector({
+				...baseCommand,
+				optionGroups: [group],
+			});
+			const commandsService: any = injector.resolve(CommandsService);
+
+			await commandsService.tryExecuteCommandAction("command", []);
+
+			assert.strictEqual(validatedWith.commandLineGroups[0], group);
 		});
 
 		it("tolerates unknown options for a command that forwards them", async () => {
@@ -200,6 +234,7 @@ describe("commands-service", () => {
 
 			await service.runCommand("open|ios");
 
+			assert.equal(record.commandLineParses, 0);
 			assert.deepEqual(record.primedWith, [
 				{ dashedOptions: command.dashedOptions, allowUnknown: true },
 			]);
