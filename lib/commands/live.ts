@@ -1,35 +1,165 @@
-import { IChildProcess } from "../common/declarations";
+import * as path from "path";
+import { Parser } from "yargs/helpers";
+import {
+	IChildProcess,
+	IDashedOption,
+	IDictionary,
+	IFileSystem,
+} from "../common/declarations";
 import { Command } from "../common/define-command";
 import { inject } from "../common/di";
+import { OptionType } from "../common/enums";
+import { IOptions } from "../declarations";
 
 const LIVE_CLI_PACKAGE = "@nativescript/edge-cli";
+
+/**
+ * The command line after the `live` token the dispatcher matched, as typed.
+ * `run`'s arguments can't be used: yargs has already turned `--no-open` into
+ * `open: false` and taken flags' values out of them. Parsing again with the
+ * CLI's own option types and stopping at the first positional skips global
+ * options before the command (`ns --path live live`) the way yargs did.
+ */
+export function argsAfterCommand(
+	argv: string[],
+	options: IDictionary<IDashedOption>,
+): string[] {
+	const boolean: string[] = [];
+	const array: string[] = [];
+	const alias: Record<string, string | string[]> = {};
+	for (const [name, option] of Object.entries(options)) {
+		if (name === "_") {
+			continue;
+		}
+		const dashed = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+		if (option.type === OptionType.Boolean) {
+			boolean.push(dashed);
+		} else if (option.type === OptionType.Array) {
+			array.push(dashed);
+		}
+		if (option.alias) {
+			alias[dashed] = option.alias;
+		}
+	}
+	const rest = argv.slice(2);
+	const tail = Parser(rest, {
+		boolean,
+		array,
+		alias,
+		configuration: { "halt-at-non-option": true },
+	})._;
+	const start = rest.length - tail.length;
+	if (rest[start]?.toLowerCase() === "live") {
+		return rest.slice(start + 1);
+	}
+	return rest.slice(rest.indexOf("live") + 1);
+}
+
+/**
+ * What to run after `npx --yes <live CLI>`. `--path` and `-p` are this CLI's
+ * (they set the working directory) and are dropped, since the live CLI would
+ * read their value as a search word or a sample name. A leading word is one
+ * of the live CLI's own commands (`samples`, `submit`, `watch`, ...); it
+ * prints its help for a word it doesn't know. Anything else is `live`'s flags.
+ */
+export function liveCliArgs(args: string[]): string[] {
+	const forwarded: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--path" || arg === "-p") {
+			i++;
+		} else if (!arg.startsWith("--path=") && !arg.startsWith("-p=")) {
+			forwarded.push(arg);
+		}
+	}
+	if (forwarded.length && !forwarded[0].startsWith("-")) {
+		return forwarded;
+	}
+	return ["live", ...forwarded];
+}
+
+/**
+ * How to run npx without a shell, which would parse the arguments again. On
+ * Windows npx is npx.cmd, which Node refuses to spawn without one, so npm's
+ * npx-cli.js runs on this Node where Node's installer puts it. The npx.cmd
+ * fallback only works on Node releases from before that refusal.
+ */
+export function npxCommand(
+	execPath: string,
+	platform: NodeJS.Platform,
+	exists: (file: string) => boolean,
+): string[] {
+	const cli = path.join(
+		path.dirname(execPath),
+		"node_modules",
+		"npm",
+		"bin",
+		"npx-cli.js",
+	);
+	if (exists(cli)) {
+		return [execPath, cli];
+	}
+	return [platform === "win32" ? "npx.cmd" : "npx"];
+}
 
 export class LiveCommand extends Command({
 	name: "live",
 	description:
-		"Creates a live project on preview.nativescript.org, opens its browser IDE and runs it on your phone or this Mac.",
-	// The flags belong to the live CLI (--mac, --electron, --new, ...), which
-	// gets the raw command line.
+		"Creates a live project on preview.nativescript.org, opens its browser IDE and runs it on your phone or this computer.",
+	// The flags and subcommands belong to the live CLI, which gets the raw command line.
 	params: "any",
 	allowUnknownOptions: true,
 }) {
 	private $childProcess = inject<IChildProcess>("childProcess");
+	private $fs = inject<IFileSystem>("fs");
+	private $options = inject<IOptions>("options");
 
 	public async run(): Promise<void> {
-		const commandArgs = process.argv.slice(process.argv.indexOf("live") + 1);
-		// Needs no project, so it runs the live CLI through npx instead of installing it into one.
-		const child = this.$childProcess.spawn(
-			"npx",
-			["--yes", `${LIVE_CLI_PACKAGE}@latest`, "live", ...commandArgs],
-			// npx is a .cmd script on Windows, which Node only spawns through a shell.
-			{ stdio: "inherit", shell: process.platform === "win32" },
+		const cwd = path.resolve(this.$options.path || ".");
+		if (!this.$fs.exists(cwd)) {
+			this.context.fail(`The folder ${cwd} doesn't exist.`, { help: false });
+		}
+		const args = liveCliArgs(
+			argsAfterCommand(process.argv, this.$options.options),
 		);
-		const code = await new Promise<number>((resolve, reject) => {
-			child.on("error", reject);
-			child.on("close", (exitCode: number | null) => resolve(exitCode ?? 1));
-		});
-		if (code !== 0) {
-			this.context.fail(`ns live exited with code ${code}.`, { help: false });
+		const [command, ...prefix] = npxCommand(
+			process.execPath,
+			process.platform,
+			(file) => this.$fs.exists(file),
+		);
+		// This CLI's own SIGINT handling exits at once. The terminal sends Ctrl+C
+		// to the child too, so wait for it to stop (a desktop host shuts down)
+		// instead of returning to the prompt while it still runs. `process.on`
+		// is overridden for SIGINT; prependListener isn't.
+		const ignore = () => {};
+		process.prependListener("SIGINT", ignore);
+		let exit: { code: number | null; signal: NodeJS.Signals | null };
+		try {
+			exit = await new Promise((resolve, reject) => {
+				const child = this.$childProcess.spawn(
+					command,
+					[...prefix, "--yes", `${LIVE_CLI_PACKAGE}@latest`, ...args],
+					{ stdio: "inherit", cwd },
+				);
+				child.on("error", reject);
+				child.on(
+					"close",
+					(code: number | null, signal: NodeJS.Signals | null) =>
+						resolve({ code, signal }),
+				);
+			});
+		} catch (err) {
+			this.context.fail(
+				`Couldn't run npx: ${err.message}. Run \`npx ${LIVE_CLI_PACKAGE} ${args.join(" ")}\` instead.`,
+				{ help: false },
+			);
+		} finally {
+			process.removeListener("SIGINT", ignore);
+		}
+		// A child stopped by a signal was stopped on purpose. The live CLI has
+		// printed its own error for a non-zero exit, so only the code is passed on.
+		if (!exit.signal && exit.code) {
+			process.exitCode = exit.code;
 		}
 	}
 }

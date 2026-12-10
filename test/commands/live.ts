@@ -1,20 +1,42 @@
 import { EventEmitter } from "events";
+import * as path from "path";
 import { assert } from "chai";
-import { LiveCommand } from "../../lib/commands/live";
+import {
+	argsAfterCommand,
+	LiveCommand,
+	liveCliArgs,
+	npxCommand,
+} from "../../lib/commands/live";
 import { Yok } from "../../lib/common/yok";
 import { registerCommand } from "../../lib/common/services/command-definition-adapter";
 import { runInInjectionContext } from "../../lib/common/di";
 
-function createTestInjector(exitCode: number) {
-	const spawned: { command: string; args: string[] }[] = [];
+interface Spawned {
+	command: string;
+	args: string[];
+	cwd: string;
+}
+
+function createTestInjector(
+	exit: { code: number | null; signal?: NodeJS.Signals },
+	opts: { path?: string; pathExists?: boolean; existing?: string[] } = {},
+) {
+	const spawned: Spawned[] = [];
+	const sigintListeners: number[] = [];
 	const testInjector = new Yok();
 	testInjector.register("childProcess", {
-		spawn: (command: string, args: string[]) => {
-			spawned.push({ command, args });
+		spawn: (command: string, args: string[], options: { cwd: string }) => {
+			spawned.push({ command, args, cwd: options.cwd });
+			sigintListeners.push(process.listenerCount("SIGINT"));
 			const child = new EventEmitter();
-			setImmediate(() => child.emit("close", exitCode));
+			setImmediate(() => child.emit("close", exit.code, exit.signal ?? null));
 			return child;
 		},
+	});
+	testInjector.register("fs", {
+		exists: (file: string) =>
+			(opts.pathExists !== false && file === path.resolve(opts.path || ".")) ||
+			(opts.existing ?? []).includes(file),
 	});
 	testInjector.register("errors", {
 		fail: (message: string) => {
@@ -24,49 +46,199 @@ function createTestInjector(exitCode: number) {
 			throw new Error(message);
 		},
 	});
-	testInjector.register("options", {});
+	testInjector.register("options", {
+		path: opts.path,
+		options: { path: { type: "string", alias: "p" } },
+	});
 	runInInjectionContext(testInjector, () => registerCommand(LiveCommand));
-	return { testInjector, spawned };
+	return { testInjector, spawned, sigintListeners };
 }
+
+async function runLive(
+	argv: string[],
+	exit: { code: number | null; signal?: NodeJS.Signals },
+	opts: { path?: string; existing?: string[] } = {},
+) {
+	process.argv = ["node", "ns", ...argv];
+	const injected = createTestInjector(exit, opts);
+	await injected.testInjector.resolveCommand("live").execute(argv.slice(1));
+	return injected;
+}
+
+const npxPrefix = ["--yes", "@nativescript/edge-cli@latest"];
 
 describe("live command", () => {
 	const originalArgv = process.argv;
 
 	afterEach(() => {
 		process.argv = originalArgv;
+		process.exitCode = undefined;
 	});
 
-	it("runs the live CLI through npx with the flags after `live`", async () => {
-		process.argv = ["node", "ns", "live", "--mac", "--new"];
-		const { testInjector, spawned } = createTestInjector(0);
-
-		await testInjector.resolveCommand("live").execute(["--mac", "--new"]);
+	it("runs the live CLI's `live` through npx with the flags after `live`", async () => {
+		const { spawned } = await runLive(["live", "--desktop", "--new"], {
+			code: 0,
+		});
 
 		assert.deepEqual(spawned, [
 			{
 				command: "npx",
-				args: [
-					"--yes",
-					"@nativescript/edge-cli@latest",
-					"live",
-					"--mac",
-					"--new",
-				],
+				args: [...npxPrefix, "live", "--desktop", "--new"],
+				cwd: process.cwd(),
 			},
 		]);
+		assert.isUndefined(process.exitCode);
 	});
 
-	it("fails when the live CLI exits with an error", async () => {
-		process.argv = ["node", "ns", "live", "--ios"];
-		const { testInjector } = createTestInjector(1);
+	it("forwards a subcommand to the live CLI as its command", async () => {
+		const { spawned } = await runLive(["live", "samples", "globe"], {
+			code: 0,
+		});
+
+		assert.deepEqual(spawned[0].args, [...npxPrefix, "samples", "globe"]);
+	});
+
+	it("passes on the live CLI's exit code without failing", async () => {
+		await runLive(["live", "--ios"], { code: 3 });
+
+		assert.equal(process.exitCode, 3);
+	});
+
+	it("treats a child stopped by a signal as a clean stop", async () => {
+		await runLive(["live", "--desktop"], { code: null, signal: "SIGINT" });
+
+		assert.isUndefined(process.exitCode);
+	});
+
+	it("ignores SIGINT only while the live CLI runs", async () => {
+		const before = process.listenerCount("SIGINT");
+		const { sigintListeners } = await runLive(["live", "--desktop"], {
+			code: 0,
+		});
+
+		assert.deepEqual(sigintListeners, [before + 1]);
+		assert.equal(process.listenerCount("SIGINT"), before);
+	});
+
+	it("runs in the --path folder and doesn't forward --path", async () => {
+		const dir = path.resolve("some-folder");
+		const { spawned } = await runLive(
+			["live", "--path", "some-folder", "samples"],
+			{ code: 0 },
+			{ path: "some-folder" },
+		);
+
+		assert.equal(spawned[0].cwd, dir);
+		assert.deepEqual(spawned[0].args, [...npxPrefix, "samples"]);
+	});
+
+	it("fails without running anything when the --path folder doesn't exist", async () => {
+		process.argv = ["node", "ns", "live", "--path", "missing"];
+		const { testInjector, spawned } = createTestInjector(
+			{ code: 0 },
+			{ path: "missing", pathExists: false },
+		);
 
 		let error: Error | undefined;
 		try {
-			await testInjector.resolveCommand("live").execute(["--ios"]);
+			await testInjector.resolveCommand("live").execute([]);
 		} catch (e) {
 			error = e;
 		}
 
-		assert.equal(error?.message, "ns live exited with code 1.");
+		assert.equal(
+			error?.message,
+			`The folder ${path.resolve("missing")} doesn't exist.`,
+		);
+		assert.deepEqual(spawned, []);
+	});
+
+	it("runs npm's npx-cli.js with this Node when it's beside it", async () => {
+		const cli = path.join(
+			path.dirname(process.execPath),
+			"node_modules",
+			"npm",
+			"bin",
+			"npx-cli.js",
+		);
+		const { spawned } = await runLive(
+			["live", "--no-open"],
+			{ code: 0 },
+			{ existing: [cli] },
+		);
+
+		assert.equal(spawned[0].command, process.execPath);
+		assert.deepEqual(spawned[0].args, [cli, ...npxPrefix, "live", "--no-open"]);
+	});
+});
+
+describe("argsAfterCommand", () => {
+	const options = {
+		path: { type: "string", alias: "p", hasSensitiveValue: true },
+		log: { type: "string", hasSensitiveValue: false },
+		json: { type: "boolean", hasSensitiveValue: false },
+	};
+
+	it("keeps flags and their values exactly as typed", () => {
+		assert.deepEqual(
+			argsAfterCommand(
+				[
+					"node",
+					"ns",
+					"live",
+					"--no-open",
+					"--token",
+					"abc",
+					"--from",
+					"snow-globe",
+					"--analytics",
+					"false",
+					"--json",
+				],
+				options,
+			),
+			[
+				"--no-open",
+				"--token",
+				"abc",
+				"--from",
+				"snow-globe",
+				"--analytics",
+				"false",
+				"--json",
+			],
+		);
+	});
+
+	it("skips global options before the command, even one whose value is `live`", () => {
+		assert.deepEqual(
+			argsAfterCommand(
+				["node", "ns", "--json", "--path", "live", "live", "--desktop"],
+				options,
+			),
+			["--desktop"],
+		);
+	});
+});
+
+describe("liveCliArgs", () => {
+	it("drops every spelling of --path", () => {
+		assert.deepEqual(
+			liveCliArgs(["--path", "a", "-p", "b", "--path=c", "-p=d", "--new"]),
+			["live", "--new"],
+		);
+	});
+});
+
+describe("npxCommand", () => {
+	it("falls back to npx.cmd on Windows and npx elsewhere", () => {
+		assert.deepEqual(
+			npxCommand("C:\\node\\node.exe", "win32", () => false),
+			["npx.cmd"],
+		);
+		assert.deepEqual(
+			npxCommand("/usr/bin/node", "linux", () => false),
+			["npx"],
+		);
 	});
 });
