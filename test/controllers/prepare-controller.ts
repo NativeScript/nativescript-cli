@@ -1,5 +1,8 @@
 import { assert } from "chai";
 import * as _ from "lodash";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 import { PrepareController } from "../../lib/controllers/prepare-controller";
 import { MobileHelper } from "../../lib/common/mobile/mobile-helper";
 import { InjectorStub, TempServiceStub } from "../stubs";
@@ -161,6 +164,7 @@ describe("prepareController", () => {
 				uniqueBundle?: number;
 				hmr?: boolean;
 				config?: any;
+				projectRoot?: string;
 			} = {},
 		) => {
 			const injector = createTestInjector({ hasNativeChanges: false });
@@ -183,7 +187,7 @@ describe("prepareController", () => {
 				<any>{ projectDir, projectName: "app", packageJsonData: {} },
 				<any>{
 					platformNameLowerCase: platform,
-					projectRoot: projectDir,
+					projectRoot: overrides.projectRoot ?? projectDir,
 					appDestinationDirectoryPath: projectDir,
 				},
 				<any>{
@@ -236,6 +240,23 @@ describe("prepareController", () => {
 			assert.isUndefined(
 				(await writePackageJson("windows", false, { hmr: true })).security,
 			);
+		});
+
+		it("leaves remote modules to an Xbox host that marks debug builds itself", async () => {
+			const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ns-xbox-"));
+			try {
+				fs.mkdirSync(path.join(projectRoot, "host"));
+				fs.writeFileSync(
+					path.join(projectRoot, "host", "NativeScriptXbox.exe"),
+					Buffer.concat([Buffer.from("NSXBOX:DEBUGHOST"), Buffer.from([0])]),
+				);
+				assert.isUndefined(
+					(await writePackageJson("xbox", false, { hmr: true, projectRoot }))
+						.security,
+				);
+			} finally {
+				fs.rmSync(projectRoot, { recursive: true, force: true });
+			}
 		});
 
 		it("keeps the app's own remote module setting on Xbox", async () => {

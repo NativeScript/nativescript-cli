@@ -3,6 +3,10 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { XboxDeviceFileSystem } from "../../../lib/common/mobile/xbox/xbox-device-file-system";
+import {
+	hasDebugHostSlot,
+	markDebugHost,
+} from "../../../lib/services/xbox/debug-host";
 import { XboxDeviceLiveSyncService } from "../../../lib/services/livesync/xbox-device-livesync-service";
 import { XboxProjectService } from "../../../lib/services/xbox-project-service";
 import { LoggerStub } from "../../stubs";
@@ -46,6 +50,56 @@ describe("Xbox dev mode", () => {
 				withPrivateNetwork(manifest("  <Extensions />\n")),
 				/<\/Applications>\s*<Capabilities>\s*<Capability Name="privateNetworkClientServer" \/>\s*<\/Capabilities>\s*<Extensions \/>/,
 			);
+		});
+	});
+
+	describe("debug host flag", () => {
+		let root: string;
+		const exe = (contents: Buffer) => {
+			const file = path.join(root, "NativeScriptXbox.exe");
+			fs.writeFileSync(file, contents);
+			return file;
+		};
+		const slot = (flag: number) =>
+			Buffer.concat([
+				Buffer.from("MZ...."),
+				Buffer.from("NSXBOX:DEBUGHOST"),
+				Buffer.from([flag]),
+				Buffer.from("....."),
+			]);
+
+		beforeEach(() => {
+			root = fs.mkdtempSync(path.join(os.tmpdir(), "ns-xbox-host-"));
+		});
+
+		afterEach(() => {
+			fs.rmSync(root, { recursive: true, force: true });
+		});
+
+		it("sets the flag byte after the marker", () => {
+			const file = exe(slot(0));
+			assert.isTrue(hasDebugHostSlot(file));
+			assert.isTrue(markDebugHost(file, true));
+			assert.deepEqual(fs.readFileSync(file), slot(1));
+			assert.isTrue(markDebugHost(file, false));
+			assert.deepEqual(fs.readFileSync(file), slot(0));
+		});
+
+		it("leaves a host without the flag alone", () => {
+			const file = exe(Buffer.from("MZ an older host"));
+			assert.isFalse(hasDebugHostSlot(file));
+			assert.isFalse(markDebugHost(file, true));
+			assert.equal(fs.readFileSync(file, "utf8"), "MZ an older host");
+		});
+
+		it("refuses an exe with two markers", () => {
+			const file = exe(Buffer.concat([slot(0), slot(0)]));
+			assert.isFalse(hasDebugHostSlot(file));
+			assert.isFalse(markDebugHost(file, true));
+		});
+
+		it("treats a missing exe as having no flag", () => {
+			assert.isFalse(hasDebugHostSlot(path.join(root, "missing.exe")));
 		});
 	});
 

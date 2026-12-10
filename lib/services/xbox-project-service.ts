@@ -15,6 +15,7 @@ import { injector } from "../common/yok";
 import { IProjectChangesInfo } from "../definitions/project-changes";
 import { readWinmdRuntimeClasses } from "./xbox/winmd";
 import { writeBundle, patchHostKey } from "./xbox/nsbundle";
+import { markDebugHost } from "./xbox/debug-host";
 import { writeMsix, writeMsixUpload } from "./xbox/msix";
 import * as crypto from "crypto";
 
@@ -66,7 +67,9 @@ const IDENTITY_NAME = /^[A-Za-z0-9.-]{3,50}$/;
  * source maps and, with source protection, the JavaScript sealed into app.nsbundle. They also
  * write the Store package, AppPackages/<name>.msixupload (and the .msix it holds).
  */
-export class XboxProjectService extends projectServiceBaseLib.PlatformProjectServiceBase {
+export class XboxProjectService
+	extends projectServiceBaseLib.PlatformProjectServiceBase
+{
 	private static PLATFORM_NAME = "xbox";
 	private _platformData: IPlatformData | null = null;
 
@@ -104,7 +107,11 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 				// the staged loose folder is the "package" the application manager installs
 				// (a release build's Store package goes next to it, in AppPackages/)
 				getBuildOutputPath: (options?: any): string =>
-					path.join(appProject, options?.release ? "release" : "bin", projectData.projectName),
+					path.join(
+						appProject,
+						options?.release ? "release" : "bin",
+						projectData.projectName,
+					),
 				getValidBuildOutputData: (): IValidBuildOutputData => ({
 					packageNames: ["AppxManifest.xml"],
 				}),
@@ -114,7 +121,14 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 				// nothing is compiled: any OS can stage and deploy
 				targetedOS: ["*"],
 				relativeToFrameworkConfigurationFilePath: "",
-				fastLivesyncFileExtensions: [".jpg", ".jpeg", ".png", ".gif", ".bmp", ".svg"],
+				fastLivesyncFileExtensions: [
+					".jpg",
+					".jpeg",
+					".png",
+					".gif",
+					".bmp",
+					".svg",
+				],
 			};
 		}
 		return this._platformData as IPlatformData;
@@ -132,14 +146,21 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		try {
 			this.prepareAppResources(projectData);
 		} catch (e) {
-			this.$logger.trace(`Couldn't add App_Resources/Xbox: ${(e as Error).message}`);
+			this.$logger.trace(
+				`Couldn't add App_Resources/Xbox: ${(e as Error).message}`,
+			);
 		}
 		return {
-			checkEnvironmentRequirementsOutput: { canExecute: true, selectedOption: null },
+			checkEnvironmentRequirementsOutput: {
+				canExecute: true,
+				selectedOption: null,
+			},
 		} as IValidatePlatformOutput;
 	}
 
-	public getAppResourcesDestinationDirectoryPath(projectData: IProjectData): string {
+	public getAppResourcesDestinationDirectoryPath(
+		projectData: IProjectData,
+	): string {
 		return path.join(this.appProject(projectData), "App_Resources");
 	}
 
@@ -164,7 +185,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 
 	public interpolateConfigurationFile(_projectData: IProjectData): void {}
 
-	public afterCreateProject(_projectRoot: string, _projectData: IProjectData): void {}
+	public afterCreateProject(
+		_projectRoot: string,
+		_projectData: IProjectData,
+	): void {}
 
 	/** Stages host + app/ + AppxManifest.xml into bin/<name> (release/<name> for --release). */
 	public async buildProject(
@@ -180,7 +204,9 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		}
 		const release = !!buildConfig?.release;
 		const appId = this.appId(projectData);
-		const stage = this.getPlatformData(projectData).getBuildOutputPath({ release });
+		const stage = this.getPlatformData(projectData).getBuildOutputPath({
+			release,
+		});
 		if (release) {
 			// built from scratch: nothing from an earlier build (or a debug runtime) can slip in
 			this.$fs.deleteDirectory(stage);
@@ -189,6 +215,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 
 		// the host and assets change only with the runtime: copy what differs so redeploys stay small
 		this.syncDir(host, stage);
+		// a debug stage's host loads the app from the Vite dev server (see debug-host.ts)
+		if (!release) {
+			markDebugHost(path.join(stage, "NativeScriptXbox.exe"), true);
+		}
 		this.syncDir(path.join(projectRoot, "Assets"), path.join(stage, "Assets"));
 		const assets = this.xboxResources(projectData, "Assets");
 		if (assets) {
@@ -197,15 +227,27 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 
 		const components = this.stagePluginNatives(projectData, stage);
 
-		const appSource = path.join(this.appProject(projectData), constants.APP_FOLDER_NAME);
+		const appSource = path.join(
+			this.appProject(projectData),
+			constants.APP_FOLDER_NAME,
+		);
 		const appStage = path.join(stage, constants.APP_FOLDER_NAME);
 		this.$fs.deleteDirectory(appStage);
 		fs.cpSync(appSource, appStage, { recursive: true });
 		this.$fs.deleteDirectory(path.join(appStage, "App_Resources"));
 
-		const manifest = this.manifest(projectData, projectRoot, appId, components, release);
+		const manifest = this.manifest(
+			projectData,
+			projectRoot,
+			appId,
+			components,
+			release,
+		);
 		const manifestPath = path.join(stage, "AppxManifest.xml");
-		if (!fs.existsSync(manifestPath) || fs.readFileSync(manifestPath, "utf8") !== manifest) {
+		if (
+			!fs.existsSync(manifestPath) ||
+			fs.readFileSync(manifestPath, "utf8") !== manifest
+		) {
 			fs.writeFileSync(manifestPath, manifest);
 		}
 
@@ -213,7 +255,9 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 			this.prepareRelease(projectData, stage);
 			this.writeStorePackage(projectData, stage, appId);
 		}
-		this.$logger.info(`Staged ${appId} for Xbox${release ? " (release)" : ""}.`);
+		this.$logger.info(
+			`Staged ${appId} for Xbox${release ? " (release)" : ""}.`,
+		);
 	}
 
 	private xboxConfig(projectData: IProjectData): XboxConfig {
@@ -232,19 +276,30 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 			this.$fs.deleteFile(path.join(app, f));
 		}
 		const protect =
-			(this.$options as any).sourceProtect ?? this.xboxConfig(projectData).sourceProtect ?? false;
+			(this.$options as any).sourceProtect ??
+			this.xboxConfig(projectData).sourceProtect ??
+			false;
 		if (!protect) {
 			return;
 		}
 		const keyHex: string | undefined =
-			(this.$options as any).sourceProtectKeyHex || process.env.NS_XBOX_BUNDLE_KEY;
+			(this.$options as any).sourceProtectKeyHex ||
+			process.env.NS_XBOX_BUNDLE_KEY;
 		if (keyHex && !/^[0-9a-fA-F]{64}$/.test(keyHex)) {
-			throw new Error("Source protection failed: the key must be 64 hex characters (32 bytes).");
+			throw new Error(
+				"Source protection failed: the key must be 64 hex characters (32 bytes).",
+			);
 		}
 		const key = keyHex ? Buffer.from(keyHex, "hex") : crypto.randomBytes(32);
-		const sealed = files.filter((f) => !f.toLowerCase().endsWith(".map") && (SEALED_SCRIPTS.test(f) || SEALED_DATA.test(f)));
+		const sealed = files.filter(
+			(f) =>
+				!f.toLowerCase().endsWith(".map") &&
+				(SEALED_SCRIPTS.test(f) || SEALED_DATA.test(f)),
+		);
 		if (!sealed.some((f) => SEALED_SCRIPTS.test(f))) {
-			throw new Error("Source protection failed: the app has no JavaScript to seal.");
+			throw new Error(
+				"Source protection failed: the app has no JavaScript to seal.",
+			);
 		}
 		try {
 			writeBundle(app, sealed, path.join(stage, "app.nsbundle"), key);
@@ -255,11 +310,17 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		for (const f of sealed.filter((f) => SEALED_SCRIPTS.test(f))) {
 			this.$fs.deleteFile(path.join(app, f));
 		}
-		this.$logger.info(`Sealed ${sealed.length} files into app.nsbundle (source protected).`);
+		this.$logger.info(
+			`Sealed ${sealed.length} files into app.nsbundle (source protected).`,
+		);
 	}
 
 	/** AppPackages/<name>.msix and the <name>.msixupload to submit in Partner Center. */
-	private writeStorePackage(projectData: IProjectData, stage: string, appId: string): void {
+	private writeStorePackage(
+		projectData: IProjectData,
+		stage: string,
+		appId: string,
+	): void {
 		const config = this.xboxConfig(projectData);
 		if (!config.publisher) {
 			this.$logger.warn(
@@ -277,7 +338,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		this.$logger.info(`Store package for ${appId}: ${upload}`);
 	}
 
-	public async prepareProject<T>(_projectData: IProjectData, _prepareData: T): Promise<void> {}
+	public async prepareProject<T>(
+		_projectData: IProjectData,
+		_prepareData: T,
+	): Promise<void> {}
 
 	/**
 	 * The host and its assets come from the runtime, not the app: when they differ from the staged
@@ -298,7 +362,9 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 			this.differs(path.join(root, "Assets"), path.join(stage, "Assets")) ||
 			this.pluginNativeDirs(projectData).some((dir) => this.differs(dir, stage))
 		) {
-			this.$logger.trace("The Xbox host or a plugin's natives changed: the app will be staged and installed again.");
+			this.$logger.trace(
+				"The Xbox host or a plugin's natives changed: the app will be staged and installed again.",
+			);
 			changesInfo.nativeChanged = true;
 		}
 	}
@@ -312,9 +378,21 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		if (!resources || this.xboxResources(projectData, "")) {
 			return;
 		}
-		const runtime = this.$projectDataService.getRuntimePackage(projectData.projectDir, constants.PlatformTypes.xbox);
-		const fromPackage = path.join(projectData.projectDir, "node_modules", runtime.name, "framework", "Assets");
-		const fromPlatform = path.join(this.getPlatformData(projectData).projectRoot, "Assets");
+		const runtime = this.$projectDataService.getRuntimePackage(
+			projectData.projectDir,
+			constants.PlatformTypes.xbox,
+		);
+		const fromPackage = path.join(
+			projectData.projectDir,
+			"node_modules",
+			runtime.name,
+			"framework",
+			"Assets",
+		);
+		const fromPlatform = path.join(
+			this.getPlatformData(projectData).projectRoot,
+			"Assets",
+		);
 		const assets = this.$fs.exists(fromPlatform) ? fromPlatform : fromPackage;
 		const target = path.join(resources, "Xbox");
 		this.$fs.ensureDirectoryExists(target);
@@ -324,13 +402,22 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		this.$logger.info(`Added the default Xbox resources to ${target}`);
 	}
 
-	public isPlatformPrepared(projectRoot: string, projectData: IProjectData): boolean {
+	public isPlatformPrepared(
+		projectRoot: string,
+		projectData: IProjectData,
+	): boolean {
 		return this.$fs.exists(path.join(projectRoot, projectData.projectName));
 	}
 
 	/** Copies the plugin's platforms/xbox/x64 into plugins/<name>, which the build stages. */
-	public async preparePluginNativeCode(pluginData: IPluginData, projectData: IProjectData): Promise<void> {
-		const source = path.join(pluginData.pluginPlatformsFolderPath(XboxProjectService.PLATFORM_NAME), ARCH);
+	public async preparePluginNativeCode(
+		pluginData: IPluginData,
+		projectData: IProjectData,
+	): Promise<void> {
+		const source = path.join(
+			pluginData.pluginPlatformsFolderPath(XboxProjectService.PLATFORM_NAME),
+			ARCH,
+		);
 		const target = this.pluginNativeDir(projectData, pluginData.name);
 		this.$fs.deleteDirectory(target);
 		if (!this.$fs.exists(source)) {
@@ -340,8 +427,13 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		fs.cpSync(source, target, { recursive: true });
 	}
 
-	public async removePluginNativeCode(pluginData: IPluginData, projectData: IProjectData): Promise<void> {
-		this.$fs.deleteDirectory(this.pluginNativeDir(projectData, pluginData.name));
+	public async removePluginNativeCode(
+		pluginData: IPluginData,
+		projectData: IProjectData,
+	): Promise<void> {
+		this.$fs.deleteDirectory(
+			this.pluginNativeDir(projectData, pluginData.name),
+		);
 	}
 
 	public async beforePrepareAllPlugins(
@@ -351,9 +443,15 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		return dependencies ?? [];
 	}
 
-	public async handleNativeDependenciesChange(_d: IProjectData, _o: IRelease): Promise<void> {}
+	public async handleNativeDependenciesChange(
+		_d: IProjectData,
+		_o: IRelease,
+	): Promise<void> {}
 
-	public async cleanDeviceTempFolder(_id: string, _d: IProjectData): Promise<void> {}
+	public async cleanDeviceTempFolder(
+		_id: string,
+		_d: IProjectData,
+	): Promise<void> {}
 
 	public async processConfigurationFilesFromAppResources(
 		_d: IProjectData,
@@ -381,7 +479,9 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 
 	private displayName(projectData: IProjectData): string {
 		const config: any = (projectData as any).nsConfig ?? {};
-		return config.xbox?.displayName || config.appName || projectData.projectName;
+		return (
+			config.xbox?.displayName || config.appName || projectData.projectName
+		);
 	}
 
 	/** Partner Center's publisher (CN=...) for the package identity; a placeholder until it's set. */
@@ -398,10 +498,17 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		let version = "1.0.0";
 		try {
 			version =
-				JSON.parse(fs.readFileSync(path.join(projectData.projectDir, "package.json"), "utf8"))
-					.version || version;
+				JSON.parse(
+					fs.readFileSync(
+						path.join(projectData.projectDir, "package.json"),
+						"utf8",
+					),
+				).version || version;
 		} catch {}
-		const parts = version.split(/[.+-]/).map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
+		const parts = version
+			.split(/[.+-]/)
+			.map((n) => parseInt(n, 10))
+			.filter((n) => !isNaN(n));
 		while (parts.length < 3) parts.push(0);
 		return `${parts.slice(0, 3).join(".")}.0`;
 	}
@@ -450,7 +557,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		}
 	}
 
-	private pluginNativeDir(projectData: IProjectData, pluginName: string): string {
+	private pluginNativeDir(
+		projectData: IProjectData,
+		pluginName: string,
+	): string {
 		return path.join(this.appProject(projectData), "plugins", pluginName);
 	}
 
@@ -495,20 +605,29 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 			for (const file of this.listFiles(dir)) {
 				const other = staged.get(file);
 				if (other) {
-					this.$logger.warn(`${file} is shipped by both ${other} and ${dir}; using the first.`);
+					this.$logger.warn(
+						`${file} is shipped by both ${other} and ${dir}; using the first.`,
+					);
 					continue;
 				}
 				staged.set(file, dir);
 				if (file.toLowerCase().endsWith(".winmd") && !file.includes(path.sep)) {
 					const dll = file.replace(/\.winmd$/i, ".dll");
 					if (!this.$fs.exists(path.join(dir, dll))) {
-						this.$logger.warn(`${path.join(dir, file)} has no ${dll} next to it; its classes aren't registered.`);
+						this.$logger.warn(
+							`${path.join(dir, file)} has no ${dll} next to it; its classes aren't registered.`,
+						);
 						continue;
 					}
 					try {
-						components.push({ dll, classes: readWinmdRuntimeClasses(path.join(dir, file)) });
+						components.push({
+							dll,
+							classes: readWinmdRuntimeClasses(path.join(dir, file)),
+						});
 					} catch (e) {
-						throw new Error(`Couldn't read ${path.join(dir, file)}: ${(e as Error).message}`);
+						throw new Error(
+							`Couldn't read ${path.join(dir, file)}: ${(e as Error).message}`,
+						);
 					}
 				}
 			}
@@ -519,14 +638,19 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 				this.$fs.deleteFile(path.join(stage, file));
 			}
 		}
-		fs.writeFileSync(listPath, JSON.stringify([...staged.keys()].sort(), null, 2));
+		fs.writeFileSync(
+			listPath,
+			JSON.stringify([...staged.keys()].sort(), null, 2),
+		);
 		return components.sort((a, b) => a.dll.localeCompare(b.dll));
 	}
 
 	/** Files under `dir`, relative to it. */
 	private listFiles(dir: string, prefix = ""): string[] {
 		const files: string[] = [];
-		for (const entry of fs.readdirSync(path.join(dir, prefix), { withFileTypes: true })) {
+		for (const entry of fs.readdirSync(path.join(dir, prefix), {
+			withFileTypes: true,
+		})) {
 			const rel = path.join(prefix, entry.name);
 			if (entry.isDirectory()) files.push(...this.listFiles(dir, rel));
 			else files.push(rel);
@@ -559,7 +683,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 					`      <InProcessServer>\n` +
 					`        <Path>${this.xmlEscape(c.dll)}</Path>\n` +
 					c.classes
-						.map((id) => `        <ActivatableClass ActivatableClassId="${this.xmlEscape(id)}" ThreadingModel="both" />\n`)
+						.map(
+							(id) =>
+								`        <ActivatableClass ActivatableClassId="${this.xmlEscape(id)}" ThreadingModel="both" />\n`,
+						)
 						.join("") +
 					`      </InProcessServer>\n` +
 					`    </Extension>\n`,
@@ -570,19 +697,35 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 			.replace(/__APP_ID__/g, appId)
 			.replace(/__APP_NAME__/g, this.xmlEscape(this.displayName(projectData)))
 			.replace(/__APP_VERSION__/g, this.version(projectData))
-			.replace(/__APP_PUBLISHER__/g, this.xmlEscape(this.publisher(projectData)))
-			.replace(/__APP_PUBLISHER_DISPLAY_NAME__/g, this.xmlEscape(this.publisherDisplayName(projectData)));
+			.replace(
+				/__APP_PUBLISHER__/g,
+				this.xmlEscape(this.publisher(projectData)),
+			)
+			.replace(
+				/__APP_PUBLISHER_DISPLAY_NAME__/g,
+				this.xmlEscape(this.publisherDisplayName(projectData)),
+			);
 		// only a placeholder on its own line, so one mentioned in a comment isn't replaced
 		const placeholder = /^([ \t]*)__EXTENSIONS__[ \t]*$/m;
 		if (placeholder.test(manifest)) {
-			manifest = manifest.replace(placeholder, (_m, indent: string) => indent + extensions);
+			manifest = manifest.replace(
+				placeholder,
+				(_m, indent: string) => indent + extensions,
+			);
 		} else if (extensions) {
-			if (/<Extensions>/.test(manifest.replace(/<Application[\s\S]*?<\/Application>/g, ""))) {
+			if (
+				/<Extensions>/.test(
+					manifest.replace(/<Application[\s\S]*?<\/Application>/g, ""),
+				)
+			) {
 				this.$logger.warn(
 					`${custom} has its own package-level <Extensions>: add __EXTENSIONS__ inside or next to it so plugin components get registered.`,
 				);
 			} else {
-				manifest = manifest.replace("</Package>", `  ${extensions}\n</Package>`);
+				manifest = manifest.replace(
+					"</Package>",
+					`  ${extensions}\n</Package>`,
+				);
 			}
 		}
 		return release ? manifest : this.withPrivateNetwork(manifest);
@@ -598,13 +741,22 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		}
 		const capability = '<Capability Name="privateNetworkClientServer" />';
 		if (/<Capabilities\s*\/>/.test(manifest)) {
-			return manifest.replace(/<Capabilities\s*\/>/, `<Capabilities>\n    ${capability}\n  </Capabilities>`);
+			return manifest.replace(
+				/<Capabilities\s*\/>/,
+				`<Capabilities>\n    ${capability}\n  </Capabilities>`,
+			);
 		}
 		if (/<Capabilities>/.test(manifest)) {
-			return manifest.replace("<Capabilities>", `<Capabilities>\n    ${capability}`);
+			return manifest.replace(
+				"<Capabilities>",
+				`<Capabilities>\n    ${capability}`,
+			);
 		}
 		// the schema puts Capabilities right after Applications
-		return manifest.replace("</Applications>", `</Applications>\n  <Capabilities>\n    ${capability}\n  </Capabilities>`);
+		return manifest.replace(
+			"</Applications>",
+			`</Applications>\n  <Capabilities>\n    ${capability}\n  </Capabilities>`,
+		);
 	}
 
 	private xmlEscape(value: string): string {
@@ -616,7 +768,10 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 	}
 
 	private appProject(projectData: IProjectData): string {
-		return path.join(this.getPlatformData(projectData).projectRoot, projectData.projectName);
+		return path.join(
+			this.getPlatformData(projectData).projectRoot,
+			projectData.projectName,
+		);
 	}
 }
 

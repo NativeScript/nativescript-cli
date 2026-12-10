@@ -45,6 +45,7 @@ import {
 	IProjectService,
 } from "../definitions/project";
 import { resolvePackageJSONPath } from "@rigor789/resolve-package-path";
+import { hasDebugHostSlot } from "../services/xbox/debug-host";
 
 interface IPlatformWatcherData {
 	hasWebpackCompilerProcess: boolean;
@@ -547,14 +548,17 @@ export class PrepareController
 			packageData.logFormat = IOS_LOG_FORMAT;
 			packageData.forwardStdio = true;
 		}
-		// The Xbox runtime ships one DLL for every build, so it can't tell a debug app from a
-		// release one and blocks remote modules unless the app opts in. An HMR session loads its
-		// code from the dev server, so it opts in; a release prepare never does.
+		// An Xbox host without the debug flag (runtimes up to 0.1.0-alpha.4) can't tell a debug
+		// app from a release one and blocks remote modules unless the app opts in. An HMR session
+		// loads its code from the dev server, so it opts in; a release prepare never does.
 		if (
 			platform === PlatformTypes.xbox &&
 			prepareData?.hmr &&
 			!prepareData.release &&
-			packageData.security?.allowRemoteModules === undefined
+			packageData.security?.allowRemoteModules === undefined &&
+			!hasDebugHostSlot(
+				path.join(platformData.projectRoot, "host", "NativeScriptXbox.exe"),
+			)
 		) {
 			packageData.security = {
 				...packageData.security,
