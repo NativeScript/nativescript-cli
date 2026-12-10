@@ -90,6 +90,12 @@ describe("live command", () => {
 		assert.isUndefined(process.exitCode);
 	});
 
+	it("opts out of analytics, which would send the forwarded flags' values", () => {
+		const { testInjector } = createTestInjector({ code: 0 });
+
+		assert.isTrue(testInjector.resolveCommand("live").disableAnalytics);
+	});
+
 	it("forwards a subcommand to the live CLI as its command", async () => {
 		const { spawned } = await runLive(["live", "samples", "globe"], {
 			code: 0,

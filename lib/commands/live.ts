@@ -109,6 +109,9 @@ export class LiveCommand extends Command({
 	// The flags and subcommands belong to the live CLI, which gets the raw command line.
 	params: "any",
 	allowUnknownOptions: true,
+	// Options tracking only redacts declared options, and the forwarded ones
+	// (e.g. a token) aren't declared here.
+	disableAnalytics: true,
 }) {
 	private $childProcess = inject<IChildProcess>("childProcess");
 	private $fs = inject<IFileSystem>("fs");
