@@ -17,8 +17,14 @@ interface Spawned {
 	cwd: string;
 }
 
+interface Exit {
+	code: number | null;
+	signal?: NodeJS.Signals;
+	error?: string;
+}
+
 function createTestInjector(
-	exit: { code: number | null; signal?: NodeJS.Signals },
+	exit: Exit,
 	opts: { path?: string; pathExists?: boolean; existing?: string[] } = {},
 ) {
 	const spawned: Spawned[] = [];
@@ -29,7 +35,11 @@ function createTestInjector(
 			spawned.push({ command, args, cwd: options.cwd });
 			sigintListeners.push(process.listenerCount("SIGINT"));
 			const child = new EventEmitter();
-			setImmediate(() => child.emit("close", exit.code, exit.signal ?? null));
+			setImmediate(() =>
+				exit.error
+					? child.emit("error", new Error(exit.error))
+					: child.emit("close", exit.code, exit.signal ?? null),
+			);
 			return child;
 		},
 	});
@@ -56,7 +66,7 @@ function createTestInjector(
 
 async function runLive(
 	argv: string[],
-	exit: { code: number | null; signal?: NodeJS.Signals },
+	exit: Exit,
 	opts: { path?: string; existing?: string[] } = {},
 ) {
 	process.argv = ["node", "ns", ...argv];
@@ -82,7 +92,7 @@ describe("live command", () => {
 
 		assert.deepEqual(spawned, [
 			{
-				command: "npx",
+				command: process.platform === "win32" ? "npx.cmd" : "npx",
 				args: [...npxPrefix, "live", "--desktop", "--new"],
 				cwd: process.cwd(),
 			},
@@ -159,6 +169,23 @@ describe("live command", () => {
 		assert.deepEqual(spawned, []);
 	});
 
+	it("leaves the forwarded flags out of the error when npx can't start", async () => {
+		let error: Error | undefined;
+		try {
+			await runLive(["live", "--token", "secret"], {
+				code: null,
+				error: "spawn npx ENOENT",
+			});
+		} catch (e) {
+			error = e;
+		}
+
+		assert.equal(
+			error?.message,
+			"Couldn't run npx: spawn npx ENOENT. Run `npx @nativescript/edge-cli@latest live` with the same options instead.",
+		);
+	});
+
 	it("runs npm's npx-cli.js with this Node when it's beside it", async () => {
 		const cli = path.join(
 			path.dirname(process.execPath),
@@ -230,9 +257,27 @@ describe("argsAfterCommand", () => {
 describe("liveCliArgs", () => {
 	it("drops every spelling of --path", () => {
 		assert.deepEqual(
-			liveCliArgs(["--path", "a", "-p", "b", "--path=c", "-p=d", "--new"]),
+			liveCliArgs([
+				"--path",
+				"a",
+				"-p",
+				"b",
+				"--path=c",
+				"-p=d",
+				"-p/tmp/e",
+				"--new",
+			]),
 			["live", "--new"],
 		);
+	});
+
+	it("forwards everything after `--` as is", () => {
+		assert.deepEqual(liveCliArgs(["samples", "-p", "a", "--", "--path", "b"]), [
+			"samples",
+			"--",
+			"--path",
+			"b",
+		]);
 	});
 });
 

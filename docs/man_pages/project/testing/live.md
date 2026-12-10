@@ -9,7 +9,7 @@ position: 2
 
 Creates a project on preview.nativescript.org, opens its browser IDE and runs it live: on your phone through NativeScript Preview, or on this Mac, Windows PC or Linux desktop. Edits from the IDE or its AI agent hot-reload the app. Run the command again in the same folder to reopen the project.
 
-The project's keys are saved to `.ns-edge.json` in the current folder: keep it private and out of git. Without a create token the project is free: a few hosted agent turns a day, no backend, deleted after 30 days unused.
+The project's keys are saved to `.ns-edge.json` in the current folder, or the `--path` folder: keep it private and out of git. Without a create token the project is free: a few hosted agent turns a day, no backend, deleted after 30 days unused.
 
 `ns live` runs `npx @nativescript/edge-cli@latest live`. `npx nativescript live` and `npx @nativescript/edge-cli live` do the same without the NativeScript CLI installed. For the live CLI's full help, run `ns live help` or `npx @nativescript/edge-cli --help`.
 

@@ -58,7 +58,10 @@ export function argsAfterCommand(
 /**
  * What to run after `npx --yes <live CLI>`. `--path` and `-p` are this CLI's
  * (they set the working directory) and are dropped, since the live CLI would
- * read their value as a search word or a sample name. A leading word is one
+ * read their value as a search word or a sample name. After `--` they're
+ * positionals to yargs too, so everything from there on is forwarded as is.
+ * `-p` takes an attached value when a non-word character follows it
+ * (`-p/tmp`, `-p=x`), as yargs-parser reads it. A leading word is one
  * of the live CLI's own commands (`samples`, `submit`, `watch`, ...); it
  * prints its help for a word it doesn't know. Anything else is `live`'s flags.
  */
@@ -66,9 +69,12 @@ export function liveCliArgs(args: string[]): string[] {
 	const forwarded: string[] = [];
 	for (let i = 0; i < args.length; i++) {
 		const arg = args[i];
-		if (arg === "--path" || arg === "-p") {
+		if (arg === "--") {
+			forwarded.push(...args.slice(i));
+			break;
+		} else if (arg === "--path" || arg === "-p") {
 			i++;
-		} else if (!arg.startsWith("--path=") && !arg.startsWith("-p=")) {
+		} else if (!arg.startsWith("--path=") && !/^-p\W/.test(arg)) {
 			forwarded.push(arg);
 		}
 	}
@@ -153,7 +159,9 @@ export class LiveCommand extends Command({
 			});
 		} catch (err) {
 			this.context.fail(
-				`Couldn't run npx: ${err.message}. Run \`npx ${LIVE_CLI_PACKAGE} ${args.join(" ")}\` instead.`,
+				// Only the command word: the flags can hold a token, and this message
+				// can end up in logs and error reports.
+				`Couldn't run npx: ${err.message}. Run \`npx ${LIVE_CLI_PACKAGE}@latest ${args[0]}\` with the same options instead.`,
 				{ help: false },
 			);
 		} finally {
