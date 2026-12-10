@@ -6,6 +6,7 @@ import { IInjector } from "../../../lib/common/definitions/yok";
 import { DevServerOriginService } from "../../../lib/contracts/internal/dev-server-origin-service";
 import { WindowsLiveSyncService } from "../../../lib/services/livesync/windows-livesync-service";
 import { LinuxLiveSyncService } from "../../../lib/services/livesync/linux-livesync-service";
+import { XboxLiveSyncService } from "../../../lib/services/livesync/xbox-livesync-service";
 import { PlatformLiveSyncServiceBase } from "../../../lib/services/livesync/platform-livesync-service-base";
 import { LoggerStub } from "../../stubs";
 
@@ -17,17 +18,23 @@ const devServerFile = '{"origin":"http://127.0.0.1:5173","token":"t"}';
 for (const [Service, platform] of [
 	[WindowsLiveSyncService, "Windows"],
 	[LinuxLiveSyncService, "Linux"],
+	[XboxLiveSyncService, "Xbox"],
 ] as const) {
 	describe(`${Service.name} dev-server.json delivery`, () => {
 		let sandbox: sinon.SinonSandbox;
-		let service: WindowsLiveSyncService | LinuxLiveSyncService;
+		let service:
+			WindowsLiveSyncService | LinuxLiveSyncService | XboxLiveSyncService;
 		let devServerFiles: Record<string, string>;
 		let written: Record<string, string>;
 		let putFiles: { localPath: string; devicePath: string; appId: string }[];
 
 		const projectData = <any>{
 			projectDir: "C:\\project",
-			projectIdentifiers: { windows: appIdentifier, linux: appIdentifier },
+			projectIdentifiers: {
+				windows: appIdentifier,
+				linux: appIdentifier,
+				xbox: appIdentifier,
+			},
 		};
 
 		const device = <Mobile.IDevice>(<any>{

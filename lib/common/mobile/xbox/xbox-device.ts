@@ -12,6 +12,8 @@ export class XboxDevice implements Mobile.IDevice {
 	public readonly isEmulator = false;
 	public readonly isOnlyWiFiConnected = true;
 	public readonly deviceInfo: Mobile.IDeviceInfo;
+	/** The console's address: the dev server origin uses this machine's route to it. */
+	public readonly networkAddress: string;
 
 	constructor(
 		portal: DevicePortal,
@@ -22,6 +24,7 @@ export class XboxDevice implements Mobile.IDevice {
 		$hooksService: IHooksService,
 		$deviceLogProvider: Mobile.IDeviceLogProvider,
 	) {
+		this.networkAddress = portal.connection.host;
 		// identified by its console name: the address stays out of `ns devices` and the logs
 		this.deviceInfo = {
 			identifier: name,

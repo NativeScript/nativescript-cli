@@ -156,7 +156,12 @@ describe("prepareController", () => {
 		const writePackageJson = async (
 			platform: string,
 			release: boolean,
-			overrides: { emitted?: any; uniqueBundle?: number } = {},
+			overrides: {
+				emitted?: any;
+				uniqueBundle?: number;
+				hmr?: boolean;
+				config?: any;
+			} = {},
 		) => {
 			const injector = createTestInjector({ hasNativeChanges: false });
 			let written: any;
@@ -165,7 +170,7 @@ describe("prepareController", () => {
 			_.assign(prepareController, {
 				$projectConfigService: {
 					detectProjectConfigs: () => ({ usingNSConfig: false }),
-					readConfig: () => ({}),
+					readConfig: () => overrides.config ?? {},
 				},
 				$fs: {
 					readJson: () => overrides.emitted ?? {},
@@ -176,10 +181,15 @@ describe("prepareController", () => {
 			});
 			await prepareController.writeRuntimePackageJson(
 				<any>{ projectDir, projectName: "app", packageJsonData: {} },
-				<any>{ platformNameLowerCase: platform, projectRoot: projectDir },
+				<any>{
+					platformNameLowerCase: platform,
+					projectRoot: projectDir,
+					appDestinationDirectoryPath: projectDir,
+				},
 				<any>{
 					...prepareData,
 					release,
+					hmr: overrides.hmr ?? prepareData.hmr,
 					uniqueBundle: overrides.uniqueBundle ?? prepareData.uniqueBundle,
 				},
 			);
@@ -210,6 +220,38 @@ describe("prepareController", () => {
 			assert.isTrue((await writePackageJson("visionos", false)).forwardStdio);
 			assert.isUndefined((await writePackageJson("ios", true)).forwardStdio);
 			assert.isUndefined((await writePackageJson("android", false)).logFormat);
+		});
+
+		it("lets an Xbox HMR session load modules from the dev server", async () => {
+			assert.deepEqual(
+				(await writePackageJson("xbox", false, { hmr: true })).security,
+				{ allowRemoteModules: true },
+			);
+			assert.isUndefined(
+				(await writePackageJson("xbox", false, { hmr: false })).security,
+			);
+			assert.isUndefined(
+				(await writePackageJson("xbox", true, { hmr: true })).security,
+			);
+			assert.isUndefined(
+				(await writePackageJson("windows", false, { hmr: true })).security,
+			);
+		});
+
+		it("keeps the app's own remote module setting on Xbox", async () => {
+			const security = {
+				allowRemoteModules: false,
+				remoteModuleAllowlist: ["https://cdn.example.test"],
+			};
+			assert.deepEqual(
+				(
+					await writePackageJson("xbox", false, {
+						hmr: true,
+						config: { security },
+					})
+				).security,
+				security,
+			);
 		});
 	});
 

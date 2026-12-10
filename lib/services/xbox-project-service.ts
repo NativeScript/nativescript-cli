@@ -203,7 +203,7 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		fs.cpSync(appSource, appStage, { recursive: true });
 		this.$fs.deleteDirectory(path.join(appStage, "App_Resources"));
 
-		const manifest = this.manifest(projectData, projectRoot, appId, components);
+		const manifest = this.manifest(projectData, projectRoot, appId, components, release);
 		const manifestPath = path.join(stage, "AppxManifest.xml");
 		if (!fs.existsSync(manifestPath) || fs.readFileSync(manifestPath, "utf8") !== manifest) {
 			fs.writeFileSync(manifestPath, manifest);
@@ -544,6 +544,7 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 		projectRoot: string,
 		appId: string,
 		components: { dll: string; classes: string[] }[],
+		release = false,
 	): string {
 		const custom = this.xboxResources(projectData, "AppxManifest.xml");
 		const template = fs.readFileSync(
@@ -584,7 +585,26 @@ export class XboxProjectService extends projectServiceBaseLib.PlatformProjectSer
 				manifest = manifest.replace("</Package>", `  ${extensions}\n</Package>`);
 			}
 		}
-		return manifest;
+		return release ? manifest : this.withPrivateNetwork(manifest);
+	}
+
+	/**
+	 * A debug build loads its code from the Vite dev server on the dev machine, a private network
+	 * address a UWP app can reach only with privateNetworkClientServer.
+	 */
+	private withPrivateNetwork(manifest: string): string {
+		if (/<Capability\s+Name="privateNetworkClientServer"/.test(manifest)) {
+			return manifest;
+		}
+		const capability = '<Capability Name="privateNetworkClientServer" />';
+		if (/<Capabilities\s*\/>/.test(manifest)) {
+			return manifest.replace(/<Capabilities\s*\/>/, `<Capabilities>\n    ${capability}\n  </Capabilities>`);
+		}
+		if (/<Capabilities>/.test(manifest)) {
+			return manifest.replace("<Capabilities>", `<Capabilities>\n    ${capability}`);
+		}
+		// the schema puts Capabilities right after Applications
+		return manifest.replace("</Applications>", `</Applications>\n  <Capabilities>\n    ${capability}\n  </Capabilities>`);
 	}
 
 	private xmlEscape(value: string): string {

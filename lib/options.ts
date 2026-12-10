@@ -69,13 +69,6 @@ export class Options implements OptionValueReader {
 		if (this.argv.justlaunch) {
 			this.argv.hmr = false;
 		}
-
-		// Xbox: LiveSync restarts the app on the console (no HMR client there), so HMR is off
-		// unless asked for
-		const positional = ((this.argv._ as unknown[]) ?? []).map((a) => String(a).toLowerCase());
-		if (positional.includes("xbox") && !this.initialArgv.hmr) {
-			this.argv.hmr = false;
-		}
 	}
 
 	constructor(

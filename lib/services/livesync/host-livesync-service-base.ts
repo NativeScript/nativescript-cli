@@ -10,9 +10,9 @@ import { inject } from "../../common/di";
 import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
 
 /**
- * Live sync to an app that runs on the dev machine itself (Windows, Linux): the
- * "device" file system is the platform folder, and the CLI delivers the app's
- * `dev-server.json` there after every sync.
+ * Live sync into a build the CLI stages in the platform folder: the app runs from it
+ * on the dev machine itself (Windows, Linux), or the device file system uploads it
+ * (Xbox). The CLI delivers the app's `dev-server.json` there after every sync.
  */
 export abstract class HostLiveSyncServiceBase extends PlatformLiveSyncServiceBase {
 	private devServerOriginService = inject(DevServerOriginService);

@@ -33,28 +33,52 @@ export class XboxDeviceFileSystem extends LinuxDeviceFileSystem {
 	 * folder), not beside the staged build, which is also where the local build info lives: there
 	 * the two would always match and a new build (a new host, a rebuilt addon) would never install.
 	 */
-	public async getFile(deviceFilePath: string, appIdentifier: string, outputFilePath?: string): Promise<void> {
+	public async getFile(
+		deviceFilePath: string,
+		appIdentifier: string,
+		outputFilePath?: string,
+	): Promise<void> {
 		if (path.basename(deviceFilePath) !== BUILD_INFO) {
 			return super.getFile(deviceFilePath, appIdentifier, outputFilePath);
 		}
-		const data = await this.applicationManager.readFromApp(appIdentifier, BUILD_INFO);
+		const data = await this.applicationManager.readFromApp(
+			appIdentifier,
+			BUILD_INFO,
+		);
 		if (!data) throw new Error(`No ${BUILD_INFO} on the console.`);
 		if (outputFilePath) fs.writeFileSync(outputFilePath, data);
 	}
 
-	public async getFileContent(deviceFilePath: string, appIdentifier: string): Promise<string> {
+	public async getFileContent(
+		deviceFilePath: string,
+		appIdentifier: string,
+	): Promise<string> {
 		if (path.basename(deviceFilePath) !== BUILD_INFO) {
 			return super.getFileContent(deviceFilePath, appIdentifier);
 		}
-		const data = await this.applicationManager.readFromApp(appIdentifier, BUILD_INFO);
+		const data = await this.applicationManager.readFromApp(
+			appIdentifier,
+			BUILD_INFO,
+		);
 		return data ? data.toString("utf8") : null;
 	}
 
-	public async putFile(localFilePath: string, deviceFilePath: string, appIdentifier: string): Promise<void> {
+	/** A file put into a staged loose folder (the app's dev-server.json) is uploaded too. */
+	public async putFile(
+		localFilePath: string,
+		deviceFilePath: string,
+		appIdentifier: string,
+	): Promise<void> {
 		if (path.basename(deviceFilePath) !== BUILD_INFO) {
-			return super.putFile(localFilePath, deviceFilePath, appIdentifier);
+			await super.putFile(localFilePath, deviceFilePath, appIdentifier);
+			await this.uploadFiles([deviceFilePath]);
+			return;
 		}
-		await this.applicationManager.writeToApp(appIdentifier, localFilePath, BUILD_INFO);
+		await this.applicationManager.writeToApp(
+			appIdentifier,
+			localFilePath,
+			BUILD_INFO,
+		);
 	}
 
 	public async transferFiles(
@@ -71,27 +95,34 @@ export class XboxDeviceFileSystem extends LinuxDeviceFileSystem {
 		localToDevicePaths: Mobile.ILocalToDevicePathData[],
 		projectFilesPath: string,
 	): Promise<Mobile.ILocalToDevicePathData[]> {
-		await super.transferDirectory(deviceAppData, localToDevicePaths, projectFilesPath);
+		await super.transferDirectory(
+			deviceAppData,
+			localToDevicePaths,
+			projectFilesPath,
+		);
 		await this.uploadSynced(localToDevicePaths);
 		return localToDevicePaths;
 	}
 
-	private async uploadSynced(
+	private uploadSynced(
 		localToDevicePaths: Mobile.ILocalToDevicePathData[],
 	): Promise<void> {
+		return this.uploadFiles(localToDevicePaths.map((p) => p.getDevicePath()));
+	}
+
+	private async uploadFiles(files: string[]): Promise<void> {
 		const byStage = new Map<string, string[]>();
-		for (const pathData of localToDevicePaths) {
-			const file = pathData.getDevicePath();
+		for (const file of files) {
 			if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) continue;
 			const stage = stageOf(file);
 			if (!stage) continue;
 			byStage.set(stage, [...(byStage.get(stage) ?? []), file]);
 		}
-		for (const [stage, files] of byStage) {
+		for (const [stage, stageFiles] of byStage) {
 			await this.applicationManager.upload(
 				stage,
 				XboxApplicationManager.identityIn(stage),
-				files,
+				stageFiles,
 			);
 		}
 	}

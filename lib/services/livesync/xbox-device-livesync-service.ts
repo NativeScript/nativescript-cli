@@ -5,7 +5,8 @@ import { XboxApplicationManager } from "../../common/mobile/xbox/xbox-applicatio
 
 /**
  * Changed files reach the console through XboxDeviceFileSystem (uploaded into the app's loose
- * folder); the app then restarts to load them. There is no HMR channel to the console yet.
+ * folder). Without HMR the app restarts to load them; with Vite HMR it pulls changes from the
+ * dev server itself.
  */
 export class XboxDeviceLiveSyncService
 	extends DeviceLiveSyncServiceBase
@@ -27,7 +28,9 @@ export class XboxDeviceLiveSyncService
 		projectData: IProjectData,
 		_liveSyncInfo: ILiveSyncResultInfo,
 	): Promise<void> {
-		this.$logger.info(`Restarting ${projectData.projectName} on ${this.device.deviceInfo.displayName}`);
+		this.$logger.info(
+			`Restarting ${projectData.projectName} on ${this.device.deviceInfo.displayName}`,
+		);
 		await this.applicationManager.restartApplication({
 			appId: projectData.projectIdentifiers?.xbox ?? projectData.projectId,
 			projectName: projectData.projectName,
@@ -35,12 +38,19 @@ export class XboxDeviceLiveSyncService
 		});
 	}
 
-	public async shouldRestart(): Promise<boolean> {
-		return true;
+	public async shouldRestart(
+		_projectData: IProjectData,
+		liveSyncInfo: ILiveSyncResultInfo,
+	): Promise<boolean> {
+		return !liveSyncInfo.useHotModuleReload || !!liveSyncInfo.isFullSync;
 	}
 
-	public async tryRefreshApplication(): Promise<boolean> {
-		return false;
+	public async tryRefreshApplication(
+		projectData: IProjectData,
+		liveSyncInfo: ILiveSyncResultInfo,
+	): Promise<boolean> {
+		// vite: the app pulls changes from the dev server; webpack has no channel to the console
+		return !!liveSyncInfo.useHotModuleReload && projectData.bundler === "vite";
 	}
 
 	public async removeFiles(

@@ -547,6 +547,20 @@ export class PrepareController
 			packageData.logFormat = IOS_LOG_FORMAT;
 			packageData.forwardStdio = true;
 		}
+		// The Xbox runtime ships one DLL for every build, so it can't tell a debug app from a
+		// release one and blocks remote modules unless the app opts in. An HMR session loads its
+		// code from the dev server, so it opts in; a release prepare never does.
+		if (
+			platform === PlatformTypes.xbox &&
+			prepareData?.hmr &&
+			!prepareData.release &&
+			packageData.security?.allowRemoteModules === undefined
+		) {
+			packageData.security = {
+				...packageData.security,
+				allowRemoteModules: true,
+			};
+		}
 		if (platform === PlatformTypes.android) {
 			if (installedRuntimePackageJSON) {
 				packageData.android = packageData.android || {};
