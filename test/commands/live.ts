@@ -292,4 +292,20 @@ describe("npxCommand", () => {
 			["npx"],
 		);
 	});
+
+	it("runs npx-cli.js from beside an npx.cmd on PATH on Windows", () => {
+		const existing = [
+			"C:\\Users\\me\\AppData\\Roaming\\npm\\npx.cmd",
+			"C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\npm\\bin\\npx-cli.js",
+		];
+		assert.deepEqual(
+			npxCommand(
+				"C:\\volta\\node.exe",
+				"win32",
+				(file) => existing.includes(file),
+				'C:\\Windows;"C:\\Users\\me\\AppData\\Roaming\\npm"',
+			),
+			["C:\\volta\\node.exe", existing[1]],
+		);
+	});
 });

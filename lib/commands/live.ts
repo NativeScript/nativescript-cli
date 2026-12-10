@@ -87,22 +87,31 @@ export function liveCliArgs(args: string[]): string[] {
 /**
  * How to run npx without a shell, which would parse the arguments again. On
  * Windows npx is npx.cmd, which Node refuses to spawn without one, so npm's
- * npx-cli.js runs on this Node where Node's installer puts it. The npx.cmd
- * fallback only works on Node releases from before that refusal.
+ * npx-cli.js runs on this Node instead: from beside this Node, where Node's
+ * installer puts it, or from beside an npx.cmd on PATH, which is where that
+ * shim runs it from. The npx.cmd fallback only works on Node releases from
+ * before that refusal.
  */
 export function npxCommand(
 	execPath: string,
 	platform: NodeJS.Platform,
 	exists: (file: string) => boolean,
+	pathEnv = "",
 ): string[] {
-	const cli = path.join(
-		path.dirname(execPath),
-		"node_modules",
-		"npm",
-		"bin",
-		"npx-cli.js",
-	);
-	if (exists(cli)) {
+	const paths = platform === "win32" ? path.win32 : path.posix;
+	const npxCli = (dir: string) =>
+		paths.join(dir, "node_modules", "npm", "bin", "npx-cli.js");
+	const dirs = [paths.dirname(execPath)];
+	if (platform === "win32") {
+		dirs.push(
+			...pathEnv
+				.split(";")
+				.map((dir) => dir.replace(/"/g, ""))
+				.filter((dir) => dir && exists(paths.join(dir, "npx.cmd"))),
+		);
+	}
+	const cli = dirs.map(npxCli).find(exists);
+	if (cli) {
 		return [execPath, cli];
 	}
 	return [platform === "win32" ? "npx.cmd" : "npx"];
@@ -135,6 +144,7 @@ export class LiveCommand extends Command({
 			process.execPath,
 			process.platform,
 			(file) => this.$fs.exists(file),
+			process.env.PATH,
 		);
 		// This CLI's own SIGINT handling exits at once. The terminal sends Ctrl+C
 		// to the child too, so wait for it to stop (a desktop host shuts down)
