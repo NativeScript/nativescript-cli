@@ -13,6 +13,7 @@ import { IBuildData } from "../../../definitions/build";
 import { ICleanupService } from "../../../definitions/cleanup-service";
 import { IOptions } from "../../../declarations";
 import { ISpawnCommandInfo } from "../../../detached-processes/cleanup-process-definitions";
+import { getWindowsExecutableName } from "./windows-executable";
 
 // LocalState sentinel files shared with the app host (RuntimeHost.cs).
 export const WINDOWS_INSPECTOR_MARKER = "ns-inspector";
@@ -482,7 +483,7 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		);
 	}
 
-	// The registered app's exe: the manifest's executable is $targetnametoken$.exe, the project name.
+	// The registered app's exe: the manifest's executable is $targetnametoken$.exe, the assembly name.
 	private async _getPackagedExePath(
 		appData: Mobile.IApplicationData,
 	): Promise<string | null> {
@@ -491,7 +492,10 @@ export class WindowsApplicationManager extends ApplicationManagerBase {
 		}
 		const installLocation = this._installLocations.get(appData.appId);
 		return installLocation
-			? path.join(installLocation, `${appData.projectName}.exe`)
+			? path.join(
+					installLocation,
+					`${getWindowsExecutableName(appData.projectName)}.exe`,
+				)
 			: null;
 	}
 
