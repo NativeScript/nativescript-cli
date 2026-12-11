@@ -32,6 +32,20 @@ describe("tvOS CoreDevice transport", () => {
 				"core-id",
 			),
 		);
+		assert.isUndefined(
+			selectAppleTV(
+				[
+					{
+						...tv,
+						hardwareProperties: {
+							...tv.hardwareProperties,
+							reality: "simulated",
+						},
+					},
+				],
+				"core-id",
+			),
+		);
 	});
 	it("requires an identifier when names are ambiguous", () => {
 		assert.throws(
@@ -84,7 +98,10 @@ describe("tvOS CoreDevice transport", () => {
 		return { runner, commands, getBuildOptions: () => buildOptions };
 	}
 	it("leaves simulator and implicit selection to the existing runner", async () => {
-		for (const options of [{ emulator: true }, { device: undefined as string }]) {
+		for (const options of [
+			{ emulator: true },
+			{ device: undefined as string },
+		]) {
 			const f = fixture(options);
 			assert.isFalse(await f.runner.tryRun());
 			assert.isEmpty(f.commands);

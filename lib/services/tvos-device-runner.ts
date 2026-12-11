@@ -9,7 +9,11 @@ import { IProjectDataService } from "../definitions/project";
 
 interface CoreDevice {
 	identifier: string;
-	hardwareProperties?: { deviceType?: string; udid?: string };
+	hardwareProperties?: {
+		deviceType?: string;
+		udid?: string;
+		reality?: string;
+	};
 	deviceProperties?: { name?: string };
 	connectionProperties?: { pairingState?: string };
 }
@@ -21,6 +25,8 @@ export function selectAppleTV(
 	const matches = devices.filter(
 		(device) =>
 			device.hardwareProperties?.deviceType === "appleTV" &&
+			// devicectl also lists booted simulators as paired devices.
+			device.hardwareProperties?.reality !== "simulated" &&
 			device.connectionProperties?.pairingState === "paired" &&
 			[
 				device.identifier,
