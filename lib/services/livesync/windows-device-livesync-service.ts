@@ -4,6 +4,7 @@ import { DeviceLiveSyncServiceBase } from "./device-livesync-service-base";
 import { IPlatformsDataService } from "../../definitions/platform";
 import { IProjectData } from "../../definitions/project";
 import { WindowsApplicationManager } from "../../common/mobile/windows/windows-application-manager";
+import { getWindowsExecutableName } from "../../common/mobile/windows/windows-executable";
 
 export class WindowsDeviceLiveSyncService
 	extends DeviceLiveSyncServiceBase
@@ -56,7 +57,7 @@ export class WindowsDeviceLiveSyncService
 		// An app that isn't running yet (first sync after install) must still be launched.
 		if (
 			!liveSyncInfo.useHotModuleReload ||
-			!this.isAppRunning(projectData.projectName)
+			!this.isAppRunning(getWindowsExecutableName(projectData.projectName))
 		) {
 			return false;
 		}
