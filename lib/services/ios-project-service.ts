@@ -13,6 +13,10 @@ import * as fastGlob from "fast-glob";
 import { IOSProvisionService } from "./ios-provision-service";
 import { IOSEntitlementsService } from "./ios-entitlements-service";
 import { IOSBuildData } from "../data/build-data";
+import {
+	DEFAULT_TVOS_BUILD_XCCONFIG,
+	DEFAULT_TVOS_INFO_PLIST,
+} from "./ios/tvos-app-resources";
 import { IOSPrepareData } from "../data/prepare-data";
 import {
 	BUILD_XCCONFIG_FILE_NAME,
@@ -1050,8 +1054,39 @@ export class IOSProjectService
 		await this.mergeProjectXcconfigFiles(projectData);
 	}
 
-	public ensureConfigurationFileInAppResources(): void {
-		return null;
+	public ensureConfigurationFileInAppResources(
+		projectData?: IProjectData,
+	): void {
+		if (!projectData) {
+			return;
+		}
+
+		const platformData = this.getPlatformData(projectData);
+		if (
+			!this.$devicePlatformsConstants.istvOS(platformData.platformNameLowerCase)
+		) {
+			return;
+		}
+
+		const tvOSAppResourcesPath = path.join(
+			projectData.appResourcesDirectoryPath,
+			platformData.normalizedPlatformName,
+		);
+		if (this.$fs.exists(tvOSAppResourcesPath)) {
+			return;
+		}
+
+		this.$fs.writeFile(
+			path.join(tvOSAppResourcesPath, platformData.configurationFileName),
+			DEFAULT_TVOS_INFO_PLIST,
+		);
+		this.$fs.writeFile(
+			path.join(tvOSAppResourcesPath, constants.BUILD_XCCONFIG_FILE_NAME),
+			DEFAULT_TVOS_BUILD_XCCONFIG,
+		);
+		this.$logger.info(
+			`Created ${path.relative(projectData.projectDir, tvOSAppResourcesPath)} with a default Info.plist and build.xcconfig.`,
+		);
 	}
 
 	private async mergeInfoPlists(
@@ -1064,7 +1099,7 @@ export class IOSProjectService
 			this.getPlatformData(projectData).normalizedPlatformName,
 			this.getPlatformData(projectData).configurationFileName,
 		);
-		this.ensureConfigurationFileInAppResources();
+		this.ensureConfigurationFileInAppResources(projectData);
 
 		const reporterTraceMessage = "Info.plist:";
 		const reporter: Reporter = {
