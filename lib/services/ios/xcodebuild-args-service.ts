@@ -149,9 +149,15 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 
 		// pbxproj-dom sets CODE_SIGN_IDENTITY[sdk=iphoneos*] which doesn't match
 		// the xros / appletvos SDKs used by visionOS and tvOS builds — pass it explicitly as an override
-		if (isvisionOS || istvOS) {
-			// Automatic archives use development signing; App Store export re-signs
-			// for distribution. Preserve an explicitly selected signing identity.
+		if (isvisionOS) {
+			args.push(
+				`CODE_SIGN_IDENTITY=${
+					buildConfig.release ? "Apple Distribution" : "Apple Development"
+				}`,
+			);
+		} else if (istvOS) {
+			// Automatic tvOS archives use development signing; App Store export
+			// re-signs for distribution. An explicitly selected identity wins.
 			args.push(
 				`CODE_SIGN_IDENTITY=${buildConfig.codeSignIdentity || "Apple Development"}`,
 			);

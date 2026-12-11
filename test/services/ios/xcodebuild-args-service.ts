@@ -542,6 +542,33 @@ describe("xcodebuildArgsService", () => {
 	});
 });
 
+describe("visionOS device signing identity", () => {
+	const platformData: any = {
+		projectRoot,
+		normalizedPlatformName: "visionOS",
+		getBuildOutputPath: () => buildOutputPath,
+	};
+	const projectData: any = { projectName, appResourcesDirectoryPath };
+	for (const [release, identity] of [
+		[true, "Apple Distribution"],
+		[false, "Apple Development"],
+	] as const) {
+		it(`uses ${identity} when release=${release}`, async () => {
+			const args = await createTestInjector({
+				logLevel: "INFO",
+				hasProjectWorkspace: false,
+			})
+				.resolve("xcodebuildArgsService")
+				.getBuildForDeviceArgs(platformData, projectData, <any>{
+					platform: "visionos",
+					release,
+					buildForDevice: true,
+				});
+			assert.include(args, `CODE_SIGN_IDENTITY=${identity}`);
+		});
+	}
+});
+
 describe("tvOS build arguments", () => {
 	const platformData: any = {
 		projectRoot,
