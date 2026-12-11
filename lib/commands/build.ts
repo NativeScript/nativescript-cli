@@ -32,7 +32,7 @@ import { ProjectData } from "../contracts/project-data";
  * Which `$devicePlatformsConstants` entry a command builds for. The constants
  * stay the source of truth for the platform spelling.
  */
-type BuildPlatform = "iOS" | "Android" | "visionOS";
+type BuildPlatform = "iOS" | "Android" | "visionOS" | "tvOS";
 
 const buildCommandOptions = [
 	AndroidBundleOptions,
@@ -153,3 +153,5 @@ export const visionBuildCommand = defineBuildCommand(
 	["build|vision", "build|visionos"],
 	"visionOS",
 );
+
+export const tvosBuildCommand = defineBuildCommand("build|tvos", "tvOS");

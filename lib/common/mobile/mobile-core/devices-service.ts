@@ -165,7 +165,7 @@ export class DevicesService
 			this.$hostInfo.isDarwin &&
 			(!options ||
 				!options.platform ||
-				this.$mobileHelper.isiOSPlatform(options.platform))
+				this.$mobileHelper.isApplePlatform(options.platform))
 		) {
 			result.ios = await this.$iOSEmulatorServices.getEmulatorImages();
 		}
@@ -847,15 +847,14 @@ export class DevicesService
 			}
 		}
 
-		// make sure if the target platform is visionOS we don't try to run it on an already running iOS simulator...
+		// make sure if the target platform is visionOS or tvOS we don't try to run it on an already running iOS simulator...
 		if (
-			data.platform === this.$devicePlatformsConstants.visionOS &&
+			(data.platform === this.$devicePlatformsConstants.visionOS ||
+				data.platform === this.$devicePlatformsConstants.tvOS) &&
 			deviceInstances.length
 		) {
 			const runningDeviceInstance = deviceInstances.find(
-				(device) =>
-					device.deviceInfo.platform ===
-					this.$devicePlatformsConstants.visionOS,
+				(device) => device.deviceInfo.platform === data.platform,
 			);
 			if (!runningDeviceInstance) {
 				return this.startEmulatorCore(data);
@@ -1230,7 +1229,7 @@ export class DevicesService
 	private getEmulatorError(error: Error, platform: string): string {
 		let emulatorName = constants.DeviceTypes.Emulator;
 
-		if (this.$mobileHelper.isiOSPlatform(platform)) {
+		if (this.$mobileHelper.isApplePlatform(platform)) {
 			emulatorName = constants.DeviceTypes.Simulator;
 		}
 

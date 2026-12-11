@@ -29,6 +29,7 @@ import {
 } from "../services/key-shortcuts";
 import { platformSigningOptions, provideProject } from "./command-base";
 import { ProjectData } from "../contracts/project-data";
+import { TvOSDeviceRunner } from "../services/tvos-device-runner";
 
 const runCommandOptions = [
 	AndroidBundleOptions,
@@ -49,7 +50,7 @@ type RunCommandContext = CommandContext<typeof runCommandOptions>;
  * Which `$devicePlatformsConstants` entry a command runs for. The constants
  * stay the source of truth for the platform spelling.
  */
-type RunPlatform = "iOS" | "Android" | "visionOS";
+type RunPlatform = "iOS" | "Android" | "visionOS" | "tvOS";
 
 const runPlatformName = (
 	context: RunCommandContext,
@@ -204,7 +205,8 @@ async function canExecuteApplePlatformRunCommand(
 
 const defineApplePlatformRunCommand = <const TName extends CommandName>(
 	name: TName,
-	platform: "iOS" | "visionOS",
+	platform: "iOS" | "visionOS" | "tvOS",
+	tryDirectRun?: (context: RunCommandContext) => Promise<boolean>,
 ) =>
 	defineCommand({
 		name,
@@ -217,8 +219,12 @@ const defineApplePlatformRunCommand = <const TName extends CommandName>(
 				context,
 				runPlatformName(context, platform),
 			),
-		run: (context: RunCommandContext) =>
-			runRunCommand(context, runPlatformName(context, platform)),
+		run: async (context: RunCommandContext) => {
+			if (tryDirectRun && (await tryDirectRun(context))) {
+				return;
+			}
+			return runRunCommand(context, runPlatformName(context, platform));
+		},
 		shortcuts: (context: RunCommandContext) =>
 			runCommandShortcuts(context, runPlatformName(context, platform)),
 	});
@@ -228,6 +234,18 @@ export const iosRunCommand = defineApplePlatformRunCommand("run|ios", "iOS");
 export const visionRunCommand = defineApplePlatformRunCommand(
 	["run|vision", "run|visionos"],
 	"visionOS",
+);
+
+/**
+ * Apple TVs paired over the network are only reachable through CoreDevice
+ * (`devicectl`), which ios-device-lib does not see; the runner handles an
+ * explicit `--device` that names one and declines everything else.
+ */
+export const tvosRunCommand = defineApplePlatformRunCommand(
+	"run|tvos",
+	"tvOS",
+	(context: RunCommandContext) =>
+		context.injector.createInstance(TvOSDeviceRunner).tryRun(),
 );
 
 export const androidRunCommand = defineCommand({
