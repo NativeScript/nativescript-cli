@@ -57,12 +57,6 @@ registerBuiltInCommand<
 );
 
 registerBuiltInCommand<
-	typeof import("./commands/post-install").postInstallCommandDefinition
->(
-	"dev-post-install",
-	() => require("./commands/post-install").postInstallCommandDefinition,
-);
-registerBuiltInCommand<
 	typeof import("./commands/autocompletion").autoCompleteCommandDefinition
 >(
 	"autocomplete|*default",
@@ -286,12 +280,6 @@ injector.require(
 	"./services/message-contract-generator",
 );
 injector.require("proxyService", "./services/proxy-service");
-registerBuiltInCommand<
-	typeof import("./commands/preuninstall").preUninstallCommandDefinition
->(
-	"dev-preuninstall",
-	() => require("./commands/preuninstall").preUninstallCommandDefinition,
-);
 registerBuiltInCommand<
 	typeof import("./commands/generate-messages").generateMessagesCommandDefinition
 >(

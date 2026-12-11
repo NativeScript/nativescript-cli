@@ -1,10 +1,12 @@
 import * as _ from "lodash";
 import * as path from "path";
-import { hook } from "./helpers";
+import { hook, isInteractive } from "./helpers";
 import {
+	IAutoCompletionService,
 	ICommandDispatcher,
 	ICancellationService,
 	ISysInfo,
+	IUserSettingsService,
 } from "./declarations";
 import { IOptions, IPackageManager, IVersionsService } from "../declarations";
 import { IInjector } from "./definitions/yok";
@@ -12,6 +14,8 @@ import { injector } from "./yok";
 import { PackageManagers } from "../constants";
 import { ITerminalSpinnerService } from "../definitions/terminal-spinner-service";
 import * as semver from "semver";
+
+const AUTOCOMPLETION_OFFERED_SETTING_NAME = "AutoCompletionOffered";
 
 export class CommandDispatcher implements ICommandDispatcher {
 	constructor(
@@ -70,10 +74,53 @@ export class CommandDispatcher implements ICommandDispatcher {
 
 		await this.$cancellation.begin("cli");
 
+		await this.offerAutoCompletionOnce(commandName);
+
 		await this.$commandsService.tryExecuteCommand(
 			commandName,
 			commandArguments,
 		);
+	}
+
+	/**
+	 * The CLI has no install script (npm warns about any package that has one),
+	 * so the shell-completion offer happens on the first interactive command
+	 * instead, and is recorded so it is never repeated.
+	 */
+	private async offerAutoCompletionOnce(commandName: string): Promise<void> {
+		if (
+			!isInteractive() ||
+			this.$options.json ||
+			commandName.startsWith("autocomplete") ||
+			commandName.startsWith("dev-")
+		) {
+			return;
+		}
+
+		try {
+			const $userSettingsService = this.$injector.resolve<IUserSettingsService>(
+				"userSettingsService",
+			);
+			if (
+				await $userSettingsService.getSettingValue<boolean>(
+					AUTOCOMPLETION_OFFERED_SETTING_NAME,
+				)
+			) {
+				return;
+			}
+			await $userSettingsService.saveSetting(
+				AUTOCOMPLETION_OFFERED_SETTING_NAME,
+				true,
+			);
+
+			const $autoCompletionService =
+				this.$injector.resolve<IAutoCompletionService>("autoCompletionService");
+			if (!$autoCompletionService.isAutoCompletionEnabled()) {
+				await this.$commandsService.runCommand("autocomplete");
+			}
+		} catch (err) {
+			this.$logger.trace("Unable to offer command-line completion:", err);
+		}
 	}
 
 	@hook("resolveCommand")

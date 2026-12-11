@@ -102,7 +102,7 @@ export class HelpService implements IHelpService {
 
 		this.$fs.ensureDirectoryExists(this.pathToHtmlPages);
 		if (!this.tryOpeningSelectedPage(htmlPage)) {
-			// HTML pages may have been skipped on post-install, lets generate them.
+			// HTML pages are generated on first use.
 			this.$logger.trace(
 				"Required HTML file '%s' is missing. Let's try generating HTML files and see if we'll find it.",
 				htmlPage,
