@@ -204,6 +204,20 @@ export class Options implements OptionValueReader {
 			template: { type: OptionType.String, hasSensitiveValue: true },
 			certificate: { type: OptionType.String, hasSensitiveValue: true },
 			certificatePassword: { type: OptionType.String, hasSensitiveValue: true },
+			certificateThumbprint: {
+				type: OptionType.String,
+				hasSensitiveValue: true,
+			},
+			storeUpload: { type: OptionType.Boolean, hasSensitiveValue: false },
+			// `--msixbundle` (the file extension) is the spelling the docs used first.
+			msixBundle: {
+				type: OptionType.Boolean,
+				alias: "msixbundle",
+				hasSensitiveValue: false,
+			},
+			sourceProtect: { type: OptionType.Boolean, hasSensitiveValue: false },
+			sourceProtectKeyHex: { type: OptionType.String, hasSensitiveValue: true },
+			arch: { type: OptionType.String, hasSensitiveValue: false },
 			release: {
 				type: OptionType.Boolean,
 				alias: "r",
@@ -235,6 +249,12 @@ export class Options implements OptionValueReader {
 				hasSensitiveValue: false,
 				default: APP_FOLDER_NAME,
 			},
+			phoneProductId: { type: OptionType.String, hasSensitiveValue: false },
+			phonePublisherId: { type: OptionType.String, hasSensitiveValue: false },
+			regenGuid: { type: OptionType.Boolean, hasSensitiveValue: false },
+			// yargs turns `--no-auto-guid` into `autoGuid: false`.
+			autoGuid: { type: OptionType.Boolean, hasSensitiveValue: false },
+			allowZeroGuid: { type: OptionType.Boolean, hasSensitiveValue: false },
 			aab: { type: OptionType.Boolean, hasSensitiveValue: false },
 			performance: { type: OptionType.Object, hasSensitiveValue: true },
 			appleApplicationSpecificPassword: {
@@ -245,6 +265,11 @@ export class Options implements OptionValueReader {
 			jar: { type: OptionType.String, hasSensitiveValue: true },
 			aar: { type: OptionType.String, hasSensitiveValue: true },
 			filter: { type: OptionType.String, hasSensitiveValue: true },
+			root: { type: OptionType.String, hasSensitiveValue: true },
+			roots: { type: OptionType.String, hasSensitiveValue: true },
+			input: { type: OptionType.String, hasSensitiveValue: true },
+			lib: { type: OptionType.String, hasSensitiveValue: true },
+			libs: { type: OptionType.String, hasSensitiveValue: true },
 			git: {
 				type: OptionType.Boolean,
 				hasSensitiveValue: false,

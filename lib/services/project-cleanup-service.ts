@@ -7,6 +7,7 @@ import {
 import { IFileSystem, IProjectHelper } from "../common/declarations";
 import { injector } from "../common/yok";
 import * as path from "path";
+import { execFileSync } from "child_process";
 import { color } from "../color";
 import {
 	ITerminalSpinner,
@@ -107,7 +108,10 @@ export class ProjectCleanupService implements IProjectCleanupService {
 				this.$logger.trace(
 					`${logPrefix}Path '${filePath}' is a directory, deleting.`,
 				);
-				!dryRun && this.$fs.deleteDirectorySafe(filePath);
+				if (!dryRun) {
+					this._releaseWindowsFileLocks(filePath);
+					this.$fs.deleteDirectorySafe(filePath);
+				}
 				fileType = "directory";
 			} else {
 				this.$logger.trace(
@@ -141,6 +145,38 @@ export class ProjectCleanupService implements IProjectCleanupService {
 			return { ok: true, size: 0 };
 		}
 		return { ok: true };
+	}
+
+	/**
+	 * On Windows, DLLs and EXEs inside the platforms build tree can be held open
+	 * by a previously-running app. Stop the processes whose executable lives
+	 * under the directory (never others that share an image name), so the
+	 * subsequent rmSync can succeed.
+	 */
+	private _releaseWindowsFileLocks(dirPath: string): void {
+		if (process.platform !== "win32") return;
+
+		// The path goes in as an environment variable, never script text.
+		const script =
+			"$dir = [IO.Path]::GetFullPath($env:NS_CLEAN_DIR).TrimEnd('\\') + '\\'; " +
+			"Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [StringComparison]::OrdinalIgnoreCase) } | " +
+			"ForEach-Object { $_.Path; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }";
+		try {
+			const killed = execFileSync(
+				"powershell.exe",
+				["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script],
+				{
+					env: { ...process.env, NS_CLEAN_DIR: dirPath },
+					encoding: "utf8",
+					stdio: ["ignore", "pipe", "ignore"],
+				},
+			);
+			for (const exe of killed.split(/\r?\n/).filter(Boolean)) {
+				this.$logger.trace(`[clean] Killed process: ${exe}`);
+			}
+		} catch {
+			/* best effort: the rmSync reports anything still locked */
+		}
 	}
 }
 

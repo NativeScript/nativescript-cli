@@ -867,5 +867,29 @@ describe("projectDataService", () => {
 				"9.2.0",
 			);
 		});
+
+		it("never reads a legacy iOS runtime declaration for Windows", () => {
+			const testInjector = createTestInjector();
+			testInjector.register("pluginsService", {
+				getDependenciesFromPackageJson: () => ({
+					dependencies: [] as { name: string; version: string }[],
+					devDependencies: [
+						{ name: "@nativescript/windows", version: "1.0.0" },
+					],
+				}),
+			});
+			const fs = testInjector.resolve<IFileSystem>("fs");
+			fs.readJson = (): any => ({
+				nativescript: { "tns-ios": { version: "6.5.0" } },
+			});
+
+			const projectDataService =
+				testInjector.resolve<IProjectDataService>("projectDataService");
+
+			assert.deepStrictEqual(
+				projectDataService.getRuntimePackage(projectDir, PlatformTypes.windows),
+				{ name: "@nativescript/windows", version: "1.0.0" },
+			);
+		});
 	});
 });

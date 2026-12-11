@@ -49,7 +49,7 @@ type RunCommandContext = CommandContext<typeof runCommandOptions>;
  * Which `$devicePlatformsConstants` entry a command runs for. The constants
  * stay the source of truth for the platform spelling.
  */
-type RunPlatform = "iOS" | "Android" | "visionOS";
+type RunPlatform = "iOS" | "Android" | "visionOS" | "Windows";
 
 const runPlatformName = (
 	context: RunCommandContext,
@@ -282,4 +282,44 @@ export const androidRunCommand = defineCommand({
 		runRunCommand(context, runPlatformName(context, "Android")),
 	shortcuts: (context: RunCommandContext) =>
 		runCommandShortcuts(context, runPlatformName(context, "Android")),
+});
+
+export const windowsRunCommand = defineCommand({
+	name: "run|windows",
+	description: "Runs your project on the local Windows machine.",
+	options: runCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	async canExecute(context: RunCommandContext): Promise<boolean> {
+		const $platformValidationService = inject<IPlatformValidationService>(
+			"platformValidationService",
+		);
+		const $projectData = inject(ProjectData);
+		const platform = runPlatformName(context, "Windows");
+
+		await canExecuteRunCommand(context, platform);
+
+		if (
+			!$platformValidationService.isPlatformSupportedForOS(
+				platform,
+				$projectData,
+			)
+		) {
+			context.fail(
+				`Applications for platform ${platform} can not be built on this OS`,
+				{ help: false },
+			);
+		}
+
+		return $platformValidationService.validateOptions(
+			context.options.provision,
+			context.options.teamId,
+			$projectData,
+			platform.toLowerCase(),
+		);
+	},
+	run: (context: RunCommandContext) =>
+		runRunCommand(context, runPlatformName(context, "Windows")),
+	shortcuts: (context: RunCommandContext) =>
+		runCommandShortcuts(context, runPlatformName(context, "Windows")),
 });

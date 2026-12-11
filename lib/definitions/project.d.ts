@@ -95,8 +95,12 @@ interface IProjectService {
 	 * Checks if App_Resources exists, or pulls down a fresh set
 	 * from the default template otherwise.
 	 * @param {string} projectDir
+	 * @param {string} platformDirName When set, also adds App_Resources/<platformDirName> from the default template if it is missing.
 	 */
-	ensureAppResourcesExist(projectDir: string): Promise<void>;
+	ensureAppResourcesExist(
+		projectDir: string,
+		platformDirName?: string,
+	): Promise<void>;
 }
 
 interface INsConfigPlaform {
@@ -152,6 +156,15 @@ interface INsConfigIOS extends INsConfigPlaform {
 }
 
 interface INSConfigVisionOS extends INsConfigIOS {}
+
+interface INsConfigWindows extends INsConfigPlaform {
+	/**
+	 * Seal the app's webpack output into an encrypted app.nsbundle instead of shipping it as
+	 * plaintext. Only takes effect on release builds; overridable per-invocation with
+	 * --source-protect / --no-source-protect.
+	 */
+	sourceProtect?: boolean;
+}
 
 interface INsConfigAndroid extends INsConfigPlaform {
 	v8Flags?: string;
@@ -230,6 +243,7 @@ interface INsConfig {
 	ios?: INsConfigIOS;
 	android?: INsConfigAndroid;
 	visionos?: INSConfigVisionOS;
+	windows?: INsConfigWindows;
 	ignoredNativeDependencies?: string[];
 	hooks?: INsConfigHooks[];
 	projectName?: string;

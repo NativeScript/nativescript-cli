@@ -117,12 +117,24 @@ export class DeviceInstallAppService implements IDeviceInstallAppService {
 			projectData,
 		);
 		const platform = device.deviceInfo.platform;
+		const appIdentifier = projectData.projectIdentifiers[platform.toLowerCase()];
 		if (
-			!(await device.applicationManager.isApplicationInstalled(
-				projectData.projectIdentifiers[platform.toLowerCase()],
-			))
+			!(await device.applicationManager.isApplicationInstalled(appIdentifier))
 		) {
 			return true;
+		}
+
+		// A debug build that is run from its output folder (Windows) must be the one registered: not
+		// a release package installed since, nor another checkout's folder.
+		const { applicationManager } = device;
+		if (!buildData.release && applicationManager.isRegisteredFrom) {
+			const outputPath =
+				buildData.outputPath || platformData.getBuildOutputPath(buildData);
+			if (
+				!(await applicationManager.isRegisteredFrom(appIdentifier, outputPath))
+			) {
+				return true;
+			}
 		}
 
 		const deviceBuildInfo: IBuildInfo =

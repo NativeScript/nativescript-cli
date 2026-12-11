@@ -1,6 +1,8 @@
 import {
 	ANDROID_RELEASE_BUILD_ERROR_MESSAGE,
 	AndroidAppBundleMessages,
+	WINDOWS_RELEASE_UNSIGNED_MESSAGE,
+	WindowsAppPackageMessages,
 } from "../constants";
 import {
 	canExecuteCommandBase,
@@ -32,7 +34,7 @@ import { ProjectData } from "../contracts/project-data";
  * Which `$devicePlatformsConstants` entry a command builds for. The constants
  * stay the source of truth for the platform spelling.
  */
-type BuildPlatform = "iOS" | "Android" | "visionOS";
+type BuildPlatform = "iOS" | "Android" | "visionOS" | "Windows";
 
 const buildCommandOptions = [
 	AndroidBundleOptions,
@@ -108,6 +110,21 @@ const defineBuildCommand = <const TName extends CommandName>(
 				context.fail(ANDROID_RELEASE_BUILD_ERROR_MESSAGE);
 			}
 
+			// An unsigned sideload package still builds, but cannot be installed
+			// until it is signed, so this warns rather than fails.
+			const $options = context.injector.get<IOptions>("options");
+			if (
+				$devicePlatformsConstants.isWindows(platform) &&
+				context.options.release &&
+				!$options.storeUpload &&
+				!$options.certificate &&
+				!$options.certificateThumbprint
+			) {
+				context.injector
+					.get<ILogger>("logger")
+					.warn(WINDOWS_RELEASE_UNSIGNED_MESSAGE);
+			}
+
 			return validatePlatformOptions(context, platform);
 		},
 		async run(context): Promise<string> {
@@ -138,6 +155,14 @@ const defineBuildCommand = <const TName extends CommandName>(
 				}
 			}
 
+			if (
+				$devicePlatformsConstants.isWindows(platform) &&
+				context.options.release &&
+				$options.storeUpload
+			) {
+				$logger.info(WindowsAppPackageMessages.STORE_UPLOAD_DOCS_MESSAGE);
+			}
+
 			return outputPath;
 		},
 	});
@@ -152,4 +177,9 @@ export const androidBuildCommand = defineBuildCommand(
 export const visionBuildCommand = defineBuildCommand(
 	["build|vision", "build|visionos"],
 	"visionOS",
+);
+
+export const windowsBuildCommand = defineBuildCommand(
+	"build|windows",
+	"Windows",
 );

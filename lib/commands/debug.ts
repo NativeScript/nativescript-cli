@@ -37,7 +37,7 @@ import * as _ from "lodash";
 import { ProjectData } from "../contracts/project-data";
 
 /** Which `$devicePlatformsConstants` entry a command debugs. */
-type DebugPlatform = "iOS" | "Android" | "visionOS";
+type DebugPlatform = "iOS" | "Android" | "visionOS" | "Windows";
 
 const debugCommandOptions = [
 	AndroidBundleOptions,
@@ -326,4 +326,14 @@ export const androidDebugCommand = defineCommand({
 		return canExecuteBase;
 	},
 	run: (context) => runDebugCommand(context, "Android"),
+});
+
+export const windowsDebugCommand = defineCommand({
+	name: "debug|windows",
+	description: "Debugs your project on the local Windows machine.",
+	options: debugCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	canExecute: (context) => canExecuteDebugCommand(context, "Windows"),
+	run: (context) => runDebugCommand(context, "Windows"),
 });

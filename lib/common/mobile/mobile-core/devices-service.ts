@@ -43,6 +43,7 @@ export class DevicesService
 		private $iOSDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $iOSMacDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $androidDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $windowsDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $staticConfig: Config.IStaticConfig,
 		private $messages: IMessages,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -66,6 +67,7 @@ export class DevicesService
 			this.$androidDeviceDiscovery,
 			this.$iOSSimulatorDiscovery,
 			this.$iOSMacDeviceDiscovery,
+			this.$windowsDeviceDiscovery,
 		];
 	}
 
@@ -327,6 +329,7 @@ export class DevicesService
 			this.$iOSDeviceDiscovery,
 			this.$androidDeviceDiscovery,
 			this.$iOSMacDeviceDiscovery,
+			this.$windowsDeviceDiscovery,
 		].forEach(this.attachToDeviceDiscoveryEvents.bind(this));
 	}
 
@@ -1142,6 +1145,15 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
+		// The local Windows machine is the only Windows target: there is no
+		// emulator to start, only the device to discover.
+		if (this.$mobileHelper.isWindowsPlatform(platform)) {
+			await this.$windowsDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+
 		const emulatorServices = this.resolveEmulatorServices(platform);
 		if (!emulatorServices) {
 			this.$errors.fail(

@@ -209,6 +209,10 @@ injector.require(
 	"./mobile/mobile-core/android-device-discovery",
 );
 injector.require(
+	"windowsDeviceDiscovery",
+	"./mobile/windows/windows-device-discovery",
+);
+injector.require(
 	"androidEmulatorDiscovery",
 	"./mobile/mobile-core/android-emulator-discovery",
 );
@@ -309,6 +313,10 @@ registerBuiltInCommand<typeof import("./commands/doctor").iosDoctorCommand>(
 registerBuiltInCommand<typeof import("./commands/doctor").androidDoctorCommand>(
 	"doctor|android",
 	() => require("./commands/doctor").androidDoctorCommand,
+);
+registerBuiltInCommand<typeof import("./commands/doctor").windowsDoctorCommand>(
+	"doctor|windows",
+	() => require("./commands/doctor").windowsDoctorCommand,
 );
 
 registerBuiltInCommand<

@@ -18,6 +18,7 @@ import {
 	AnalyticsEventLabelDelimiter,
 	BUNDLER_COMPILATION_COMPLETE,
 	CONFIG_FILE_NAME_JS,
+	APP_FOLDER_NAME,
 	CONFIG_FILE_NAME_TS,
 	PACKAGE_JSON_FILE_NAME,
 	PLATFORMS_DIR_NAME,
@@ -152,7 +153,10 @@ export class PrepareController
 		prepareData: IPrepareData,
 		projectData: IProjectData,
 	): Promise<IPrepareResultData> {
-		await this.$projectService.ensureAppResourcesExist(projectData.projectDir);
+		await this.$projectService.ensureAppResourcesExist(
+			projectData.projectDir,
+			this.$mobileHelper.normalizePlatformName(prepareData.platform),
+		);
 		await this.$platformController.addPlatformIfNeeded(
 			prepareData,
 			projectData,
@@ -569,6 +573,14 @@ export class PrepareController
 				platformData.projectRoot,
 				projectData.projectName,
 				"app",
+				"package.json",
+			);
+		} else if (
+			this.$mobileHelper.isWindowsPlatform(platformData.platformNameLowerCase)
+		) {
+			packagePath = path.join(
+				platformData.appDestinationDirectoryPath,
+				APP_FOLDER_NAME,
 				"package.json",
 			);
 		} else {

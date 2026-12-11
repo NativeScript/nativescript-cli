@@ -36,3 +36,8 @@ export const androidDoctorCommand = defineDoctorCommand(
 	"doctor|android",
 	PlatformTypes.android,
 );
+
+export const windowsDoctorCommand = defineDoctorCommand(
+	"doctor|windows",
+	PlatformTypes.windows,
+);

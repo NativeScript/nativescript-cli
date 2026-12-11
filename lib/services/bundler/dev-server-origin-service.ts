@@ -25,6 +25,8 @@ export interface IDevServerOriginInputs {
 	preferLan?: boolean;
 	isAndroid: boolean;
 	isEmulator: boolean;
+	/** The app runs on the dev machine itself (Windows), so loopback always reaches the server. */
+	runsOnHost?: boolean;
 	adbReverse?: boolean;
 	/** The Mac's address on the device's USB tunnel. */
 	tunnelAddress?: string;
@@ -55,6 +57,9 @@ export function isDevServerHttps(env: NodeJS.ProcessEnv): boolean {
 }
 
 function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
+	if (inputs.runsOnHost) {
+		return LOOPBACK;
+	}
 	if (inputs.preferLan && inputs.lanAddress) {
 		return inputs.lanAddress;
 	}
@@ -164,6 +169,7 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 		const { identifier } = device.deviceInfo;
 		const platform = device.deviceInfo.platform.toLowerCase();
 		const isAndroid = this.mobileHelper.isAndroidPlatform(platform);
+		const runsOnHost = this.mobileHelper.isWindowsPlatform(platform);
 		const inputs: IDevServerOriginInputs = {
 			port: await this.viteHmrPortService.getPort(platform),
 			https: isDevServerHttps(process.env),
@@ -171,10 +177,12 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 			preferLan: isTruthyEnvFlag(process.env.NS_HMR_PREFER_LAN_HOST),
 			isAndroid,
 			isEmulator: device.isEmulator,
+			runsOnHost,
 			adbReverse: options.adbReverse,
-			tunnelAddress: isAndroid
-				? undefined
-				: this.iOSDeviceTunnelService.getHostAddress(identifier),
+			tunnelAddress:
+				isAndroid || runsOnHost
+					? undefined
+					: this.iOSDeviceTunnelService.getHostAddress(identifier),
 			lanAddress: guessLanAddress(this.getNetworkInterfaces()),
 		};
 		const origin = chooseDevServerOrigin(inputs);
@@ -184,7 +192,7 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 			inputs,
 		);
 		const reachesLoopback =
-			device.isEmulator || (isAndroid && options.adbReverse);
+			runsOnHost || device.isEmulator || (isAndroid && options.adbReverse);
 		if (
 			!reachesLoopback &&
 			!inputs.envHost?.trim() &&

@@ -76,6 +76,7 @@ injector.require(
 injector.require("iOSExtensionsService", "./services/ios-extensions-service");
 injector.require("iOSWatchAppService", "./services/ios-watch-app-service");
 injector.require("iOSProjectService", "./services/ios-project-service");
+injector.require("windowsProjectService", "./services/windows-project-service");
 injector.require("iOSProvisionService", "./services/ios-provision-service");
 injector.require("xcconfigService", "./services/xcconfig-service");
 injector.require("iOSSigningService", "./services/ios/ios-signing-service");
@@ -172,6 +173,10 @@ injector.require(
 	"androidDeviceDebugService",
 	"./services/android-device-debug-service",
 );
+injector.require(
+	"windowsDeviceDebugService",
+	"./services/windows-device-debug-service",
+);
 
 injector.require(
 	"timelineProfilerService",
@@ -250,6 +255,10 @@ registerBuiltInCommand<typeof import("./commands/run").visionRunCommand>(
 	"run|visionos",
 	() => require("./commands/run").visionRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").windowsRunCommand>(
+	"run|windows",
+	() => require("./commands/run").windowsRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -292,6 +301,10 @@ registerBuiltInCommand<typeof import("./commands/debug").visionDebugCommand>(
 	"debug|visionos",
 	() => require("./commands/debug").visionDebugCommand,
 );
+registerBuiltInCommand<typeof import("./commands/debug").windowsDebugCommand>(
+	"debug|windows",
+	() => require("./commands/debug").windowsDebugCommand,
+);
 registerBuiltInCommand<typeof fontsCommandDefinition>(
 	"fonts",
 	() => require("./commands/fonts").fontsCommandDefinition,
@@ -315,6 +328,10 @@ registerBuiltInCommand<typeof import("./commands/build").visionBuildCommand>(
 registerBuiltInCommand<typeof import("./commands/build").visionBuildCommand>(
 	"build|visionos",
 	() => require("./commands/build").visionBuildCommand,
+);
+registerBuiltInCommand<typeof import("./commands/build").windowsBuildCommand>(
+	"build|windows",
+	() => require("./commands/build").windowsBuildCommand,
 );
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
@@ -561,6 +578,10 @@ injector.require(
 injector.require(
 	"iOSLiveSyncService",
 	"./services/livesync/ios-livesync-service",
+);
+injector.require(
+	"windowsLiveSyncService",
+	"./services/livesync/windows-livesync-service",
 );
 injector.require("usbLiveSyncService", "./services/livesync/livesync-service"); // The name is used in https://github.com/NativeScript/nativescript-dev-typescript
 injector.requirePublic("sysInfo", "./sys-info");
