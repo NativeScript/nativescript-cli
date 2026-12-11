@@ -254,6 +254,17 @@ export class IOSSigningService implements IiOSSigningService {
 		return [];
 	}
 
+	public async getManualSigningIdentity(
+		projectData: IProjectData,
+		provision: string,
+	): Promise<string> {
+		const configuration = await this.getManualSigningConfiguration(
+			projectData,
+			provision,
+		);
+		return configuration.identity;
+	}
+
 	private async getManualSigningConfiguration(
 		projectData: IProjectData,
 		provision: string,
@@ -279,8 +290,10 @@ export class IOSSigningService implements IiOSSigningService {
 				"Failed to find mobile provision with UUID or Name: " + provision,
 			);
 		}
+		// visionOS and tvOS provisioning uses the "Apple Development" / "Apple Distribution" identities.
 		const isVisionOS =
-			this.$options.platformOverride?.toLowerCase() === "visionos";
+			this.$options.platformOverride?.toLowerCase() === "visionos" ||
+			this.$options.platformOverride?.toLowerCase() === "tvos";
 		const configuration = {
 			team:
 				mobileprovision.TeamIdentifier &&
@@ -304,9 +317,27 @@ export class IOSSigningService implements IiOSSigningService {
 	private getBuildXCConfigFilePath(projectData: IProjectData): string {
 		return path.join(
 			projectData.appResourcesDirectoryPath,
-			iOSAppResourcesFolderName,
+			this.getAppResourcesFolderName(projectData),
 			BUILD_XCCONFIG_FILE_NAME,
 		);
+	}
+
+	/**
+	 * tvOS builds merge build.xcconfig from App_Resources/tvOS, so signing has
+	 * to read the team and profile from the same file.
+	 */
+	private getAppResourcesFolderName(projectData: IProjectData): string {
+		const tvOSFolderName = "tvOS";
+		if (
+			this.$options.platformOverride?.toLowerCase() === "tvos" &&
+			this.$fs.exists(
+				path.join(projectData.appResourcesDirectoryPath, tvOSFolderName),
+			)
+		) {
+			return tvOSFolderName;
+		}
+
+		return iOSAppResourcesFolderName;
 	}
 
 	private getPbxProjPath(
@@ -359,7 +390,7 @@ export class IOSSigningService implements IiOSSigningService {
 						`Unable to determine default development team. Available development teams are: ${_.map(
 							teams,
 							(team) => team.id,
-						)}. Specify team in app/App_Resources/iOS/build.xcconfig file in the following way: DEVELOPMENT_TEAM = <team id>`,
+						)}. Specify team in ${path.relative(projectData.projectDir, this.getBuildXCConfigFilePath(projectData))} file in the following way: DEVELOPMENT_TEAM = <team id>`,
 					);
 				}
 				const fromFile = this.readTeamIdFromFile(projectRoot);
@@ -394,13 +425,8 @@ export class IOSSigningService implements IiOSSigningService {
 					);
 					switch (choicesPersist.indexOf(choicePersist)) {
 						case 0:
-							const xcconfigFile = path.join(
-								projectData.appResourcesDirectoryPath,
-								"iOS",
-								BUILD_XCCONFIG_FILE_NAME,
-							);
 							this.$fs.appendFile(
-								xcconfigFile,
+								this.getBuildXCConfigFilePath(projectData),
 								"\nDEVELOPMENT_TEAM = " + teamId + "\n",
 							);
 							break;

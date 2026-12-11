@@ -13,6 +13,10 @@ import * as fastGlob from "fast-glob";
 import { IOSProvisionService } from "./ios-provision-service";
 import { IOSEntitlementsService } from "./ios-entitlements-service";
 import { IOSBuildData } from "../data/build-data";
+import {
+	DEFAULT_TVOS_BUILD_XCCONFIG,
+	DEFAULT_TVOS_INFO_PLIST,
+} from "./ios/tvos-app-resources";
 import { IOSPrepareData } from "../data/prepare-data";
 import {
 	BUILD_XCCONFIG_FILE_NAME,
@@ -82,6 +86,8 @@ export const DevicePlatformSdkName = "iphoneos";
 export const SimulatorPlatformSdkName = "iphonesimulator";
 export const VisionDevicePlatformSdkName = "xros";
 export const VisionSimulatorPlatformSdkName = "xrsimulator";
+export const TvDevicePlatformSdkName = "appletvos";
+export const TvSimulatorPlatformSdkName = "appletvsimulator";
 
 const FRAMEWORK_EXTENSIONS = [".framework", ".xcframework"];
 
@@ -91,14 +97,17 @@ const getPlatformSdkName = (buildData: IBuildData): string => {
 		buildData.buildForDevice ||
 		buildData.buildForMac ||
 		buildData.buildForAppStore;
-	const isvisionOS = injector
-		.resolve("devicePlatformsConstants")
-		.isvisionOS(buildData.platform);
+	const devicePlatformsConstants = injector.resolve("devicePlatformsConstants");
+	const isvisionOS = devicePlatformsConstants.isvisionOS(buildData.platform);
+	const istvOS = devicePlatformsConstants.istvOS(buildData.platform);
 
 	if (isvisionOS) {
 		return forDevice
 			? VisionDevicePlatformSdkName
 			: VisionSimulatorPlatformSdkName;
+	}
+	if (istvOS) {
+		return forDevice ? TvDevicePlatformSdkName : TvSimulatorPlatformSdkName;
 	}
 
 	return forDevice ? DevicePlatformSdkName : SimulatorPlatformSdkName;
@@ -505,11 +514,18 @@ export class IOSProjectService
 				constants.BUILD_OUTPUT_EVENT_NAME,
 				this.$childProcess,
 				handler,
-				this.$xcodebuildService.buildForDevice(
-					platformData,
-					projectData,
-					<any>buildData,
-				),
+				buildData.buildForAppStore &&
+					this.$devicePlatformsConstants.istvOS(buildData.platform)
+					? this.$xcodebuildService.buildForAppStore(
+							platformData,
+							projectData,
+							<any>buildData,
+						)
+					: this.$xcodebuildService.buildForDevice(
+							platformData,
+							projectData,
+							<any>buildData,
+						),
 			);
 		} else if (buildData.buildForAppStore) {
 			await attachAwaitDetach(
@@ -1050,8 +1066,46 @@ export class IOSProjectService
 		await this.mergeProjectXcconfigFiles(projectData);
 	}
 
-	public ensureConfigurationFileInAppResources(): void {
-		return null;
+	public ensureConfigurationFileInAppResources(
+		projectData?: IProjectData,
+	): void {
+		if (!projectData) {
+			return;
+		}
+
+		const platformData = this.getPlatformData(projectData);
+		if (
+			!this.$devicePlatformsConstants.istvOS(platformData.platformNameLowerCase)
+		) {
+			return;
+		}
+
+		const tvOSAppResourcesPath = path.join(
+			projectData.appResourcesDirectoryPath,
+			platformData.normalizedPlatformName,
+		);
+		if (this.$fs.exists(tvOSAppResourcesPath)) {
+			return;
+		}
+
+		// The directory's existence is what marks it initialized, so a partial
+		// write must not leave it behind.
+		try {
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, platformData.configurationFileName),
+				DEFAULT_TVOS_INFO_PLIST,
+			);
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, constants.BUILD_XCCONFIG_FILE_NAME),
+				DEFAULT_TVOS_BUILD_XCCONFIG,
+			);
+		} catch (error) {
+			this.$fs.deleteDirectory(tvOSAppResourcesPath);
+			throw error;
+		}
+		this.$logger.info(
+			`Created ${path.relative(projectData.projectDir, tvOSAppResourcesPath)} with a default Info.plist and build.xcconfig.`,
+		);
 	}
 
 	private async mergeInfoPlists(
@@ -1064,7 +1118,7 @@ export class IOSProjectService
 			this.getPlatformData(projectData).normalizedPlatformName,
 			this.getPlatformData(projectData).configurationFileName,
 		);
-		this.ensureConfigurationFileInAppResources();
+		this.ensureConfigurationFileInAppResources(projectData);
 
 		const reporterTraceMessage = "Info.plist:";
 		const reporter: Reporter = {
@@ -1397,11 +1451,21 @@ export class IOSProjectService
 						plugin.fullPath,
 						{ suppressWarnings: true },
 					);
-					const packages = _.get(
+					let packages = _.get(
 						config,
 						`${platformData.platformNameLowerCase}.SPMPackages`,
 						[],
 					);
+					if (
+						!packages.length &&
+						this.$devicePlatformsConstants.istvOS(
+							platformData.platformNameLowerCase,
+						)
+					) {
+						// tvOS shares the iOS native project; plugins that have not added a
+						// `tvos` section keep working through their `ios` SPM packages.
+						packages = _.get(config, "ios.SPMPackages", []);
+					}
 					if (packages.length) {
 						for (const pkg of packages) {
 							// a plugin's local package path is naturally authored relative

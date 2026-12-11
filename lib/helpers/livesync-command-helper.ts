@@ -5,6 +5,7 @@ import {
 	IErrors,
 } from "../common/declarations";
 import { ErrorCodes } from "../common/enums";
+import { isDeviceForPlatform } from "../common/helpers";
 import { IInjector } from "../common/definitions/yok";
 import { injector } from "../common/yok";
 import { RunOnDeviceEvents } from "../constants";
@@ -69,11 +70,7 @@ export class LiveSyncCommandHelper implements ILiveSyncCommandHelper {
 
 		const devices = this.$devicesService
 			.getDeviceInstances()
-			.filter(
-				(d) =>
-					!platform ||
-					d.deviceInfo.platform.toLowerCase() === platform.toLowerCase(),
-			);
+			.filter((d) => isDeviceForPlatform(d, platform));
 
 		return devices;
 	}

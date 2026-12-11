@@ -41,7 +41,12 @@ export class IOSBuildData extends BuildData implements IiOSBuildData {
 		this.teamId = data.teamId;
 		this.provision = data.provision;
 		this.mobileProvisionData = data.mobileProvisionData;
-		this.buildForAppStore = data.buildForAppStore;
+		this.buildForAppStore = data.buildForAppStore || data.forAppstore;
+		// tvOS App Store archives get device signing set up before archiving.
+		// iOS ones archive with the signing already in the Xcode project.
+		if (this.buildForAppStore && platform?.toLowerCase() === "tvos") {
+			this.buildForDevice = true;
+		}
 		this.iCloudContainerEnvironment = data.iCloudContainerEnvironment;
 		this.hostProjectPath = data.hostProjectPath;
 	}

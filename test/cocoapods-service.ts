@@ -1235,6 +1235,44 @@ end`,
 			});
 		});
 
+		it("keeps the tvOS platform after removing the plugin that selected it", async () => {
+			const pods = [
+				{
+					name: "pluginA",
+					path: "node_modules/pluginA/Podfile",
+					content: `platform :ios, '13.0'`,
+				},
+				{
+					name: "pluginB",
+					path: "node_modules/pluginB/Podfile",
+					content: `platform :ios, '14.0'`,
+				},
+			];
+			const { projectData, platformData } = setupMocks(pods);
+			platformData.normalizedPlatformName = "tvOS";
+			platformData.platformNameLowerCase = "tvos";
+
+			for (const pod of pods) {
+				await cocoapodsService.applyPodfileToProject(
+					pod.name,
+					pod.path,
+					projectData,
+					platformData,
+				);
+			}
+			assert.include(projectPodfileContent, `\nplatform :tvos, '14.0'\n`);
+
+			await cocoapodsService.removePodfileFromProject(
+				pods[1].name,
+				pods[1].path,
+				projectData,
+				projectPodfilePath,
+			);
+
+			assert.include(projectPodfileContent, `\nplatform :tvos, '13.0'\n`);
+			assert.notMatch(projectPodfileContent, /^platform :ios/m);
+		});
+
 		const testCases = [
 			{
 				name: "should not change the Podfile when no platform",

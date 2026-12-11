@@ -140,7 +140,7 @@ export class CocoaPodsPlatformManager implements ICocoaPodsPlatformManager {
 		allPodfiles: string[]
 	): IPodfilePlatformData {
 		const platformRowRegExp = new RegExp(
-			`^\\s*?#\\s*?(platform\\b\\s*?\\:\\s*?ios\\b(?:,\\s*?['"](.+)['"])?)`,
+			`^\\s*?#\\s*?(platform\\b\\s*?\\:\\s*?(?:ios|tvos)\\b(?:,\\s*?['"](.+)['"])?)`,
 			"m"
 		);
 		const podfilePathRegExp = new RegExp(

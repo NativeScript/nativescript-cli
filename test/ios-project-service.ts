@@ -38,7 +38,13 @@ import {
 	ProjectConfigServiceStub,
 } from "./stubs";
 import { xcode } from "../lib/node/xcode";
-import { mkdtempSync } from "fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+} from "fs";
 import { tmpdir, userInfo } from "os";
 import * as plist from "plist";
 import * as path from "path";
@@ -1486,6 +1492,59 @@ describe("handleNativeDependenciesChange", () => {
 			"podInstall",
 			"podMerge",
 		]);
+	});
+});
+
+describe("tvOS App_Resources defaults", () => {
+	function setup(platformOverride: string) {
+		const testInjector = createTestInjector(
+			mkdtempSync(path.join(tmpdir(), "tvosAppResources-")),
+			"myTestProjectName",
+		);
+		(<any>testInjector.resolve("options")).platformOverride = platformOverride;
+		const projectData: IProjectData = testInjector.resolve("projectData");
+		const iOSProjectService: IOSProjectService =
+			testInjector.resolve("iOSProjectService");
+		const tvOSAppResources = join(
+			projectData.appResourcesDirectoryPath,
+			"tvOS",
+		);
+		return { testInjector, projectData, iOSProjectService, tvOSAppResources };
+	}
+
+	it("creates App_Resources/tvOS with an Info.plist and build.xcconfig when missing", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } = setup("tvos");
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		const infoPlist = readFileSync(
+			join(tvOSAppResources, "Info.plist"),
+			"utf8",
+		);
+		assert.include(infoPlist, "<key>CFBundleExecutable</key>");
+		assert.include(infoPlist, "<key>UIApplicationSceneManifest</key>");
+		assert.include(
+			readFileSync(join(tvOSAppResources, "build.xcconfig"), "utf8"),
+			"TVOS_DEPLOYMENT_TARGET = 15.0",
+		);
+	});
+
+	it("leaves an existing App_Resources/tvOS untouched", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } = setup("tvos");
+		mkdirSync(tvOSAppResources, { recursive: true });
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		assert.deepStrictEqual(readdirSync(tvOSAppResources), []);
+	});
+
+	it("does not create App_Resources/tvOS for iOS", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } =
+			setup(undefined);
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		assert.isFalse(existsSync(tvOSAppResources));
 	});
 });
 

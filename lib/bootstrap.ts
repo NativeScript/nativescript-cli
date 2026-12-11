@@ -250,6 +250,10 @@ registerBuiltInCommand<typeof import("./commands/run").visionRunCommand>(
 	"run|visionos",
 	() => require("./commands/run").visionRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").tvosRunCommand>(
+	"run|tvos",
+	() => require("./commands/run").tvosRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -316,6 +320,10 @@ registerBuiltInCommand<typeof import("./commands/build").visionBuildCommand>(
 	"build|visionos",
 	() => require("./commands/build").visionBuildCommand,
 );
+registerBuiltInCommand<typeof import("./commands/build").tvosBuildCommand>(
+	"build|tvos",
+	() => require("./commands/build").tvosBuildCommand,
+);
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
 >("deploy", () => require("./commands/deploy").deployCommandDefinition);
@@ -351,6 +359,9 @@ registerBuiltInCommand<
 	"test|visionos",
 	() => require("./commands/test").testVisionOSCommandDefinition,
 );
+registerBuiltInCommand<
+	typeof import("./commands/test").testTvOSCommandDefinition
+>("test|tvos", () => require("./commands/test").testTvOSCommandDefinition);
 registerBuiltInCommand<typeof import("./commands/test-init").TestInitCommand>(
 	"test|init",
 	() => require("./commands/test-init").TestInitCommand,
