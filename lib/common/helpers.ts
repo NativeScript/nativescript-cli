@@ -999,3 +999,18 @@ export function hasValidAndroidSigning(
 }
 
 //--- end part copied from AngularJS
+
+/**
+ * Whether a device is targeted by a command run without a platform. tvOS is
+ * opt-in through `tvos` commands: a booted Apple TV simulator must not make
+ * a platform-less `ns run` or `ns deploy` add and build the tvOS platform.
+ */
+export function isDeviceForPlatform(
+	device: { deviceInfo: { platform: string } },
+	platform?: string,
+): boolean {
+	const devicePlatform = device.deviceInfo.platform.toLowerCase();
+	return platform
+		? devicePlatform === platform.toLowerCase()
+		: devicePlatform !== "tvos";
+}
