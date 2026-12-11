@@ -23,7 +23,7 @@ Start a simulator and run the app inside it | `$ ns run tvos --emulator [--relea
 
 ### Options
 
-* `--device` - Specifies the simulator or Apple TV to run the app on. `<Device ID>` is the index or `Device Identifier` of the target as listed by the `$ ns device tvos --available-devices` command. An Apple TV paired with Xcode over the network can also be selected by its CoreDevice identifier or name, as listed by `xcrun devicectl list devices`. On such a device, every change triggers a full rebuild and reinstall; HMR and debugger attachment are not available.
+* `--device` - Specifies the simulator or Apple TV to run the app on. `<Device ID>` is the index or `Device Identifier` of the target as listed by the `$ ns device tvos --available-devices` command. An Apple TV paired with Xcode over the network can also be selected by its CoreDevice identifier or name, as listed by `xcrun devicectl list devices`. On such a device, every change triggers a full rebuild and reinstall; application output is not printed, and HMR and debugger attachment are not available.
 * `--emulator` - If set, runs the app in the tvOS Simulator. It will start a simulator if none is already running.
 * `--justlaunch` - If set, does not print the application output in the console.
 * `--clean` - If set, forces the complete rebuild of the native application.
