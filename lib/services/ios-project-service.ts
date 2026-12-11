@@ -504,7 +504,7 @@ export class IOSProjectService
 					<any>buildData,
 				),
 			);
-		} else if (buildData.buildForDevice || buildData.buildForAppStore) {
+		} else if (buildData.buildForDevice) {
 			await this.$iOSSigningService.setupSigningForDevice(
 				projectRoot,
 				projectData,
@@ -514,7 +514,8 @@ export class IOSProjectService
 				constants.BUILD_OUTPUT_EVENT_NAME,
 				this.$childProcess,
 				handler,
-				buildData.buildForAppStore
+				buildData.buildForAppStore &&
+					this.$devicePlatformsConstants.istvOS(buildData.platform)
 					? this.$xcodebuildService.buildForAppStore(
 							platformData,
 							projectData,
@@ -525,6 +526,17 @@ export class IOSProjectService
 							projectData,
 							<any>buildData,
 						),
+			);
+		} else if (buildData.buildForAppStore) {
+			await attachAwaitDetach(
+				constants.BUILD_OUTPUT_EVENT_NAME,
+				this.$childProcess,
+				handler,
+				this.$xcodebuildService.buildForAppStore(
+					platformData,
+					projectData,
+					<any>buildData,
+				),
 			);
 		} else {
 			await attachAwaitDetach(

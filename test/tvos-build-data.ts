@@ -11,6 +11,14 @@ describe("tvOS distribution build data", () => {
 		assert.isTrue(build.buildForDevice);
 		assert.isTrue(build.release);
 	});
+	it("leaves iOS App Store builds off the device signing path", () => {
+		const build = new IOSBuildData("/review", "ios", {
+			buildForAppStore: true,
+			release: true,
+		});
+		assert.isTrue(build.buildForAppStore);
+		assert.isNotTrue(build.buildForDevice);
+	});
 	it("preserves simulator builds without distribution flags", () => {
 		const build = new IOSBuildData("/review", "tvos", { emulator: true });
 		assert.isNotTrue(build.buildForAppStore);
