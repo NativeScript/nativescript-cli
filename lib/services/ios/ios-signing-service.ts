@@ -306,9 +306,27 @@ export class IOSSigningService implements IiOSSigningService {
 	private getBuildXCConfigFilePath(projectData: IProjectData): string {
 		return path.join(
 			projectData.appResourcesDirectoryPath,
-			iOSAppResourcesFolderName,
+			this.getAppResourcesFolderName(projectData),
 			BUILD_XCCONFIG_FILE_NAME,
 		);
+	}
+
+	/**
+	 * tvOS builds merge build.xcconfig from App_Resources/tvOS, so signing has
+	 * to read the team and profile from the same file.
+	 */
+	private getAppResourcesFolderName(projectData: IProjectData): string {
+		const tvOSFolderName = "tvOS";
+		if (
+			this.$options.platformOverride?.toLowerCase() === "tvos" &&
+			this.$fs.exists(
+				path.join(projectData.appResourcesDirectoryPath, tvOSFolderName),
+			)
+		) {
+			return tvOSFolderName;
+		}
+
+		return iOSAppResourcesFolderName;
 	}
 
 	private getPbxProjPath(
@@ -361,7 +379,7 @@ export class IOSSigningService implements IiOSSigningService {
 						`Unable to determine default development team. Available development teams are: ${_.map(
 							teams,
 							(team) => team.id,
-						)}. Specify team in app/App_Resources/iOS/build.xcconfig file in the following way: DEVELOPMENT_TEAM = <team id>`,
+						)}. Specify team in ${path.relative(projectData.projectDir, this.getBuildXCConfigFilePath(projectData))} file in the following way: DEVELOPMENT_TEAM = <team id>`,
 					);
 				}
 				const fromFile = this.readTeamIdFromFile(projectRoot);
