@@ -20,6 +20,7 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 		private $devicePlatformsConstants: Mobile.IDevicePlatformsConstants,
 		private $devicesService: Mobile.IDevicesService,
 		private $fs: IFileSystem,
+		private $iOSSigningService: IiOSSigningService,
 		private $iOSWatchAppService: IIOSWatchAppService,
 		private $logger: ILogger,
 		private $options: IOptions,
@@ -157,10 +158,17 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 			);
 		} else if (istvOS) {
 			// Automatic tvOS archives use development signing; App Store export
-			// re-signs for distribution. An explicitly selected identity wins.
-			args.push(
-				`CODE_SIGN_IDENTITY=${buildConfig.codeSignIdentity || "Apple Development"}`,
-			);
+			// re-signs for distribution. A manually selected profile carries its
+			// own certificate type, which this override must match.
+			const identity =
+				buildConfig.codeSignIdentity ||
+				(buildConfig.provision
+					? await this.$iOSSigningService.getManualSigningIdentity(
+							projectData,
+							buildConfig.provision,
+						)
+					: "Apple Development");
+			args.push(`CODE_SIGN_IDENTITY=${identity}`);
 		}
 
 		return args;

@@ -203,6 +203,12 @@ async function canExecuteApplePlatformRunCommand(
 	return result;
 }
 
+/**
+ * Invocations whose run was handled by a direct runner. Their shortcuts drive
+ * the live-sync session, which a direct run never registers.
+ */
+const directRuns = new WeakSet<RunCommandContext>();
+
 const defineApplePlatformRunCommand = <const TName extends CommandName>(
 	name: TName,
 	platform: "iOS" | "visionOS" | "tvOS",
@@ -221,12 +227,15 @@ const defineApplePlatformRunCommand = <const TName extends CommandName>(
 			),
 		run: async (context: RunCommandContext) => {
 			if (tryDirectRun && (await tryDirectRun(context))) {
+				directRuns.add(context);
 				return;
 			}
 			return runRunCommand(context, runPlatformName(context, platform));
 		},
 		shortcuts: (context: RunCommandContext) =>
-			runCommandShortcuts(context, runPlatformName(context, platform)),
+			directRuns.has(context)
+				? []
+				: runCommandShortcuts(context, runPlatformName(context, platform)),
 	});
 
 export const iosRunCommand = defineApplePlatformRunCommand("run|ios", "iOS");

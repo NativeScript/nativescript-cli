@@ -21,6 +21,11 @@ declare global {
 			provision?: string,
 			mobileProvisionData?: any,
 		): Promise<void>;
+		/** The certificate identity that the given provisioning profile signs with. */
+		getManualSigningIdentity(
+			projectData: IProjectData,
+			provision: string,
+		): Promise<string>;
 	}
 
 	interface IXcodebuildService {

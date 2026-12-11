@@ -702,8 +702,11 @@ end`.trim();
 			pluginPodFilePath,
 		);
 		const podfilePlatformData = cocoapodsData.podfilePlatformData;
+		let replacedContent = cocoapodsData.replacedContent;
 		// Plugin Podfiles declare `platform :ios`; a tvOS project must tell CocoaPods it is tvOS so pod
-		// specs are resolved for that platform (visionOS is left as-is upstream).
+		// specs are resolved for that platform (visionOS is left as-is upstream). The commented row kept
+		// in the plugin's block is converted too: the platform section is rebuilt from it when the
+		// plugin that supplied the current one is removed.
 		if (
 			podfilePlatformData &&
 			platformData.platformNameLowerCase === "tvos" &&
@@ -713,8 +716,11 @@ end`.trim();
 				/platform\s*:\s*ios\b/,
 				"platform :tvos"
 			);
+			replacedContent = replacedContent.replace(
+				/^(\s*#\s*platform\s*:\s*)ios\b/gm,
+				"$1tvos"
+			);
 		}
-		let replacedContent = cocoapodsData.replacedContent;
 
 		if (
 			projectData.nsConfig &&

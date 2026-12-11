@@ -6,6 +6,7 @@ import { IChildProcess } from "../common/declarations";
 import { IOptions } from "../declarations";
 import { IBuildController, IBuildDataService } from "../definitions/build";
 import { IProjectDataService } from "../definitions/project";
+import { ICleanupService } from "../definitions/cleanup-service";
 
 interface CoreDevice {
 	identifier: string;
@@ -50,6 +51,7 @@ export class TvOSDeviceRunner {
 		private $buildDataService: IBuildDataService,
 		private $projectDataService: IProjectDataService,
 		private $logger: ILogger,
+		private $cleanupService: ICleanupService,
 	) {}
 
 	public async tryRun(): Promise<boolean> {
@@ -118,6 +120,7 @@ export class TvOSDeviceRunner {
 				);
 				if (applications.length !== 1)
 					throw new Error("Expected one application in the built tvOS IPA.");
+				const application = path.join(payload, applications[0]);
 				await this.$childProcess.execFile("xcrun", [
 					"devicectl",
 					"device",
@@ -125,10 +128,19 @@ export class TvOSDeviceRunner {
 					"app",
 					"--device",
 					selected.identifier,
-					path.join(payload, applications[0]),
+					application,
 				]);
-				const appId =
-					project.projectIdentifiers.tvos || project.projectIdentifiers.ios;
+				// Launch what was installed: the build may not use config.tvos.id.
+				const appId = String(
+					await this.$childProcess.execFile("/usr/bin/plutil", [
+						"-extract",
+						"CFBundleIdentifier",
+						"raw",
+						"-o",
+						"-",
+						path.join(application, "Info.plist"),
+					]),
+				).trim();
 				await this.$childProcess.execFile("xcrun", [
 					"devicectl",
 					"device",
@@ -148,6 +160,9 @@ export class TvOSDeviceRunner {
 		};
 		await deploy();
 		if (this.$options.watch !== false) {
+			// Rebuilds keep registering with the cleanup child, which disposal at
+			// command exit would disconnect.
+			this.$cleanupService.setShouldDispose(false);
 			this.$logger.info(
 				"Watching for changes. CoreDevice uses full rebuild/install; HMR and debugger attachment are not available on this transport.",
 			);

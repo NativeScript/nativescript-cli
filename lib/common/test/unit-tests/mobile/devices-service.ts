@@ -562,6 +562,26 @@ describe("devicesService", () => {
 			}
 		});
 
+		it("lists only the requested non-iOS Apple platform's simulators", async () => {
+			testInjector.resolve("hostInfo").isDarwin = true;
+			const images = [
+				{ identifier: "phone", platform: "iOS" },
+				{ identifier: "tv", platform: "tvOS" },
+				{ identifier: "vision", platform: "visionOS" },
+			];
+			testInjector.resolve("iOSEmulatorServices").getEmulatorImages =
+				async () => ({ devices: images, errors: <string[]>[] });
+
+			const ids = async (platform: string) =>
+				(await devicesService.getEmulatorImages({ platform })).ios.devices.map(
+					(device: Mobile.IDeviceInfo) => device.identifier,
+				);
+
+			assert.deepStrictEqual(await ids("tvOS"), ["tv"]);
+			assert.deepStrictEqual(await ids("visionos"), ["vision"]);
+			assert.deepStrictEqual(await ids("iOS"), ["phone", "tv", "vision"]);
+		});
+
 		it("lists only Android emulators for Android", async () => {
 			testInjector.resolve("hostInfo").isDarwin = true;
 			const result = await devicesService.getEmulatorImages({

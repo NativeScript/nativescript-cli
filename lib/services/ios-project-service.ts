@@ -1076,14 +1076,21 @@ export class IOSProjectService
 			return;
 		}
 
-		this.$fs.writeFile(
-			path.join(tvOSAppResourcesPath, platformData.configurationFileName),
-			DEFAULT_TVOS_INFO_PLIST,
-		);
-		this.$fs.writeFile(
-			path.join(tvOSAppResourcesPath, constants.BUILD_XCCONFIG_FILE_NAME),
-			DEFAULT_TVOS_BUILD_XCCONFIG,
-		);
+		// The directory's existence is what marks it initialized, so a partial
+		// write must not leave it behind.
+		try {
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, platformData.configurationFileName),
+				DEFAULT_TVOS_INFO_PLIST,
+			);
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, constants.BUILD_XCCONFIG_FILE_NAME),
+				DEFAULT_TVOS_BUILD_XCCONFIG,
+			);
+		} catch (error) {
+			this.$fs.deleteDirectory(tvOSAppResourcesPath);
+			throw error;
+		}
 		this.$logger.info(
 			`Created ${path.relative(projectData.projectDir, tvOSAppResourcesPath)} with a default Info.plist and build.xcconfig.`,
 		);

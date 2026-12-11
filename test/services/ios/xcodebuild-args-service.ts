@@ -44,6 +44,10 @@ function createTestInjector(data: {
 	injector.register("iOSWatchAppService", {
 		hasWatchApp: () => false,
 	});
+	injector.register("iOSSigningService", {
+		getManualSigningIdentity: async (_projectData: any, provision: string) =>
+			provision === "AppStoreProfile" ? "Apple Distribution" : undefined,
+	});
 
 	return injector;
 }
@@ -620,5 +624,19 @@ describe("tvOS build arguments", () => {
 			},
 		);
 		assert.include(args, "CODE_SIGN_IDENTITY=Apple Distribution");
+	});
+	it("signs with the identity of a manually selected profile", async () => {
+		const args = await service().getBuildForDeviceArgs(
+			platformData,
+			projectData,
+			<any>{
+				platform: "tvos",
+				release: true,
+				buildForDevice: true,
+				provision: "AppStoreProfile",
+			},
+		);
+		assert.include(args, "CODE_SIGN_IDENTITY=Apple Distribution");
+		assert.notInclude(args, "CODE_SIGN_IDENTITY=Apple Development");
 	});
 });

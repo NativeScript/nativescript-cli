@@ -34,4 +34,5 @@ Command | Description
 [test android](test-android.html) | Runs the tests in your project on Android devices or native emulators. 
 [test ios](test-ios.html) | Runs the tests in your project on iOS devices or the iOS Simulator.
 [test visionos](test-visionos.html) | Runs the tests in your project in the visionOS Simulator or on Apple Vision Pro devices.
+[test tvos](test-tvos.html) | Runs the tests in your project in the tvOS Simulator or on Apple TV devices.
 <% } %>

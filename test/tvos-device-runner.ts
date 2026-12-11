@@ -70,6 +70,7 @@ describe("tvOS CoreDevice transport", () => {
 						recursive: true,
 					});
 				if (args.includes("launch") && launchError) throw launchError;
+				if (file === "/usr/bin/plutil") return "org.test.tv\n";
 			},
 		};
 		const runner = new TvOSDeviceRunner(
@@ -90,10 +91,11 @@ describe("tvOS CoreDevice transport", () => {
 			{
 				getProjectData: () => ({
 					projectDir: "/test",
-					projectIdentifiers: { tvos: "org.test.tv" },
+					projectIdentifiers: { tvos: "org.test.configured" },
 				}),
 			} as any,
 			{ info: () => {}, trace: () => {}, error: () => {} } as any,
+			{ setShouldDispose: () => {} } as any,
 		);
 		return { runner, commands, getBuildOptions: () => buildOptions };
 	}
@@ -107,7 +109,7 @@ describe("tvOS CoreDevice transport", () => {
 			assert.isEmpty(f.commands);
 		}
 	});
-	it("builds a signed device archive, installs and launches using the CoreDevice ID", async () => {
+	it("builds a signed device archive, installs and launches the installed bundle ID on the CoreDevice ID", async () => {
 		const f = fixture();
 		assert.isTrue(await f.runner.tryRun());
 		assert.include(f.getBuildOptions(), {
@@ -119,6 +121,11 @@ describe("tvOS CoreDevice transport", () => {
 		});
 		const install = f.commands.find((c) => c.args.includes("install"))!;
 		assert.include(install.args, "core-id");
+		const plist = f.commands.find((c) => c.file === "/usr/bin/plutil")!;
+		assert.match(
+			plist.args[plist.args.length - 1],
+			/Test\.app[\\/]Info\.plist$/,
+		);
 		const launch = f.commands.find((c) => c.args.includes("launch"))!;
 		assert.deepEqual(launch.args.slice(-3), [
 			"core-id",

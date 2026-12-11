@@ -254,6 +254,17 @@ export class IOSSigningService implements IiOSSigningService {
 		return [];
 	}
 
+	public async getManualSigningIdentity(
+		projectData: IProjectData,
+		provision: string,
+	): Promise<string> {
+		const configuration = await this.getManualSigningConfiguration(
+			projectData,
+			provision,
+		);
+		return configuration.identity;
+	}
+
 	private async getManualSigningConfiguration(
 		projectData: IProjectData,
 		provision: string,
@@ -414,13 +425,8 @@ export class IOSSigningService implements IiOSSigningService {
 					);
 					switch (choicesPersist.indexOf(choicePersist)) {
 						case 0:
-							const xcconfigFile = path.join(
-								projectData.appResourcesDirectoryPath,
-								"iOS",
-								BUILD_XCCONFIG_FILE_NAME,
-							);
 							this.$fs.appendFile(
-								xcconfigFile,
+								this.getBuildXCConfigFilePath(projectData),
 								"\nDEVELOPMENT_TEAM = " + teamId + "\n",
 							);
 							break;

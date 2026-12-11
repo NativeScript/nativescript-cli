@@ -168,6 +168,17 @@ export class DevicesService
 				this.$mobileHelper.isApplePlatform(options.platform))
 		) {
 			result.ios = await this.$iOSEmulatorServices.getEmulatorImages();
+			// The simulator list spans every Apple platform; iOS keeps all of it.
+			if (
+				options?.platform &&
+				!this.$mobileHelper.isiOSPlatform(options.platform)
+			) {
+				const platform = options.platform.toLowerCase();
+				result.ios.devices = result.ios.devices.filter(
+					(device: Mobile.IDeviceInfo) =>
+						device.platform?.toLowerCase() === platform,
+				);
+			}
 		}
 
 		if (
@@ -1164,7 +1175,7 @@ export class DevicesService
 				deviceLookingOptions,
 			);
 		} else if (
-			this.$mobileHelper.isiOSPlatform(platform) &&
+			this.$mobileHelper.isApplePlatform(platform) &&
 			this.$hostInfo.isDarwin
 		) {
 			await this.$iOSSimulatorDiscovery.startLookingForDevices(
