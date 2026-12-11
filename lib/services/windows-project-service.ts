@@ -25,6 +25,7 @@ import {
 import { injector } from "../common/yok";
 import { INotConfiguredEnvOptions } from "../common/definitions/commands";
 import { IProjectChangesInfo } from "../definitions/project-changes";
+import { getWindowsExecutableName } from "../common/mobile/windows/windows-executable";
 
 function isGuid(s: string): boolean {
 	return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
@@ -533,7 +534,10 @@ export class WindowsProjectService
 
 		if (!isRelease) {
 			await this.stopAppRunningFrom(
-				path.join(outputPath, `${projectData.projectName}.exe`),
+				path.join(
+					outputPath,
+					`${getWindowsExecutableName(projectData.projectName)}.exe`,
+				),
 			);
 		}
 
@@ -567,7 +571,7 @@ export class WindowsProjectService
 			const raw = fs.readFileSync(manifestSrc, "utf8");
 			const expanded = raw
 				.split("$targetnametoken$")
-				.join(projectData.projectName);
+				.join(getWindowsExecutableName(projectData.projectName));
 			fs.writeFileSync(manifestDest, expanded, "utf8");
 		}
 	}
