@@ -619,7 +619,7 @@ and another one`,
 					"C:\\cli\\helpers\\styles.css",
 					win32,
 				),
-				"..\\..\\..\\..\\..\\cli\\helpers\\styles.css",
+				"../../../../../cli/helpers/styles.css",
 			);
 			assert.equal(
 				HelpService.linkFrom(
@@ -628,6 +628,17 @@ and another one`,
 					posix,
 				),
 				"../../../helpers/styles.css",
+			);
+		});
+
+		it("percent-encodes path segments", () => {
+			assert.equal(
+				HelpService.linkFrom(
+					"/home/me/.nativescript-cli/help/9.9.9-abcdef12/html",
+					"/opt/ns#next/50% off?/helpers/styles.css",
+					posix,
+				),
+				"../../../../../../opt/ns%23next/50%25%20off%3F/helpers/styles.css",
 			);
 		});
 
@@ -688,7 +699,7 @@ and another one`,
 			const htmlPagesDir = join(makeTempDir(), "docs", "html");
 			const [filePath, content] = await generate(htmlPagesDir);
 			assert.equal(filePath, join(htmlPagesDir, "general", "run.html"));
-			assert.include(content, `href='${join("..", "index.html")}'`);
+			assert.include(content, "href='../index.html'");
 		});
 
 		const readOnlyInstallHtmlDir = (): string => {
@@ -708,7 +719,7 @@ and another one`,
 			async () => {
 				const [filePath, content] = await generate(readOnlyInstallHtmlDir());
 				assert.match(filePath, profileHtmlPage);
-				assert.include(content, `href='${join("..", "index.html")}'`);
+				assert.include(content, "href='../index.html'");
 			},
 		);
 

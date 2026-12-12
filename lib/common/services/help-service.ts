@@ -78,8 +78,10 @@ export class HelpService implements IHelpService {
 	}
 
 	/**
-	 * A link from a generated page to `target`. Across Windows drives there is
-	 * no relative path, and a bare `D:\…` in a link is read as a URL scheme.
+	 * A URL from a generated page to `target`. Path segments are percent-encoded,
+	 * since a `#`, `?` or `%` in an install path would otherwise change what
+	 * the link points to.
+	 * Across Windows drives there is no relative path, so it is a file URL.
 	 */
 	public static linkFrom(
 		fromDir: string,
@@ -89,7 +91,7 @@ export class HelpService implements IHelpService {
 		const relative = pathApi.relative(fromDir, target);
 		return pathApi.isAbsolute(relative)
 			? pathToFileURL(target, { windows: pathApi.sep === "\\" }).href
-			: relative;
+			: relative.split(pathApi.sep).map(encodeURIComponent).join("/");
 	}
 
 	/**
