@@ -34,7 +34,8 @@ import { ProjectData } from "../contracts/project-data";
  * Which `$devicePlatformsConstants` entry a command builds for. The constants
  * stay the source of truth for the platform spelling.
  */
-type BuildPlatform = "iOS" | "Android" | "visionOS" | "Windows" | "Linux";
+type BuildPlatform =
+	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "Xbox";
 
 const buildCommandOptions = [
 	AndroidBundleOptions,
@@ -185,3 +186,5 @@ export const windowsBuildCommand = defineBuildCommand(
 );
 
 export const linuxBuildCommand = defineBuildCommand("build|linux", "Linux");
+
+export const xboxBuildCommand = defineBuildCommand("build|xbox", "Xbox");

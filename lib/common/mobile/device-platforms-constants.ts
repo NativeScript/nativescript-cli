@@ -8,6 +8,7 @@ export class DevicePlatformsConstants
 	public visionOS = "visionOS";
 	public Windows = "Windows";
 	public Linux = "Linux";
+	public Xbox = "Xbox";
 
 	public isiOS(value: string) {
 		return value.toLowerCase() === this.iOS.toLowerCase();
@@ -27,6 +28,10 @@ export class DevicePlatformsConstants
 
 	public isLinux(value: string) {
 		return value.toLowerCase() === this.Linux.toLowerCase();
+	}
+
+	public isXbox(value: string) {
+		return value.toLowerCase() === this.Xbox.toLowerCase();
 	}
 }
 injector.register("devicePlatformsConstants", DevicePlatformsConstants);

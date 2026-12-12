@@ -48,6 +48,9 @@ export const SCOPED_LINUX_QUICKJS_RUNTIME_NAME = "@nativescript/linux-quickjs";
 export const SCOPED_LINUX_V8_RUNTIME_NAME = "@nativescript/linux-v8";
 export const SCOPED_LINUX_HERMES_RUNTIME_NAME = "@nativescript/linux-hermes";
 export const SCOPED_LINUX_JSC_RUNTIME_NAME = "@nativescript/linux-jsc";
+export const SCOPED_XBOX_RUNTIME_NAME = "@nativescript/xbox";
+export const SCOPED_XBOX_QUICKJS_RUNTIME_NAME = "@nativescript/xbox-quickjs";
+export const SCOPED_XBOX_HERMES_RUNTIME_NAME = "@nativescript/xbox-hermes";
 export const PACKAGE_JSON_FILE_NAME = "package.json";
 export const PACKAGE_LOCK_JSON_FILE_NAME = "package-lock.json";
 export const ANDROID_DEVICE_APP_ROOT_TEMPLATE = `/data/data/%s/files`;
@@ -392,6 +395,7 @@ export const enum PlatformTypes {
 	visionos = "visionos",
 	windows = "windows",
 	linux = "linux",
+	xbox = "xbox",
 }
 
 export type SupportedPlatform =
@@ -399,7 +403,8 @@ export type SupportedPlatform =
 	| PlatformTypes.android
 	| PlatformTypes.visionos
 	| PlatformTypes.windows
-	| PlatformTypes.linux;
+	| PlatformTypes.linux
+	| PlatformTypes.xbox;
 
 export const PODFILE_NAME = "Podfile";
 

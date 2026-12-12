@@ -78,6 +78,7 @@ injector.require("iOSWatchAppService", "./services/ios-watch-app-service");
 injector.require("iOSProjectService", "./services/ios-project-service");
 injector.require("windowsProjectService", "./services/windows-project-service");
 injector.require("linuxProjectService", "./services/linux-project-service");
+injector.require("xboxProjectService", "./services/xbox-project-service");
 injector.require("iOSProvisionService", "./services/ios-provision-service");
 injector.require("xcconfigService", "./services/xcconfig-service");
 injector.require("iOSSigningService", "./services/ios/ios-signing-service");
@@ -268,6 +269,10 @@ registerBuiltInCommand<typeof import("./commands/run").linuxRunCommand>(
 	"run|linux",
 	() => require("./commands/run").linuxRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").xboxRunCommand>(
+	"run|xbox",
+	() => require("./commands/run").xboxRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -349,6 +354,10 @@ registerBuiltInCommand<typeof import("./commands/build").windowsBuildCommand>(
 registerBuiltInCommand<typeof import("./commands/build").linuxBuildCommand>(
 	"build|linux",
 	() => require("./commands/build").linuxBuildCommand,
+);
+registerBuiltInCommand<typeof import("./commands/build").xboxBuildCommand>(
+	"build|xbox",
+	() => require("./commands/build").xboxBuildCommand,
 );
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
@@ -603,6 +612,10 @@ injector.require(
 injector.require(
 	"linuxLiveSyncService",
 	"./services/livesync/linux-livesync-service",
+);
+injector.require(
+	"xboxLiveSyncService",
+	"./services/livesync/xbox-livesync-service",
 );
 injector.require("usbLiveSyncService", "./services/livesync/livesync-service"); // The name is used in https://github.com/NativeScript/nativescript-dev-typescript
 injector.requirePublic("sysInfo", "./sys-info");

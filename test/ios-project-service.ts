@@ -135,6 +135,7 @@ function createTestInjector(
 	}
 	testInjector.register("windowsDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("linuxDeviceDiscovery", WindowsDeviceDiscoveryStub);
+	testInjector.register("xboxDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("messages", Messages);
 	testInjector.register("mobileHelper", MobileHelper);
 	testInjector.register("deviceLogProvider", DeviceLogProvider);

@@ -49,7 +49,8 @@ type RunCommandContext = CommandContext<typeof runCommandOptions>;
  * Which `$devicePlatformsConstants` entry a command runs for. The constants
  * stay the source of truth for the platform spelling.
  */
-type RunPlatform = "iOS" | "Android" | "visionOS" | "Windows" | "Linux";
+type RunPlatform =
+	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "Xbox";
 
 const runPlatformName = (
 	context: RunCommandContext,
@@ -362,4 +363,44 @@ export const linuxRunCommand = defineCommand({
 		runRunCommand(context, runPlatformName(context, "Linux")),
 	shortcuts: (context: RunCommandContext) =>
 		runCommandShortcuts(context, runPlatformName(context, "Linux")),
+});
+
+export const xboxRunCommand = defineCommand({
+	name: "run|xbox",
+	description: "Runs your project on a paired Xbox console.",
+	options: runCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	async canExecute(context: RunCommandContext): Promise<boolean> {
+		const $platformValidationService = inject<IPlatformValidationService>(
+			"platformValidationService",
+		);
+		const $projectData = inject(ProjectData);
+		const platform = runPlatformName(context, "Xbox");
+
+		await canExecuteRunCommand(context, platform);
+
+		if (
+			!$platformValidationService.isPlatformSupportedForOS(
+				platform,
+				$projectData,
+			)
+		) {
+			context.fail(
+				`Applications for platform ${platform} can not be built on this OS`,
+				{ help: false },
+			);
+		}
+
+		return $platformValidationService.validateOptions(
+			context.options.provision,
+			context.options.teamId,
+			$projectData,
+			platform.toLowerCase(),
+		);
+	},
+	run: (context: RunCommandContext) =>
+		runRunCommand(context, runPlatformName(context, "Xbox")),
+	shortcuts: (context: RunCommandContext) =>
+		runCommandShortcuts(context, runPlatformName(context, "Xbox")),
 });
