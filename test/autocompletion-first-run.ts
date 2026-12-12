@@ -130,6 +130,8 @@ describe("autocompletion offer on first run", () => {
 		{ argv: ["dev-generate-help"], help: true },
 		{ argv: ["autocomplete", "?"], help: false },
 		{ argv: ["help", "autocomplete"], help: false },
+		{ argv: ["/?", "autocomplete"], help: false },
+		{ argv: ["help", "AUTOCOMPLETE"], help: false },
 	]) {
 		it(`does not offer for 'ns ${argv.join(" ")}${help ? " --help" : ""}'`, async () => {
 			state.options.argv = { _: argv };
@@ -139,7 +141,7 @@ describe("autocompletion offer on first run", () => {
 			assert.deepStrictEqual(state.commandsRun, []);
 			assert.deepStrictEqual(state.settings, {});
 			assert.strictEqual(state.commandsExecuted.length, 1);
-			assert.match(state.commandsExecuted[0], /^help /);
+			assert.match(state.commandsExecuted[0], /^(help|\/\?) /);
 		});
 	}
 

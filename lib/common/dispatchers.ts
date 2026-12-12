@@ -91,11 +91,13 @@ export class CommandDispatcher implements ICommandDispatcher {
 		commandName: string,
 		commandArguments: string[] = [],
 	): Promise<void> {
-		// `ns <command> --help` and `ns help <command>` both arrive as "help",
-		// with the command they ask about as the first argument.
+		// `ns <command> --help`, `ns help <command>` and `ns /? <command>` arrive
+		// as a help command, with the command they ask about as the first
+		// argument; the help command lowercases it the same way.
 		const requestedCommandName =
-			commandName === "help" && commandArguments.length
-				? `${commandArguments[0]}`
+			(commandName === "help" || commandName === "/?") &&
+			commandArguments.length
+				? `${commandArguments[0]}`.toLowerCase()
 				: commandName;
 		if (
 			!isInteractive() ||

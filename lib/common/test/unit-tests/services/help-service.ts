@@ -659,24 +659,37 @@ and another one`,
 			assert.include(content, `href='${join("..", "index.html")}'`);
 		});
 
-		it("writes to the profile dir when the install dir is read-only", async function () {
-			if (process.getuid?.() === 0) {
-				this.skip();
-			}
+		const readOnlyInstallHtmlDir = (): string => {
 			const installDir = makeTempDir();
 			chmodSync(installDir, 0o555);
-			const [filePath, content] = await generate(
-				join(installDir, "docs", "html"),
-			);
-			const profileHtmlDir = join(
-				"home",
-				".nativescript-cli",
-				"help",
-				"9.9.9",
-				"html",
-			);
-			assert.equal(filePath, join(profileHtmlDir, "general", "run.html"));
-			assert.include(content, `href='${join("..", "index.html")}'`);
-		});
+			return join(installDir, "docs", "html");
+		};
+		const profileHtmlPage =
+			/^home[\\/]\.nativescript-cli[\\/]help[\\/]9\.9\.9-([0-9a-f]{8})[\\/]html[\\/]general[\\/]run\.html$/;
+		// POSIX permissions: Windows ignores the read-only bit on directories,
+		// and root can write anywhere.
+		const cannotMakeReadOnly =
+			process.platform === "win32" || process.getuid?.() === 0;
+
+		it.skipIf(cannotMakeReadOnly)(
+			"writes to the profile dir when the install dir is read-only",
+			async () => {
+				const [filePath, content] = await generate(readOnlyInstallHtmlDir());
+				assert.match(filePath, profileHtmlPage);
+				assert.include(content, `href='${join("..", "index.html")}'`);
+			},
+		);
+
+		it.skipIf(cannotMakeReadOnly)(
+			"keeps the pages of different read-only installs apart",
+			async () => {
+				const [first] = await generate(readOnlyInstallHtmlDir());
+				const [second] = await generate(readOnlyInstallHtmlDir());
+				assert.notEqual(
+					first.match(profileHtmlPage)[1],
+					second.match(profileHtmlPage)[1],
+				);
+			},
+		);
 	});
 });

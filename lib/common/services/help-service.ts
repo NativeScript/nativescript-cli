@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { EOL } from "os";
@@ -49,19 +50,25 @@ export class HelpService implements IHelpService {
 	/**
 	 * The pages are generated on first use and depend on the host OS, so they
 	 * can't ship prebuilt. A global install into a root-owned prefix can't be
-	 * written by the user running `ns help`, so they go to the profile dir.
+	 * written by the user running `ns help`, so they go to the profile dir,
+	 * in a folder per install: the pages link to stylesheets and images inside
+	 * the install they were generated from.
 	 */
 	private get pathToHtmlPages(): string {
 		if (!this._pathToHtmlPages) {
 			const installDir = this.$staticConfig.HTML_PAGES_DIR;
-			this._pathToHtmlPages = HelpService.canCreateOrWrite(installDir)
+			const installId = createHash("sha1")
+				.update(path.resolve(installDir))
+				.digest("hex")
+				.slice(0, 8);
+			this._pathToHtmlPages = HelpService.canWriteTo(installDir)
 				? installDir
 				: path.join(
 						this.$injector
 							.resolve<ISettingsService>("settingsService")
 							.getProfileDir(),
 						"help",
-						this.$staticConfig.version,
+						`${this.$staticConfig.version}-${installId}`,
 						"html",
 					);
 		}
@@ -69,14 +76,15 @@ export class HelpService implements IHelpService {
 		return this._pathToHtmlPages;
 	}
 
-	private static canCreateOrWrite(dir: string): boolean {
-		let existing = path.resolve(dir);
-		while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
-			existing = path.dirname(existing);
-		}
-
+	/**
+	 * A real write, because `access(W_OK)` ignores directory ACLs on Windows.
+	 */
+	private static canWriteTo(dir: string): boolean {
+		const probe = path.join(dir, `.ns-write-test-${process.pid}`);
 		try {
-			fs.accessSync(existing, fs.constants.W_OK);
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(probe, "");
+			fs.unlinkSync(probe);
 			return true;
 		} catch {
 			return false;
