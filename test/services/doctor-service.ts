@@ -1,5 +1,6 @@
 import { DoctorServiceImpl as DoctorService } from "../../lib/services/doctor-service";
 import { Yok } from "../../lib/common/yok";
+import * as helpers from "../../lib/common/helpers";
 import { LoggerStub, FileSystemStub } from "../stubs";
 import { assert } from "chai";
 import * as path from "path";
@@ -17,6 +18,7 @@ import {
 	IChildProcess,
 	IFileSystem,
 	ISettingsService,
+	ISpawnResult,
 	IStringDictionary,
 	IDoctorService,
 	IErrors,
@@ -601,6 +603,164 @@ const Observable = require("tns-core-modules-widgets/data/observable").Observabl
 				caughtError.message,
 				"Unable to get environment information: boom",
 			);
+		});
+	});
+
+	describe("Xcode first launch", () => {
+		let sandbox: sinon.SinonSandbox;
+
+		beforeEach(() => {
+			sandbox = sinon.createSandbox();
+		});
+
+		afterEach(() => {
+			sandbox.restore();
+		});
+
+		const createXcodeTestInjector = (
+			checkFirstLaunchStatusExitCode: number,
+			options?: {
+				isDarwin?: boolean;
+				xcodeInstalled?: boolean;
+			},
+		): { testInjector: IInjector; executedXcodebuildArgs: string[][] } => {
+			const testInjector = createTestInjector();
+			const analyticsService =
+				testInjector.resolve<IAnalyticsService>("analyticsService");
+			(<any>analyticsService).trackEventActionInGoogleAnalytics =
+				async (): Promise<void> => undefined;
+
+			const hostInfo = testInjector.resolve<IHostInfo>("hostInfo");
+			(<any>hostInfo).isDarwin =
+				options && options.isDarwin !== undefined ? options.isDarwin : true;
+
+			const executedXcodebuildArgs: string[][] = [];
+			const childProcess = testInjector.resolve<IChildProcess>("childProcess");
+			childProcess.trySpawnFromCloseEvent = async (
+				command: string,
+				args: string[],
+			): Promise<ISpawnResult> => {
+				if (command === "xcodebuild") {
+					executedXcodebuildArgs.push(args);
+				}
+
+				if (args[0] === "-version") {
+					return {
+						stdout: "Xcode 8.1",
+						stderr: "",
+						exitCode: options && options.xcodeInstalled === false ? 1 : 0,
+					};
+				}
+
+				if (args[0] === "-checkFirstLaunchStatus") {
+					return {
+						stdout: "",
+						stderr: "",
+						exitCode: checkFirstLaunchStatusExitCode,
+					};
+				}
+
+				return { stdout: "", stderr: "", exitCode: 0 };
+			};
+
+			return { testInjector, executedXcodebuildArgs };
+		};
+
+		it("alerts users when Xcode needs to download additional components", async () => {
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.returns([]);
+			sandbox.stub(helpers, "isInteractive").returns(false);
+			const { testInjector } = createXcodeTestInjector(1);
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+			const logger = testInjector.resolve<LoggerStub>("logger");
+
+			const canExecuteLocalBuild = await doctorService.canExecuteLocalBuild({
+				forceCheck: true,
+				platform: "iOS",
+			});
+
+			assert.isFalse(canExecuteLocalBuild);
+			assert.include(
+				logger.output,
+				"Xcode needs to download additional components",
+			);
+			assert.include(logger.output, "support files");
+			assert.include(logger.output, "Open Xcode");
+			assert.include(logger.output, "tns doctor");
+			assert.include(logger.output, "xcodebuild -runFirstLaunch");
+		});
+
+		it("does not alert users when Xcode first launch is complete", async () => {
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.returns([]);
+			const { testInjector, executedXcodebuildArgs } =
+				createXcodeTestInjector(0);
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+			const logger = testInjector.resolve<LoggerStub>("logger");
+
+			await doctorService.printWarnings({ forceCheck: true });
+
+			assert.notInclude(
+				logger.output,
+				"Xcode needs to download additional components",
+			);
+			assert.include(logger.output, "No issues were detected.");
+			assert.deepInclude(executedXcodebuildArgs, ["-checkFirstLaunchStatus"]);
+		});
+
+		it("does not run the Xcode first launch check when Xcode is not installed", async () => {
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.returns([]);
+			const { testInjector, executedXcodebuildArgs } = createXcodeTestInjector(
+				1,
+				{ xcodeInstalled: false },
+			);
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+			const logger = testInjector.resolve<LoggerStub>("logger");
+
+			await doctorService.printWarnings({ forceCheck: true });
+
+			assert.notInclude(
+				logger.output,
+				"Xcode needs to download additional components",
+			);
+			assert.notDeepInclude(executedXcodebuildArgs, [
+				"-checkFirstLaunchStatus",
+			]);
+		});
+
+		it("does not run the Xcode first launch check on non-macOS systems", async () => {
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.returns([]);
+			const { testInjector, executedXcodebuildArgs } = createXcodeTestInjector(
+				1,
+				{ isDarwin: false },
+			);
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+
+			await doctorService.printWarnings({ forceCheck: true });
+
+			assert.deepEqual(executedXcodebuildArgs, []);
+		});
+
+		it("does not run the Xcode first launch check for other platforms", async () => {
+			const nsDoctorStub = sandbox.stub(nativescriptDoctor.doctor, "getInfos");
+			nsDoctorStub.returns([]);
+			const { testInjector, executedXcodebuildArgs } =
+				createXcodeTestInjector(1);
+			const doctorService =
+				testInjector.resolve<IDoctorService>("doctorService");
+
+			await doctorService.printWarnings({
+				forceCheck: true,
+				platform: "Android",
+			});
+
+			assert.deepEqual(executedXcodebuildArgs, []);
 		});
 	});
 });
