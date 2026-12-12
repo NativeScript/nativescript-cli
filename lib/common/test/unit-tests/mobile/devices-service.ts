@@ -207,6 +207,7 @@ function createTestInjector(): IInjector {
 		public async startLookingForDevices(): Promise<void> {}
 	}
 	testInjector.register("windowsDeviceDiscovery", WindowsDeviceDiscoveryStub);
+	testInjector.register("linuxDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("staticConfig", { CLIENT_NAME: "unit-tests" });
 	testInjector.register("devicePlatformsConstants", DevicePlatformsConstants);
 	testInjector.register("androidEmulatorServices", AndroidEmulatorServices);
@@ -231,6 +232,8 @@ function createTestInjector(): IInjector {
 			),
 		isWindowsPlatform: (platform: string) =>
 			!!(platform && platform.toLowerCase() === "windows"),
+		isLinuxPlatform: (platform: string) =>
+			!!(platform && platform.toLowerCase() === "linux"),
 	});
 
 	testInjector.register("deviceLogProvider", {
