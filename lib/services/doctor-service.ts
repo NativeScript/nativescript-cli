@@ -461,8 +461,72 @@ export class DoctorServiceImpl implements DoctorService {
 		);
 
 		const infos = infosFromCache || (await doctor.getInfos(sysInfoConfig));
+		const xcodeInfos = await this.getXcodeFirstLaunchInfos(sysInfoConfig);
 
-		return infos;
+		return infos.concat(xcodeInfos);
+	}
+
+	private async getXcodeFirstLaunchInfos(
+		sysInfoConfig?: NativeScriptDoctor.ISysInfoConfig,
+	): Promise<NativeScriptDoctor.IInfo[]> {
+		if (!this.$hostInfo.isDarwin) {
+			return [];
+		}
+
+		if (
+			sysInfoConfig &&
+			sysInfoConfig.platform &&
+			sysInfoConfig.platform.toLowerCase() !==
+				constants.IOS_PLATFORM_NAME.toLowerCase()
+		) {
+			return [];
+		}
+
+		let xcodeVersionResult: ISpawnResult;
+		try {
+			xcodeVersionResult = await this.$childProcess.trySpawnFromCloseEvent(
+				"xcodebuild",
+				["-version"],
+				{},
+				{ throwError: false },
+			);
+		} catch (err) {
+			this.$logger.trace(
+				"Unable to check if Xcode is installed. Error is",
+				err,
+			);
+			return [];
+		}
+
+		if (!xcodeVersionResult || xcodeVersionResult.exitCode !== 0) {
+			return [];
+		}
+
+		const firstLaunchStatusResult = await this.$childProcess.trySpawnFromCloseEvent(
+			"xcodebuild",
+			["-checkFirstLaunchStatus"],
+			{},
+			{ throwError: false },
+		);
+
+		if (firstLaunchStatusResult.exitCode !== 0) {
+			return [
+				{
+					message:
+						"Xcode needs to download additional components and support files.",
+					additionalInformation:
+						"Xcode has not completed its first launch for the installed version." +
+						EOL +
+						"Open Xcode and let it download the required components, then run `ns doctor`." +
+						EOL +
+						"You can also run `xcodebuild -runFirstLaunch`.",
+					platforms: [constants.IOS_PLATFORM_NAME],
+					type: constants.WARNING_TYPE_NAME,
+				},
+			];
+		}
+
+		return [];
 	}
 }
 injector.register("doctorService", DoctorServiceImpl);
