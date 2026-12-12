@@ -226,7 +226,7 @@ describe("WindowsProjectService native sources", () => {
 			);
 
 			injector.register("pluginsService", {
-				getAllInstalledPlugins: async () => [kept, scoped],
+				getAllProductionPlugins: () => [kept, scoped],
 			});
 			await service.prepareProject(projectData, {});
 
@@ -244,6 +244,28 @@ describe("WindowsProjectService native sources", () => {
 				"utf8",
 			);
 			assert.include(aggregate, "kept-plugin\\plugin.props");
+		});
+
+		it("imports plugins that only other plugins depend on, once each", async () => {
+			const direct = plugin("@acme/canvas", { "plugin.props": "<Project />" });
+			const nested = plugin("@acme/fonts", { "plugin.props": "<Project />" });
+
+			injector.register("pluginsService", {
+				getAllProductionPlugins: () => [direct, nested, { ...nested }],
+			});
+			await service.prepareProject(projectData, {});
+
+			const plugins = path.join(appProjectDir, "plugins");
+			const aggregate = fs.readFileSync(
+				path.join(plugins, "Plugins.props"),
+				"utf8",
+			);
+			assert.include(aggregate, "@acme\\canvas\\plugin.props");
+			assert.equal(aggregate.split("@acme\\fonts\\plugin.props").length - 1, 2);
+			const installed = JSON.parse(
+				fs.readFileSync(path.join(plugins, "installed.json"), "utf8"),
+			);
+			assert.hasAllKeys(installed, ["@acme/canvas", "@acme/fonts"]);
 		});
 	});
 });

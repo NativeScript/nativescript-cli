@@ -4,6 +4,7 @@ import * as constants from "../constants";
 import { Configurations } from "../common/constants";
 import * as projectServiceBaseLib from "./platform-project-service-base";
 import * as fs from "fs";
+import * as _ from "lodash";
 import {
 	IPlatformData,
 	IValidBuildOutputData,
@@ -771,9 +772,16 @@ export class WindowsProjectService
 			this.$fs.ensureDirectoryExists(pluginsDir);
 		}
 
-		// Discover installed plugins and stage their native artifacts
-		const installedPlugins =
-			await pluginsService.getAllInstalledPlugins(projectData);
+		// Every production plugin, including plugins that only other plugins depend on (e.g.
+		// @nativescript/font-manager under @nativescript/canvas), the same set node-modules-builder
+		// stages. A plugin nested at several versions is staged once.
+		const installedPlugins: IPluginData[] = _.uniqBy(
+			pluginsService.getAllProductionPlugins(
+				projectData,
+				platformData.platformNameLowerCase,
+			),
+			(p: IPluginData) => p.name,
+		);
 		const manifest: any = {};
 		const stagedPlugins: Array<{ name: string }> = [];
 
