@@ -592,12 +592,6 @@ injector.require(
 injector.require("messages", "./common/messages/messages");
 
 registerBuiltInCommand<
-	typeof import("./commands/post-install").PostInstallCliCommand
->(
-	"post-install-cli",
-	() => require("./commands/post-install").PostInstallCliCommand,
-);
-registerBuiltInCommand<
 	typeof import("./commands/migrate").migrateCommandDefinition
 >("migrate", () => require("./commands/migrate").migrateCommandDefinition);
 registerBuiltInCommand<typeof import("./commands/update").UpdateCommand>(

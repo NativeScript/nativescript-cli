@@ -1,4 +1,7 @@
+import { createHash } from "crypto";
+import * as fs from "fs";
 import * as path from "path";
+import { pathToFileURL } from "url";
 import { EOL } from "os";
 import { marked } from "marked";
 import { CommandsDelimiters } from "../constants";
@@ -7,6 +10,7 @@ import {
 	IErrors,
 	IFileSystem,
 	IMicroTemplateService,
+	ISettingsService,
 } from "../declarations";
 import { IInjector } from "../definitions/yok";
 import { injector } from "../yok";
@@ -43,7 +47,67 @@ export class HelpService implements IHelpService {
 	}
 
 	private pathToManPages: string;
-	private pathToHtmlPages: string;
+	private _pathToHtmlPages: string;
+	/**
+	 * The pages are generated on first use and depend on the host OS, so they
+	 * can't ship prebuilt. A global install into a root-owned prefix can't be
+	 * written by the user running `ns help`, so they go to the profile dir,
+	 * in a folder per install: the pages link to stylesheets and images inside
+	 * the install they were generated from.
+	 */
+	private get pathToHtmlPages(): string {
+		if (!this._pathToHtmlPages) {
+			const installDir = this.$staticConfig.HTML_PAGES_DIR;
+			const installId = createHash("sha1")
+				.update(path.resolve(installDir))
+				.digest("hex")
+				.slice(0, 8);
+			this._pathToHtmlPages = HelpService.canWriteTo(installDir)
+				? installDir
+				: path.join(
+						this.$injector
+							.resolve<ISettingsService>("settingsService")
+							.getProfileDir(),
+						"help",
+						`${this.$staticConfig.version}-${installId}`,
+						"html",
+					);
+		}
+
+		return this._pathToHtmlPages;
+	}
+
+	/**
+	 * A URL from a generated page to `target`. Path segments are percent-encoded,
+	 * since a `#`, `?` or `%` in an install path would otherwise change what
+	 * the link points to.
+	 * Across Windows drives there is no relative path, so it is a file URL.
+	 */
+	public static linkFrom(
+		fromDir: string,
+		target: string,
+		pathApi: path.PlatformPath = path,
+	): string {
+		const relative = pathApi.relative(fromDir, target);
+		return pathApi.isAbsolute(relative)
+			? pathToFileURL(target, { windows: pathApi.sep === "\\" }).href
+			: relative.split(pathApi.sep).map(encodeURIComponent).join("/");
+	}
+
+	/**
+	 * A real write, because `access(W_OK)` ignores directory ACLs on Windows.
+	 */
+	private static canWriteTo(dir: string): boolean {
+		const probe = path.join(dir, `.ns-write-test-${process.pid}`);
+		try {
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(probe, "");
+			fs.unlinkSync(probe);
+			return true;
+		} catch {
+			return false;
+		}
+	}
 	private get pathToStylesCss(): string {
 		return path.join(this.$staticConfig.HTML_COMMON_HELPERS_DIR, "styles.css");
 	}
@@ -64,7 +128,7 @@ export class HelpService implements IHelpService {
 
 	private pathToImages = this.$staticConfig.HTML_CLI_HELPERS_DIR;
 	private get pathToIndexHtml(): string {
-		return path.join(this.$staticConfig.HTML_PAGES_DIR, "index.html");
+		return path.join(this.pathToHtmlPages, "index.html");
 	}
 
 	constructor(
@@ -77,7 +141,6 @@ export class HelpService implements IHelpService {
 		private $microTemplateService: IMicroTemplateService,
 		private $opener: IOpener,
 	) {
-		this.pathToHtmlPages = this.$staticConfig.HTML_PAGES_DIR;
 		this.pathToManPages = this.$staticConfig.MAN_PAGES_DIR;
 	}
 
@@ -102,7 +165,7 @@ export class HelpService implements IHelpService {
 
 		this.$fs.ensureDirectoryExists(this.pathToHtmlPages);
 		if (!this.tryOpeningSelectedPage(htmlPage)) {
-			// HTML pages may have been skipped on post-install, lets generate them.
+			// HTML pages are generated on first use.
 			this.$logger.trace(
 				"Required HTML file '%s' is missing. Let's try generating HTML files and see if we'll find it.",
 				htmlPage,
@@ -243,9 +306,11 @@ export class HelpService implements IHelpService {
 		});
 		const htmlText = await marked(outputText);
 
-		const filePath = pathToMdFile
-			.replace(path.basename(pathToMdPages), path.basename(pathToHtmlPages))
-			.replace(mdFileName, htmlFileName);
+		const filePath = path.join(
+			pathToHtmlPages,
+			path.dirname(path.relative(pathToMdPages, pathToMdFile)),
+			htmlFileName,
+		);
 		this.$logger.trace(
 			"HTML file path for '%s' man page is: '%s'.",
 			mdFileName,
@@ -260,15 +325,15 @@ export class HelpService implements IHelpService {
 			.replace(HelpService.HTML_COMMAND_HELP_REGEX, htmlText)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_STYLES_CSS_REGEX,
-				path.relative(path.dirname(filePath), this.pathToStylesCss),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToStylesCss),
 			)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_IMAGES_REGEX,
-				path.relative(path.dirname(filePath), this.pathToImages),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToImages),
 			)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_INDEX_REGEX,
-				path.relative(path.dirname(filePath), this.pathToIndexHtml),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToIndexHtml),
 			);
 
 		if (extensionName) {

@@ -237,7 +237,6 @@ export const BUNDLETOOL_SHA256 =
 export const BUNDLETOOL_RELEASES_URL =
 	"https://github.com/google/bundletool/releases/download";
 export const BUNDLETOOL_PATH_ENV_VAR = "NS_BUNDLETOOL_PATH";
-export const POST_INSTALL_COMMAND_NAME = "post-install-cli";
 const ANDROID_SIGNING_REQUIRED_MESSAGE =
 	"you need to specify all --key-store-* options.";
 export const ANDROID_RELEASE_BUILD_ERROR_MESSAGE = `When producing a release build, ${ANDROID_SIGNING_REQUIRED_MESSAGE}`;
@@ -290,7 +289,6 @@ export const enum TrackActionNames {
 	Options = "Options",
 	AcceptTracking = "Accept Tracking",
 	Performance = "Performance",
-	UninstallCLI = "Uninstall CLI",
 	UsingRuntimeVersion = "Using Runtime Version",
 	AddPlatform = "Add Platform",
 	UsingKotlin = "Using Kotlin",
