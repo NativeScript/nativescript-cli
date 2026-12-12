@@ -502,46 +502,31 @@ export class DoctorServiceImpl implements DoctorService {
 			return [];
 		}
 
-		let firstLaunchStatusResult: ISpawnResult;
-		let firstLaunchStatusCheckFailed = false;
-		try {
-			firstLaunchStatusResult = await this.$childProcess.trySpawnFromCloseEvent(
-				"xcodebuild",
-				["-checkFirstLaunchStatus"],
-				{},
-				{ throwError: false },
-			);
-		} catch (err) {
-			firstLaunchStatusCheckFailed = true;
-			this.$logger.trace("Xcode first launch check failed. Error is", err);
+		const firstLaunchStatusResult = await this.$childProcess.trySpawnFromCloseEvent(
+			"xcodebuild",
+			["-checkFirstLaunchStatus"],
+			{},
+			{ throwError: false },
+		);
+
+		if (firstLaunchStatusResult.exitCode !== 0) {
+			return [
+				{
+					message:
+						"Xcode needs to download additional components and support files.",
+					additionalInformation:
+						"Xcode has not completed its first launch for the installed version." +
+						EOL +
+						"Open Xcode and let it download the required components, then run `ns doctor`." +
+						EOL +
+						"You can also run `xcodebuild -runFirstLaunch`.",
+					platforms: [constants.IOS_PLATFORM_NAME],
+					type: constants.WARNING_TYPE_NAME,
+				},
+			];
 		}
 
-		if (
-			!firstLaunchStatusCheckFailed &&
-			firstLaunchStatusResult &&
-			firstLaunchStatusResult.exitCode === 0
-		) {
-			return [];
-		}
-
-		if (!firstLaunchStatusCheckFailed && !firstLaunchStatusResult) {
-			return [];
-		}
-
-		return [
-			{
-				message:
-					"WARNING: Xcode needs to download additional components and support files.",
-				additionalInformation:
-					"Xcode has not completed its first launch for the installed version." +
-					EOL +
-					"Open Xcode and let it download the required components, then run `tns doctor`." +
-					EOL +
-					"You can also run `xcodebuild -runFirstLaunch`.",
-				platforms: [constants.IOS_PLATFORM_NAME],
-				type: constants.WARNING_TYPE_NAME,
-			},
-		];
+		return [];
 	}
 }
 injector.register("doctorService", DoctorServiceImpl);

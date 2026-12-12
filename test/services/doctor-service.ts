@@ -687,7 +687,7 @@ const Observable = require("tns-core-modules-widgets/data/observable").Observabl
 			);
 			assert.include(logger.output, "support files");
 			assert.include(logger.output, "Open Xcode");
-			assert.include(logger.output, "tns doctor");
+			assert.include(logger.output, "ns doctor");
 			assert.include(logger.output, "xcodebuild -runFirstLaunch");
 		});
 
