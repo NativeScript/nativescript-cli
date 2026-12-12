@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { pathToFileURL } from "url";
 import { EOL } from "os";
 import { marked } from "marked";
 import { CommandsDelimiters } from "../constants";
@@ -74,6 +75,21 @@ export class HelpService implements IHelpService {
 		}
 
 		return this._pathToHtmlPages;
+	}
+
+	/**
+	 * A link from a generated page to `target`. Across Windows drives there is
+	 * no relative path, and a bare `D:\…` in a link is read as a URL scheme.
+	 */
+	public static linkFrom(
+		fromDir: string,
+		target: string,
+		pathApi: path.PlatformPath = path,
+	): string {
+		const relative = pathApi.relative(fromDir, target);
+		return pathApi.isAbsolute(relative)
+			? pathToFileURL(target, { windows: pathApi.sep === "\\" }).href
+			: relative;
 	}
 
 	/**
@@ -307,15 +323,15 @@ export class HelpService implements IHelpService {
 			.replace(HelpService.HTML_COMMAND_HELP_REGEX, htmlText)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_STYLES_CSS_REGEX,
-				path.relative(path.dirname(filePath), this.pathToStylesCss),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToStylesCss),
 			)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_IMAGES_REGEX,
-				path.relative(path.dirname(filePath), this.pathToImages),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToImages),
 			)
 			.replace(
 				HelpService.RELATIVE_PATH_TO_INDEX_REGEX,
-				path.relative(path.dirname(filePath), this.pathToIndexHtml),
+				HelpService.linkFrom(path.dirname(filePath), this.pathToIndexHtml),
 			);
 
 		if (extensionName) {

@@ -5,7 +5,7 @@ import { assert } from "chai";
 import { EOL } from "os";
 import * as _ from "lodash";
 import { Yok } from "../../../yok";
-import { join } from "path";
+import { join, posix, win32 } from "path";
 import { chmodSync, mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { IInjector } from "../../../definitions/yok";
@@ -608,6 +608,38 @@ and another one`,
 
 				await assertData(3, extensionsData);
 			});
+		});
+	});
+
+	describe("linkFrom", () => {
+		it("links relatively on the same drive", () => {
+			assert.equal(
+				HelpService.linkFrom(
+					"C:\\Users\\me\\help\\html\\general",
+					"C:\\cli\\helpers\\styles.css",
+					win32,
+				),
+				"..\\..\\..\\..\\..\\cli\\helpers\\styles.css",
+			);
+			assert.equal(
+				HelpService.linkFrom(
+					"/cli/docs/html/general",
+					"/cli/helpers/styles.css",
+					posix,
+				),
+				"../../../helpers/styles.css",
+			);
+		});
+
+		it("links with a file URL across Windows drives", () => {
+			assert.equal(
+				HelpService.linkFrom(
+					"C:\\Users\\me\\help\\html\\general",
+					"D:\\cli\\helpers\\styles.css",
+					win32,
+				),
+				"file:///D:/cli/helpers/styles.css",
+			);
 		});
 	});
 
