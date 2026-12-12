@@ -8,19 +8,32 @@ interface ITestState {
 	settings: Record<string, unknown>;
 	autoCompletionEnabled: boolean;
 	commandsRun: string[];
-	options: { json?: boolean };
+	commandsExecuted: string[];
+	options: { json?: boolean; help?: boolean; argv?: { _: string[] } };
 }
 
 const createDispatcher = (
 	state: ITestState,
 ): { dispatcher: CommandDispatcher; injector: IInjector } => {
 	const injector = new Yok();
-	injector.register("logger", { trace: (): void => undefined });
+	injector.register("logger", {
+		trace: (): void => undefined,
+		getLevel: (): string => "INFO",
+	});
 	injector.register("injector", injector);
-	injector.register("cancellation", {});
+	injector.register("cancellation", {
+		begin: async (): Promise<void> => undefined,
+	});
+	injector.register("hooksService", {
+		executeBeforeHooks: async (): Promise<void> => undefined,
+		executeAfterHooks: async (): Promise<void> => undefined,
+	});
 	injector.register("commandsService", {
 		runCommand: async (name: string): Promise<void> => {
 			state.commandsRun.push(name);
+		},
+		tryExecuteCommand: async (name: string, args: string[]): Promise<void> => {
+			state.commandsExecuted.push([name, ...args].join(" "));
 		},
 	});
 	injector.register("staticConfig", {});
@@ -57,6 +70,7 @@ describe("autocompletion offer on first run", () => {
 			settings: {},
 			autoCompletionEnabled: false,
 			commandsRun: [],
+			commandsExecuted: [],
 			options: {},
 		};
 		setIsInteractive(() => true);
@@ -110,6 +124,32 @@ describe("autocompletion offer on first run", () => {
 			assert.deepStrictEqual(state.settings, {});
 		});
 	}
+
+	for (const { argv, help } of [
+		{ argv: ["autocomplete"], help: true },
+		{ argv: ["dev-generate-help"], help: true },
+		{ argv: ["autocomplete", "?"], help: false },
+		{ argv: ["help", "autocomplete"], help: false },
+	]) {
+		it(`does not offer for 'ns ${argv.join(" ")}${help ? " --help" : ""}'`, async () => {
+			state.options.argv = { _: argv };
+			state.options.help = help;
+			const { dispatcher } = createDispatcher(state);
+			await dispatcher.dispatchCommand();
+			assert.deepStrictEqual(state.commandsRun, []);
+			assert.deepStrictEqual(state.settings, {});
+			assert.strictEqual(state.commandsExecuted.length, 1);
+			assert.match(state.commandsExecuted[0], /^help /);
+		});
+	}
+
+	it("offers when dispatching an ordinary command", async () => {
+		state.options.argv = { _: ["create"] };
+		const { dispatcher } = createDispatcher(state);
+		await dispatcher.dispatchCommand();
+		assert.deepStrictEqual(state.commandsRun, ["autocomplete"]);
+		assert.deepStrictEqual(state.commandsExecuted, ["create"]);
+	});
 
 	it("lets the command run when the offer fails", async () => {
 		const { dispatcher, injector } = createDispatcher(state);

@@ -6,6 +6,8 @@ import { EOL } from "os";
 import * as _ from "lodash";
 import { Yok } from "../../../yok";
 import { join } from "path";
+import { chmodSync, mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
 import { IInjector } from "../../../definitions/yok";
 import {
 	IExtensionData,
@@ -201,7 +203,7 @@ and another one`,
 				commandArguments: [],
 			});
 			assert.isTrue(
-				injector.resolve("logger").output.indexOf("bla woot bla") >= 0
+				injector.resolve("logger").output.indexOf("bla woot bla") >= 0,
 			);
 		});
 
@@ -526,15 +528,14 @@ and another one`,
 		describe("extensions tests", () => {
 			const assertData = async (
 				expectedEnumerateFilesInDirectorySyncCalledCounter: number,
-				extensionsData?: IExtensionData[]
+				extensionsData?: IExtensionData[],
 			): Promise<void> => {
 				const injector = createTestInjector({
 					isProjectTypeResult: false,
 					isPlatformResult: true,
 				});
-				const $staticConfig = injector.resolve<Config.IStaticConfig>(
-					"staticConfig"
-				);
+				const $staticConfig =
+					injector.resolve<Config.IStaticConfig>("staticConfig");
 				$staticConfig.MAN_PAGES_DIR = "man_pages_dir";
 				$staticConfig.HTML_PAGES_DIR = "html_pages_dir";
 				$staticConfig.CLIENT_NAME = "client name";
@@ -558,7 +559,7 @@ and another one`,
 				});
 
 				const $extensibilityService = injector.resolve<IExtensibilityService>(
-					"extensibilityService"
+					"extensibilityService",
 				);
 				extensionsData = extensionsData || [];
 				extensionsData.push({
@@ -568,8 +569,8 @@ and another one`,
 					pathToExtension: "extension3path",
 				});
 
-				$extensibilityService.getInstalledExtensionsData = (): IExtensionData[] =>
-					extensionsData;
+				$extensibilityService.getInstalledExtensionsData =
+					(): IExtensionData[] => extensionsData;
 
 				const helpService = injector.resolve<IHelpService>("helpService");
 				await helpService.showCommandLineHelp({
@@ -582,7 +583,7 @@ and another one`,
 				assert.equal(
 					enumerateFilesInDirectorySyncCalledCounter,
 					expectedEnumerateFilesInDirectorySyncCalledCounter,
-					`The enumerateFilesInDirectorySync method must be called exactly ${enumerateFilesInDirectorySyncCalledCounter} times.`
+					`The enumerateFilesInDirectorySync method must be called exactly ${enumerateFilesInDirectorySyncCalledCounter} times.`,
 				);
 			};
 
@@ -607,6 +608,75 @@ and another one`,
 
 				await assertData(3, extensionsData);
 			});
+		});
+	});
+
+	describe("generateHtmlPages", () => {
+		const tempDirs: string[] = [];
+		const makeTempDir = (): string => {
+			const dir = mkdtempSync(join(tmpdir(), "ns-help-"));
+			tempDirs.push(dir);
+			return dir;
+		};
+
+		afterEach(() => {
+			for (const dir of tempDirs.splice(0)) {
+				chmodSync(dir, 0o755);
+				rmSync(dir, { recursive: true, force: true });
+			}
+		});
+
+		const generate = async (htmlPagesDir: string): Promise<string[]> => {
+			const injector = createTestInjector();
+			const $staticConfig =
+				injector.resolve<Config.IStaticConfig>("staticConfig");
+			$staticConfig.MAN_PAGES_DIR = join("cli", "docs", "man_pages");
+			$staticConfig.HTML_PAGES_DIR = htmlPagesDir;
+			$staticConfig.HTML_COMMON_HELPERS_DIR = join("cli", "helpers");
+			$staticConfig.HTML_CLI_HELPERS_DIR = join("cli", "images");
+			$staticConfig.version = "9.9.9";
+			injector.register("settingsService", {
+				getProfileDir: (): string => join("home", ".nativescript-cli"),
+			});
+			const written: string[] = [];
+			injector.register("fs", {
+				enumerateFilesInDirectorySync: (): string[] => [
+					join("cli", "docs", "man_pages", "general", "run.md"),
+				],
+				readText: (): string => "<a href='@RELATIVE_PATH_TO_INDEX@'></a>",
+				writeFile: (filePath: string, content: string): void => {
+					written.push(filePath, content);
+				},
+			});
+			await injector.resolve<IHelpService>("helpService").generateHtmlPages();
+			return written;
+		};
+
+		it("writes next to the man pages when the install dir is writable", async () => {
+			const htmlPagesDir = join(makeTempDir(), "docs", "html");
+			const [filePath, content] = await generate(htmlPagesDir);
+			assert.equal(filePath, join(htmlPagesDir, "general", "run.html"));
+			assert.include(content, `href='${join("..", "index.html")}'`);
+		});
+
+		it("writes to the profile dir when the install dir is read-only", async function () {
+			if (process.getuid?.() === 0) {
+				this.skip();
+			}
+			const installDir = makeTempDir();
+			chmodSync(installDir, 0o555);
+			const [filePath, content] = await generate(
+				join(installDir, "docs", "html"),
+			);
+			const profileHtmlDir = join(
+				"home",
+				".nativescript-cli",
+				"help",
+				"9.9.9",
+				"html",
+			);
+			assert.equal(filePath, join(profileHtmlDir, "general", "run.html"));
+			assert.include(content, `href='${join("..", "index.html")}'`);
 		});
 	});
 });

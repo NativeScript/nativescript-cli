@@ -74,7 +74,7 @@ export class CommandDispatcher implements ICommandDispatcher {
 
 		await this.$cancellation.begin("cli");
 
-		await this.offerAutoCompletionOnce(commandName);
+		await this.offerAutoCompletionOnce(commandName, commandArguments);
 
 		await this.$commandsService.tryExecuteCommand(
 			commandName,
@@ -87,12 +87,22 @@ export class CommandDispatcher implements ICommandDispatcher {
 	 * so the shell-completion offer happens on the first interactive command
 	 * instead, and is recorded so it is never repeated.
 	 */
-	private async offerAutoCompletionOnce(commandName: string): Promise<void> {
+	private async offerAutoCompletionOnce(
+		commandName: string,
+		commandArguments: string[] = [],
+	): Promise<void> {
+		// `ns <command> --help` and `ns help <command>` both arrive as "help",
+		// with the command they ask about as the first argument.
+		const requestedCommandName =
+			commandName === "help" && commandArguments.length
+				? `${commandArguments[0]}`
+				: commandName;
 		if (
 			!isInteractive() ||
 			this.$options.json ||
-			commandName.startsWith("autocomplete") ||
-			commandName.startsWith("dev-")
+			[commandName, requestedCommandName].some(
+				(name) => name.startsWith("autocomplete") || name.startsWith("dev-"),
+			)
 		) {
 			return;
 		}

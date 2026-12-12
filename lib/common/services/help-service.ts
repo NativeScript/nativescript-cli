@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as path from "path";
 import { EOL } from "os";
 import { marked } from "marked";
@@ -7,6 +8,7 @@ import {
 	IErrors,
 	IFileSystem,
 	IMicroTemplateService,
+	ISettingsService,
 } from "../declarations";
 import { IInjector } from "../definitions/yok";
 import { injector } from "../yok";
@@ -43,7 +45,43 @@ export class HelpService implements IHelpService {
 	}
 
 	private pathToManPages: string;
-	private pathToHtmlPages: string;
+	private _pathToHtmlPages: string;
+	/**
+	 * The pages are generated on first use and depend on the host OS, so they
+	 * can't ship prebuilt. A global install into a root-owned prefix can't be
+	 * written by the user running `ns help`, so they go to the profile dir.
+	 */
+	private get pathToHtmlPages(): string {
+		if (!this._pathToHtmlPages) {
+			const installDir = this.$staticConfig.HTML_PAGES_DIR;
+			this._pathToHtmlPages = HelpService.canCreateOrWrite(installDir)
+				? installDir
+				: path.join(
+						this.$injector
+							.resolve<ISettingsService>("settingsService")
+							.getProfileDir(),
+						"help",
+						this.$staticConfig.version,
+						"html",
+					);
+		}
+
+		return this._pathToHtmlPages;
+	}
+
+	private static canCreateOrWrite(dir: string): boolean {
+		let existing = path.resolve(dir);
+		while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
+			existing = path.dirname(existing);
+		}
+
+		try {
+			fs.accessSync(existing, fs.constants.W_OK);
+			return true;
+		} catch {
+			return false;
+		}
+	}
 	private get pathToStylesCss(): string {
 		return path.join(this.$staticConfig.HTML_COMMON_HELPERS_DIR, "styles.css");
 	}
@@ -64,7 +102,7 @@ export class HelpService implements IHelpService {
 
 	private pathToImages = this.$staticConfig.HTML_CLI_HELPERS_DIR;
 	private get pathToIndexHtml(): string {
-		return path.join(this.$staticConfig.HTML_PAGES_DIR, "index.html");
+		return path.join(this.pathToHtmlPages, "index.html");
 	}
 
 	constructor(
@@ -77,7 +115,6 @@ export class HelpService implements IHelpService {
 		private $microTemplateService: IMicroTemplateService,
 		private $opener: IOpener,
 	) {
-		this.pathToHtmlPages = this.$staticConfig.HTML_PAGES_DIR;
 		this.pathToManPages = this.$staticConfig.MAN_PAGES_DIR;
 	}
 
@@ -243,9 +280,11 @@ export class HelpService implements IHelpService {
 		});
 		const htmlText = await marked(outputText);
 
-		const filePath = pathToMdFile
-			.replace(path.basename(pathToMdPages), path.basename(pathToHtmlPages))
-			.replace(mdFileName, htmlFileName);
+		const filePath = path.join(
+			pathToHtmlPages,
+			path.dirname(path.relative(pathToMdPages, pathToMdFile)),
+			htmlFileName,
+		);
 		this.$logger.trace(
 			"HTML file path for '%s' man page is: '%s'.",
 			mdFileName,
