@@ -644,6 +644,193 @@ describe("BundlerCompilerService", () => {
 				platform: "ios",
 			});
 		});
+
+		describe("Vite watch build status", () => {
+			const initialStatus =
+				"The Vite build failed, so the app was not built or launched. Fix the errors and save; the run continues on the next clean build. Changes to .d.ts or tsconfig files may need a restart.";
+			const incrementalStatus =
+				"The Vite rebuild failed; the app keeps the last good build. Fix the errors and save.";
+			const platformData = <any>{
+				platformNameLowerCase: "ios",
+				appDestinationDirectoryPath: "/platform/app",
+			};
+			const projectData = <any>{
+				projectDir: "/project",
+				bundler: "vite",
+				bundlerConfigPath: "/project/vite.config.ts",
+			};
+			const ciEnvKeys = ["CI", "JENKINS_HOME"];
+			let savedCiEnv: Record<string, string | undefined>;
+			let childProcess: FakeChildProcess;
+			let logs: { level: string; message: string }[];
+			let settled: string;
+
+			const buildError = (
+				buildType: "initial" | "incremental",
+				message = "src/app.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+			) => ({ type: "nativescript:build-error", buildType, message });
+
+			const compile = (bundler = "vite") => {
+				(<any>bundlerCompilerService).getBundler = () => bundler;
+				const compilation = bundlerCompilerService.compileWithWatch(
+					platformData,
+					{ ...projectData, bundler },
+					<any>{ hmr: false },
+				);
+				compilation.then(
+					() => (settled = "resolved"),
+					() => (settled = "rejected"),
+				);
+				return compilation;
+			};
+
+			const logsAt = (level: string) =>
+				logs.filter((l) => l.level === level).map((l) => l.message);
+
+			beforeEach(() => {
+				savedCiEnv = {};
+				for (const key of ciEnvKeys) {
+					savedCiEnv[key] = process.env[key];
+					delete process.env[key];
+				}
+
+				logs = [];
+				settled = null;
+				const logger = testInjector.resolve("logger");
+				for (const level of ["info", "warn", "error"]) {
+					logger[level] = (message: string) => logs.push({ level, message });
+				}
+
+				childProcess = fakeChildProcess(77);
+				testInjector.resolve("options").hostProjectModuleName = "app";
+				(<any>bundlerCompilerService).copyViteBundleToNative = () => ({});
+				(<any>bundlerCompilerService).startBundleProcess = async () => {
+					(<any>bundlerCompilerService).bundlerProcesses.ios = childProcess;
+					return childProcess;
+				};
+			});
+
+			afterEach(() => {
+				for (const key of ciEnvKeys) {
+					if (savedCiEnv[key] === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = savedCiEnv[key];
+					}
+				}
+			});
+
+			it("logs the error and says the app was not launched", async () => {
+				compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+
+				assert.deepStrictEqual(logsAt("error"), [
+					"src/app.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+				]);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus]);
+				assert.isNull(settled);
+				assert.deepStrictEqual(childProcess.killSignals, []);
+			});
+
+			it("continues the run on the next clean build", async () => {
+				const compilation = compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				childProcess.emit("message", buildError("incremental"));
+				childProcess.emit("message", {
+					emittedFiles: ["bundle.mjs"],
+					buildType: "incremental",
+					hash: "hash-1",
+				});
+
+				assert.strictEqual(await compilation, <any>childProcess);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus, initialStatus]);
+			});
+
+			it("says the app keeps the last good build when a rebuild fails", async () => {
+				const compilation = compile();
+				await flush();
+				childProcess.emit("message", {
+					emittedFiles: ["bundle.mjs"],
+					buildType: "initial",
+					hash: "hash-1",
+				});
+				await compilation;
+
+				childProcess.emit("message", buildError("incremental"));
+
+				assert.lengthOf(logsAt("error"), 1);
+				assert.deepStrictEqual(logsAt("warn"), [incrementalStatus]);
+			});
+
+			it("logs only the status when the message carries no text", async () => {
+				compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial", ""));
+				await flush();
+
+				assert.deepStrictEqual(logsAt("error"), []);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus]);
+			});
+
+			it("fails the run and stops the watcher on CI", async () => {
+				process.env.CI = "true";
+				const compilation = compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+				assert.deepStrictEqual(childProcess.killSignals, ["SIGINT"]);
+				childProcess.emit("close", 0);
+				await flush();
+
+				await assert.isRejected(
+					compilation,
+					"The Vite build failed, so the app was not built or launched.",
+				);
+				assert.lengthOf(logsAt("error"), 1);
+				assert.deepStrictEqual(logsAt("warn"), []);
+				assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+			});
+
+			it("is ignored for webpack", async () => {
+				compile("webpack");
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+
+				assert.deepStrictEqual(logs, []);
+				assert.isNull(settled);
+			});
+
+			it("says once that the first build is still running", async () => {
+				(<any>bundlerCompilerService).viteFirstBuildNoticeMs = 1;
+				compile();
+				await flush();
+				await new Promise((resolve) => setTimeout(resolve, 20));
+
+				assert.deepStrictEqual(logsAt("info"), [
+					"Still waiting for the first Vite build...",
+				]);
+			});
+
+			it("does not say the first build is still running after it failed", async () => {
+				(<any>bundlerCompilerService).viteFirstBuildNoticeMs = 10;
+				compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await new Promise((resolve) => setTimeout(resolve, 30));
+
+				assert.deepStrictEqual(logsAt("info"), []);
+			});
+		});
 	});
 
 	describe("compileWithoutWatch", () => {

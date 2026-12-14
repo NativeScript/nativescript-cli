@@ -43,6 +43,7 @@ import {
 	resolvePackageJSONPath,
 } from "../../helpers/package-path-helper";
 import { commandShortcutsOwnTerminal } from "../key-shortcuts";
+import { isCIEnvironment } from "../../common/helpers";
 
 // todo: move out of here
 interface IBundlerMessage<T = any> {
@@ -85,6 +86,29 @@ function isViteBuildMessage(message: unknown): message is IBundlerEmitMessage {
 	);
 }
 
+/**
+ * IPC message `vite build --watch` (`@nativescript/vite`) sends when a watch
+ * build fails. The watcher stays alive and sends no `emittedFiles` for that
+ * build.
+ */
+const VITE_BUILD_ERROR_MESSAGE_TYPE = "nativescript:build-error";
+
+interface IViteBuildErrorMessage {
+	type: typeof VITE_BUILD_ERROR_MESSAGE_TYPE;
+	buildType?: "initial" | "incremental";
+	message?: string;
+}
+
+function isViteBuildErrorMessage(
+	message: unknown,
+): message is IViteBuildErrorMessage {
+	return (
+		!!message &&
+		typeof message === "object" &&
+		(message as { type?: unknown }).type === VITE_BUILD_ERROR_MESSAGE_TYPE
+	);
+}
+
 interface ViteDevServerHooks {
 	singleProcess?: boolean;
 	/** Runs right after the spawn, before any event of the child can arrive. */
@@ -111,6 +135,8 @@ export class BundlerCompilerService
 	}> = {};
 	/** Restart requests within this window collapse into one restart. */
 	private appRestartDebounceMs = 300;
+	/** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
+	private viteFirstBuildNoticeMs = 60_000;
 	private expectedHashes: IStringDictionary = {};
 
 	constructor(
@@ -217,6 +243,17 @@ export class BundlerCompilerService
 				// Handle Vite differently from webpack
 				const isVite = this.getBundler() === "vite";
 
+				let firstBuildNotice: NodeJS.Timeout;
+				if (isVite) {
+					firstBuildNotice = setTimeout(
+						() =>
+							this.$logger.info("Still waiting for the first Vite build..."),
+						this.viteFirstBuildNoticeMs,
+					);
+					firstBuildNotice.unref?.();
+				}
+				const cancelFirstBuildNotice = () => clearTimeout(firstBuildNotice);
+
 				childProcess.stdout.on("data", function (data) {
 					process.stdout.write(data);
 				});
@@ -231,6 +268,17 @@ export class BundlerCompilerService
 				childProcess.on("message", (message: string | IBundlerEmitMessage) => {
 					this.$logger.trace(`Message from ${projectData.bundler}`, message);
 
+					if (isVite && isViteBuildErrorMessage(message)) {
+						cancelFirstBuildNotice();
+						this.handleViteBuildError(
+							message,
+							platformData.platformNameLowerCase,
+							isFirstBundlerWatchCompilation,
+							reject,
+						);
+						return;
+					}
+
 					// Handle Vite messages
 					if (
 						isVite &&
@@ -238,6 +286,7 @@ export class BundlerCompilerService
 						(message as IBundlerEmitMessage).emittedFiles
 					) {
 						message = message as IBundlerEmitMessage;
+						cancelFirstBuildNotice();
 						if (debugLog) {
 							console.log("Received Vite IPC message:", message);
 						}
@@ -379,6 +428,7 @@ export class BundlerCompilerService
 				});
 
 				childProcess.on("error", (err) => {
+					cancelFirstBuildNotice();
 					this.$logger.trace(
 						`Unable to start ${projectData.bundler} process in watch mode. Error is: ${err}`,
 					);
@@ -390,6 +440,7 @@ export class BundlerCompilerService
 				});
 
 				childProcess.on("close", async (arg: any) => {
+					cancelFirstBuildNotice();
 					const exitCode = typeof arg === "number" ? arg : arg && arg.code;
 					this.$logger.trace(
 						`${capitalizeFirstLetter(projectData.bundler)} process exited with code ${exitCode} when we expected it to be long living with watch.`,
@@ -488,6 +539,50 @@ export class BundlerCompilerService
 			console.log("Emitting BUNDLER_COMPILATION_COMPLETE for full build.");
 		}
 		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
+	}
+
+	/**
+	 * `beforeFirstBuild` comes from the CLI rather than the message's
+	 * `buildType`: until a build has succeeded there is no last good build,
+	 * even when the watcher reports a failed rebuild as incremental.
+	 *
+	 * A failed first build fails the run only on CI; elsewhere the watcher
+	 * stays up so the next clean build continues the run.
+	 */
+	private handleViteBuildError(
+		message: IViteBuildErrorMessage,
+		platform: string,
+		beforeFirstBuild: boolean,
+		reject: (error: Error) => void,
+	): void {
+		if (typeof message.message === "string" && message.message.trim()) {
+			this.$logger.error(message.message);
+		}
+
+		if (!beforeFirstBuild) {
+			this.$logger.warn(
+				"The Vite rebuild failed; the app keeps the last good build. Fix the errors and save.",
+			);
+			return;
+		}
+
+		if (isCIEnvironment()) {
+			// Rejects before stopping: the watcher's exit would otherwise reject
+			// first with a bare exit code.
+			reject(
+				new Error(
+					"The Vite build failed, so the app was not built or launched.",
+				),
+			);
+			this.stopBundlerForPlatform(platform).catch((err) =>
+				this.$logger.trace(`Failed to stop the Vite watcher: ${err}`),
+			);
+			return;
+		}
+
+		this.$logger.warn(
+			"The Vite build failed, so the app was not built or launched. Fix the errors and save; the run continues on the next clean build. Changes to .d.ts or tsconfig files may need a restart.",
+		);
 	}
 
 	private removeViteFilesFromNative(destDir: string, files: string[]): void {
