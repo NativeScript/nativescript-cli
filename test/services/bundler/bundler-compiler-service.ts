@@ -1,6 +1,7 @@
 import { Yok } from "../../../lib/common/yok";
 import { BundlerCompilerService } from "../../../lib/services/bundler/bundler-compiler-service";
 import { assert } from "chai";
+import * as sinon from "sinon";
 import { EventEmitter } from "events";
 import * as fs from "fs";
 import * as os from "os";
@@ -809,26 +810,43 @@ describe("BundlerCompilerService", () => {
 				assert.isNull(settled);
 			});
 
-			it("says once that the first build is still running", async () => {
-				(<any>bundlerCompilerService).viteFirstBuildNoticeMs = 1;
-				compile();
-				await flush();
-				await new Promise((resolve) => setTimeout(resolve, 20));
+			describe("first build notice", () => {
+				const notice = "Still waiting for the first Vite build...";
+				let clock: sinon.SinonFakeTimers;
 
-				assert.deepStrictEqual(logsAt("info"), [
-					"Still waiting for the first Vite build...",
-				]);
-			});
+				// setImmediate stays real so flush() can drain the compile's setup.
+				beforeEach(() => {
+					clock = sinon.useFakeTimers({
+						toFake: ["setTimeout", "clearTimeout"],
+					});
+				});
 
-			it("does not say the first build is still running after it failed", async () => {
-				(<any>bundlerCompilerService).viteFirstBuildNoticeMs = 10;
-				compile();
-				await flush();
+				afterEach(() => {
+					clock.restore();
+				});
 
-				childProcess.emit("message", buildError("initial"));
-				await new Promise((resolve) => setTimeout(resolve, 30));
+				it("says once that the first build is still running", async () => {
+					compile();
+					await flush();
 
-				assert.deepStrictEqual(logsAt("info"), []);
+					clock.tick(59_999);
+					assert.deepStrictEqual(logsAt("info"), []);
+					clock.tick(1);
+					assert.deepStrictEqual(logsAt("info"), [notice]);
+					clock.tick(60_000);
+					assert.deepStrictEqual(logsAt("info"), [notice]);
+				});
+
+				it("does not say the first build is still running after it failed", async () => {
+					compile();
+					await flush();
+
+					childProcess.emit("message", buildError("initial"));
+					await flush();
+					clock.tick(60_000);
+
+					assert.deepStrictEqual(logsAt("info"), []);
+				});
 			});
 		});
 	});

@@ -93,6 +93,9 @@ function isViteBuildMessage(message: unknown): message is IBundlerEmitMessage {
  */
 const VITE_BUILD_ERROR_MESSAGE_TYPE = "nativescript:build-error";
 
+/** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
+const VITE_FIRST_BUILD_NOTICE_MS = 60_000;
+
 interface IViteBuildErrorMessage {
 	type: typeof VITE_BUILD_ERROR_MESSAGE_TYPE;
 	buildType?: "initial" | "incremental";
@@ -135,8 +138,6 @@ export class BundlerCompilerService
 	}> = {};
 	/** Restart requests within this window collapse into one restart. */
 	private appRestartDebounceMs = 300;
-	/** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
-	private viteFirstBuildNoticeMs = 60_000;
 	private expectedHashes: IStringDictionary = {};
 
 	constructor(
@@ -248,7 +249,7 @@ export class BundlerCompilerService
 					firstBuildNotice = setTimeout(
 						() =>
 							this.$logger.info("Still waiting for the first Vite build..."),
-						this.viteFirstBuildNoticeMs,
+						VITE_FIRST_BUILD_NOTICE_MS,
 					);
 					firstBuildNotice.unref?.();
 				}
