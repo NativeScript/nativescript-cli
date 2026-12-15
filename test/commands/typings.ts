@@ -8,6 +8,7 @@ interface ISpawn {
 	command: string;
 	args: string[];
 	env?: NodeJS.ProcessEnv;
+	cwd?: string;
 }
 
 const projectDir = path.resolve("/project");
@@ -72,9 +73,9 @@ function createCommand(opts: {
 			command: string,
 			args: string[],
 			_event: string,
-			options: { env?: NodeJS.ProcessEnv },
+			options: { env?: NodeJS.ProcessEnv; cwd?: string },
 		) => {
-			spawns.push({ command, args, env: options?.env });
+			spawns.push({ command, args, env: options?.env, cwd: options?.cwd });
 		},
 		trySpawnFromCloseEvent: async () => ({
 			stdout: opts.generatorHelp ?? "",
@@ -97,6 +98,7 @@ describe("typings command", () => {
 
 		assert.lengthOf(spawns, 1);
 		assert.deepEqual(spawns[0].args, ["/cli/bin/ns", "build", "android"]);
+		assert.strictEqual(spawns[0].cwd, projectDir);
 		assert.strictEqual(
 			spawns[0].env.TNS_TYPESCRIPT_DECLARATIONS_PATH,
 			androidTypings,

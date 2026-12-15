@@ -28,12 +28,12 @@ Generate iOS typings for the project | `$ ns typings ios [--copy-to <Path>]`
 * `--filter` - Regex to filter typings (Currently unsupported) (iOS only)
 * `--copy-to` - Copy generated typings to the specified folder
 
+Each `<Group:Artifact>` argument is a Gradle dependency, such as `com.google.code.gson:gson`, whose .jar and .aar files are picked from the Gradle cache. You select the versions to use from a list. Put these before `--jar` and `--aar`, which take every path that follows them. (Android only)
+
 <% if((isConsole && isMacOS) || isHtml) { %>### Arguments
 `<Platform>` is the target mobile platform for which you want to generate typings. You can set the following target platforms:
  * `android` - Generate typings for android.
  * `ios` - Generate typings for iOS.
-
-`<Group:Artifact>` is a Gradle dependency, such as `com.google.code.gson:gson`, whose .jar and .aar files are picked from the Gradle cache. You select the versions to use from a list. Put these before `--jar` and `--aar`, which take every path that follows them. (Android only)
 
 
 

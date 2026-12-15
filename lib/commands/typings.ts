@@ -220,7 +220,7 @@ export class TypingsCommand extends Command({
 				"node",
 				[this.$staticConfig.cliBinPath, "prepare", "android"],
 				"exit",
-				{ stdio: "inherit" },
+				{ cwd: this.$projectData.projectDir, stdio: "inherit" },
 			);
 		}
 
@@ -312,6 +312,9 @@ export class TypingsCommand extends Command({
 			[this.$staticConfig.cliBinPath, "build", platform],
 			"exit",
 			{
+				// The child resolves the project from its working directory, which
+				// is not the project when --path selected it.
+				cwd: this.$projectData.projectDir,
 				env: {
 					...process.env,
 					TNS_TYPESCRIPT_DECLARATIONS_PATH: outputDir,
