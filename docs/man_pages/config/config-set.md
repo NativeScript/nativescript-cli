@@ -30,6 +30,7 @@ General | `$ ns config set <key> <value>`
 
 * Setting whole objects is not supported. Update individual keys instead. For example, use:
 	`$ ns config set android.codeCache true`
+* A config exporting `defineConfig({...})` is edited like a plain object. A config exporting a `defineConfig` callback cannot be edited by the CLI: the command fails and the value must be set by hand.
 
 <% if(isHtml) { %>
 

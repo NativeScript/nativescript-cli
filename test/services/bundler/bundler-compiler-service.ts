@@ -87,6 +87,11 @@ function createTestInjector(
 	});
 	testInjector.register("projectConfigService", {
 		getValue: (key: string, defaultValue?: string) => defaultValue,
+		getConfigEnv: (projectDir: string) => ({
+			release: false,
+			env: {},
+			projectDir,
+		}),
 	});
 	testInjector.register("fs", {
 		exists: (filePath: string) => true,

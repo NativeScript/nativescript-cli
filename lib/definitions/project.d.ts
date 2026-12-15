@@ -335,8 +335,18 @@ interface IProjectConfigService {
 	 */
 	readConfig(
 		projectDir?: string,
-		options?: { suppressWarnings?: boolean },
+		options?: {
+			suppressWarnings?: boolean;
+			/** Overrides what a config callback is called with. */
+			env?: Partial<import("../nativescript-config").ConfigEnv>;
+		},
 	): INsConfig;
+
+	/**
+	 * What a config callback is called with in this process: the running
+	 * command, or the invocation that spawned this process.
+	 */
+	getConfigEnv(projectDir?: string): import("../nativescript-config").ConfigEnv;
 	/**
 	 * Get value for a given config key path
 	 * @param key the property key path
@@ -348,6 +358,13 @@ interface IProjectConfigService {
 	 * @param value
 	 */
 	setValue(key: string, value: SupportedConfigValues): Promise<boolean>;
+
+	/**
+	 * Rewrites a config that exports a plain object to export
+	 * `defineConfig({...})` from the CLI.
+	 * @returns whether the file was changed.
+	 */
+	wrapConfigInDefineConfig(projectDir?: string): Promise<boolean>;
 
 	/**
 	 * Override legacy fallback - and force using the new configs

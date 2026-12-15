@@ -125,11 +125,17 @@ export const configSetCommandDefinition = defineCommand({
 			}to ${updatedDisplay}`,
 		);
 
+		let updated = false;
 		try {
-			await $projectConfigService.setValue(key, convertedValue);
-			$logger.info("Done");
+			updated = await $projectConfigService.setValue(key, convertedValue);
 		} catch (error) {
-			$logger.info("Could not update conifg. Error is: ", error);
+			$logger.trace("Could not update config. Error is: ", error);
 		}
+
+		if (!updated) {
+			context.fail(`Could not set ${key}.`, { help: false });
+		}
+
+		$logger.info("Done");
 	},
 });
