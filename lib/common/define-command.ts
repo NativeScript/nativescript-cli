@@ -442,7 +442,43 @@ export type ArgumentSpec<TSchema extends CommandOptionsInput = {}> =
  * an array declares them one by one.
  */
 export type ParamsPolicy<TSchema extends CommandOptionsInput = {}> =
-	"none" | "any" | ParamSpec<TSchema>[];
+	"none" | "any" | readonly ParamSpec<TSchema>[];
+
+type ParamValue<TSpec> = TSpec extends { variadic: true }
+	? string[]
+	: TSpec extends { required: true }
+		? string
+		: string | undefined;
+
+/**
+ * The `ctx.params` a `params` policy declares: each spec's value under its
+ * name. Specs whose names are not literal types, such as a shared
+ * `ParamSpec` constant, leave the keys unknown, and so does a definition the
+ * policy is not inferred for.
+ */
+export type ParamValuesOf<TParams> = [TParams] extends [
+	readonly ParamSpec<any>[],
+]
+	? string extends TParams[number]["name"]
+		? CommandParamValues
+		: {
+				[TSpec in TParams[number] as TSpec["name"]]: ParamValue<TSpec>;
+			}
+	: [TParams] extends ["none" | "any"]
+		? {}
+		: CommandParamValues;
+
+/**
+ * Inferring `params` as a type parameter drops the excess property check a
+ * spec would otherwise get, so a misspelled field is mapped to `never` here.
+ */
+type ClosedParams<TParams> = TParams extends readonly unknown[]
+	? {
+			[I in keyof TParams]: {
+				[K in Exclude<keyof TParams[I], keyof ParamSpec<any>>]: never;
+			};
+		}
+	: unknown;
 
 /** @deprecated Use ParamsPolicy. */
 export type ArgumentsPolicy<TSchema extends CommandOptionsInput = {}> =
@@ -456,11 +492,14 @@ export interface CommandFailOptions {
 	help?: boolean;
 }
 
-export interface CommandContext<TSchema extends CommandOptionsInput = {}> {
+export interface CommandContext<
+	TSchema extends CommandOptionsInput = {},
+	TParamValues = CommandParamValues,
+> {
 	/** Positional arguments, after the command name has been consumed. */
 	args: string[];
 	/** The same arguments keyed by the names the `params` specs declare. */
-	params: CommandParamValues;
+	params: TParamValues;
 	/**
 	 * Current value of every option the command declares, its groups and inline
 	 * specs merged, and nothing else.
@@ -482,6 +521,7 @@ export interface CommandDefinition<
 	TSchema extends CommandOptionsInput = {},
 	TResult = void,
 	TSetup = void,
+	TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
 > {
 	/** `"widget|add"`; `|` separates hierarchy levels. Several names alias one command. */
 	name: CommandName;
@@ -498,7 +538,7 @@ export interface CommandDefinition<
 	 * `ctx.params`. Anything finer belongs in `canExecute`, which runs after
 	 * this policy.
 	 */
-	params?: ParamsPolicy<TSchema>;
+	params?: TParams;
 	/**
 	 * Hands options this CLI does not know through to the command instead of
 	 * reporting them. Only for commands that forward their command line to
@@ -519,13 +559,15 @@ export interface CommandDefinition<
 	 * `canExecute`, `run` and `postRun`. Sugar: a command may ignore it and call
 	 * `inject()` at the top of `run` instead.
 	 */
-	setup?(context: CommandContext<TSchema>): TSetup | Promise<TSetup>;
+	setup?(
+		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
+	): TSetup | Promise<TSetup>;
 	canExecute?(
-		context: CommandContext<TSchema>,
+		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
 		setupResult: Awaited<TSetup>,
 	): Promise<boolean> | boolean;
 	run(
-		context: CommandContext<TSchema>,
+		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
 		setupResult: Awaited<TSetup>,
 	): TResult | Promise<TResult>;
 	/**
@@ -536,12 +578,12 @@ export interface CommandDefinition<
 	 * `NS_COMMAND_SHORTCUTS` is on.
 	 */
 	shortcuts?(
-		context: CommandContext<TSchema>,
+		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
 		setupResult: Awaited<TSetup>,
 	): KeyShortcut[];
 	/** Runs after `run` succeeds, with whatever `run` returned. */
 	postRun?(
-		context: CommandContext<TSchema>,
+		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
 		result: Awaited<TResult>,
 		setupResult: Awaited<TSetup>,
 	): Promise<void> | void;
@@ -1027,8 +1069,12 @@ export function defineCommand<
 	TResult = void,
 	TSetup = void,
 	const TName extends CommandName = CommandName,
+	const TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
 >(
-	definition: CommandDefinition<TSchema, TResult, TSetup> & { name: TName },
+	definition: CommandDefinition<TSchema, TResult, TSetup, TParams> & {
+		name: TName;
+		params?: TParams & ClosedParams<TParams>;
+	},
 ): NamedCommand<TSchema, TResult, TSetup, TName> {
 	validateDefinition(definition);
 
@@ -1067,8 +1113,9 @@ const COMMAND_CLASS_DEFINITION = Symbol.for(
 export type CommandMeta<
 	TName extends CommandName = CommandName,
 	TSchema extends CommandOptionsInput = {},
+	TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
 > = Omit<
-	CommandDefinition<TSchema, any, any>,
+	CommandDefinition<TSchema, any, any, TParams>,
 	"name" | "setup" | "canExecute" | "run" | "postRun" | "shortcuts"
 > & { name: TName };
 
@@ -1077,12 +1124,16 @@ export type CommandMeta<
  * every `Command()` class — a subclass's declaration emit refers to it — not
  * because anything should extend it directly.
  */
-export abstract class CommandBase<TSchema extends CommandOptionsInput = {}> {
+export abstract class CommandBase<
+	TSchema extends CommandOptionsInput = {},
+	TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
+> {
 	/**
 	 * The instance is built once per invocation, as that invocation's `setup`,
 	 * so the context captured here is the one its own run was handed.
 	 */
-	protected readonly context: CommandContext<TSchema> = inject(COMMAND_CONTEXT);
+	protected readonly context: CommandContext<TSchema, ParamValuesOf<TParams>> =
+		inject(COMMAND_CONTEXT);
 
 	protected get options(): OptionValuesOf<TSchema> {
 		return this.context.options;
@@ -1107,16 +1158,19 @@ export abstract class CommandBase<TSchema extends CommandOptionsInput = {}> {
 export type CommandClass<
 	TName extends CommandName = CommandName,
 	TSchema extends CommandOptionsInput = {},
-> = (abstract new () => CommandBase<TSchema>) & {
+	TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
+> = (abstract new () => CommandBase<TSchema, TParams>) & {
 	readonly definition: NamedCommand<TSchema, any, CommandBase<TSchema>, TName>;
 	readonly [COMMAND_CLASS_MARKER]: true;
 };
 
 /** Either accepted form of a command, as a registration site takes it. */
 export type RegisterableCommand =
-	DefinedCommand<any, any, any> | CommandClass<any, any>;
+	DefinedCommand<any, any, any> | CommandClass<any, any, any>;
 
-export function isCommandClass(value: any): value is CommandClass<any, any> {
+export function isCommandClass(
+	value: any,
+): value is CommandClass<any, any, any> {
 	return (
 		typeof value === "function" && (<any>value)[COMMAND_CLASS_MARKER] === true
 	);
@@ -1231,10 +1285,15 @@ export type CommandReference = string | RegisterableCommand;
 export function Command<
 	const TName extends CommandName,
 	TSchema extends CommandOptionsInput = {},
->(meta: CommandMeta<TName, TSchema>): CommandClass<TName, TSchema> {
+	const TParams extends ParamsPolicy<TSchema> = ParamsPolicy<TSchema>,
+>(
+	meta: CommandMeta<TName, TSchema, TParams> & {
+		params?: TParams & ClosedParams<TParams>;
+	},
+): CommandClass<TName, TSchema, TParams> {
 	validateMeta(meta);
 
-	abstract class Base extends CommandBase<TSchema> {
+	abstract class Base extends CommandBase<TSchema, TParams> {
 		// A getter, because `this` in a static accessor is the constructor the
 		// property was read through: that is the only hook that resolves the
 		// subclass without the subclass having to name itself.

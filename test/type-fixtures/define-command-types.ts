@@ -15,7 +15,10 @@ import {
 	numberOption,
 	stringOption,
 } from "../../lib/common/define-command";
-import type { CommandParamValues } from "../../lib/common/define-command";
+import type {
+	CommandParamValues,
+	ParamSpec,
+} from "../../lib/common/define-command";
 import {
 	registerBuiltInCommand,
 	registerLazyCommand,
@@ -96,20 +99,56 @@ defineCommand({
 	run: () => undefined,
 });
 
-// `params` accepts positional specs, and `ctx.params` keys the values by
-// the declared names. The keys are not inferred from the spec array — the
-// value type is what the declaration pins.
+// `ctx.params` is inferred from the specs: a variadic one is an array, a
+// required one a string, and an optional one may be absent.
 defineCommand({
 	name: "typefixture|positional",
 	params: [
 		{ name: "platform", required: true },
+		{ name: "template" },
 		{ name: "extra", variadic: true },
 	],
 	run(ctx) {
-		expectExactType<IsExact<typeof ctx.params, CommandParamValues>>();
 		expectExactType<
-			IsExact<(typeof ctx.params)["platform"], string | string[]>
+			IsExact<
+				typeof ctx.params,
+				{ platform: string; template: string | undefined; extra: string[] }
+			>
 		>();
+		// @ts-expect-error - only the declared names are keys
+		ctx.params.platfrom;
+	},
+});
+
+// The class form infers them the same way.
+class TypedParamsCommand extends Command({
+	name: "typefixture|class-params",
+	params: [{ name: "platform", required: true }],
+}) {
+	run() {
+		expectExactType<
+			IsExact<typeof this.context.params, { platform: string }>
+		>();
+	}
+}
+void TypedParamsCommand;
+
+// A spec whose name is not a literal type leaves the keys unknown.
+const sharedSpec: ParamSpec = { name: "platform" };
+defineCommand({
+	name: "typefixture|shared-spec",
+	params: [sharedSpec, { name: "extra", variadic: true }],
+	run(ctx) {
+		expectExactType<IsExact<typeof ctx.params, CommandParamValues>>();
+	},
+});
+
+// Neither policy declares names, and nothing is collected under one.
+defineCommand({
+	name: "typefixture|any-params",
+	params: "any",
+	run(ctx) {
+		expectExactType<IsExact<typeof ctx.params, {}>>();
 	},
 });
 

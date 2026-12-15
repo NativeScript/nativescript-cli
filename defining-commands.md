@@ -440,6 +440,13 @@ defineCommand({
 });
 ```
 
+`ctx.params` is typed from the specs: a variadic spec's value is `string[]`,
+a required one's `string`, and an optional one's `string | undefined`, under
+the spec's `name`. A name that is not a literal type, such as one read from a
+spec typed as `ParamSpec`, leaves the keys unknown and every value
+`string | string[]`; declare a shared spec with `satisfies ParamSpec` and a
+literal name instead. The class form types `this.context.params` the same way.
+
 A spec accepts:
 
 - `name` — the key the value appears under on `ctx.params`, and the name
@@ -757,7 +764,7 @@ export default defineCommand({
 	name: "create",
 	params: [{ name: "appName", required: true }],
 	async run(ctx) {
-		const projectDir = await createProject(ctx.params.appName as string);
+		const projectDir = await createProject(ctx.params.appName);
 		return { projectDir };
 	},
 	postRun(ctx, { projectDir }) {
