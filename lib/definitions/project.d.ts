@@ -17,6 +17,7 @@ import {
 	ISpawnResult,
 } from "../common/declarations";
 import { SupportedConfigValues } from "../tools/config-manipulation/config-transformer";
+import type * as ConfigTypes from "../nativescript-config/types";
 import * as constants from "../constants";
 import type { ProjectData } from "../contracts/project-data";
 import type { ProjectDataService } from "../contracts/project-data-service";
@@ -99,145 +100,24 @@ interface IProjectService {
 	ensureAppResourcesExist(projectDir: string): Promise<void>;
 }
 
-interface INsConfigPlaform {
-	id?: string;
-}
+export type AndroidPluginBuildLocation = ConfigTypes.AndroidPluginBuildLocation;
+export type BundlerType = ConfigTypes.BundlerType;
+export type IOSLocalSPMPackage = ConfigTypes.IOSLocalSPMPackage;
+export type IOSRemoteSPMPackage = ConfigTypes.IOSRemoteSPMPackage;
+export type IOSSPMPackage = ConfigTypes.IOSSPMPackage;
 
-interface IOSSPMPackageBase {
-	name: string;
-	libs: string[];
+/** The config as the CLI reads it; its shape is the published one. */
+interface INsConfigPlaform extends ConfigTypes.PlatformConfig {}
+interface INsConfigIOS extends ConfigTypes.IOSConfig {}
+interface INSConfigVisionOS extends ConfigTypes.VisionOSConfig {}
+interface INSConfigTvOS extends ConfigTypes.TvOSConfig {}
+interface INsConfigAndroid extends ConfigTypes.AndroidConfig {}
+interface INsConfigHooks extends ConfigTypes.HookConfig {}
+
+interface INsConfig extends ConfigTypes.NativeScriptConfig {
 	/**
-	 * Optional: If you have more targets (like widgets for example)
-	 * you can list their names here to include the Swift Package with them
-	 */
-	targets?: string[];
-	/**
-	 * Optional: products built as dynamic libraries (`.library(type: .dynamic)`)
-	 * must also be copied into the app bundle. List the subset of `libs` to
-	 * embed; a dynamic product that is linked but not embedded builds fine but
-	 * fails in dyld at launch on a device. App extensions and frameworks listed
-	 * in `targets` only link these products and load them from the app's bundle.
-	 *
-	 * A `.library(...)` without a type uses automatic linkage, which Xcode links
-	 * statically into the target, so it needs no embedding; list only products
-	 * declared `type: .dynamic`.
-	 */
-	embed?: string[];
-}
-
-export interface IOSRemoteSPMPackage extends IOSSPMPackageBase {
-	repositoryURL: string;
-	version: string;
-}
-
-export interface IOSLocalSPMPackage extends IOSSPMPackageBase {
-	path: string;
-}
-
-export type IOSSPMPackage = IOSRemoteSPMPackage | IOSLocalSPMPackage;
-export type BundlerType = "webpack" | "rspack" | "vite";
-export type AndroidPluginBuildLocation = "node_modules" | "platforms";
-
-interface INsConfigIOS extends INsConfigPlaform {
-	discardUncaughtJsExceptions?: boolean;
-	/**
-	 * Swift Package Manager
-	 * List packages to be included in the iOS build.
-	 */
-	SPMPackages?: Array<IOSSPMPackage>;
-	/**
-	 * Custom runtime package name
-	 */
-	runtimePackageName?: string;
-}
-
-interface INSConfigVisionOS extends INsConfigIOS {}
-interface INSConfigTvOS extends INsConfigIOS {}
-
-interface INsConfigAndroid extends INsConfigPlaform {
-	v8Flags?: string;
-
-	codeCache?: boolean;
-
-	heapSnapshotScript?: string;
-
-	"snapshot.blob"?: string;
-
-	profilerOutputDir?: string;
-
-	gcThrottleTime?: number;
-
-	profiling?: string;
-
-	markingMode?: string;
-
-	handleTimeZoneChanges?: boolean;
-
-	maxLogcatObjectSize?: number;
-
-	forceLog?: boolean;
-
-	memoryCheckInterval?: number;
-
-	freeMemoryRatio?: number;
-
-	suppressCallJSMethodExceptions?: boolean;
-
-	discardUncaughtJsExceptions?: boolean;
-
-	enableLineBreakpoints?: boolean;
-
-	enableMultithreadedJavascript?: boolean;
-
-	/**
-	 * Custom runtime package name
-	 */
-	runtimePackageName?: string;
-
-	/**
-	 * Where the CLI builds plugins' native Android code.
-	 *
-	 * - `"node_modules"` (default): each plugin's aar is built into its own
-	 *   `platforms/android` folder inside node_modules.
-	 * - `"platforms"`: node_modules is left untouched. Each plugin's Android files
-	 *   are copied to `platforms/android/.ns-plugins/` and its aar is built there.
-	 *
-	 * `"platforms"` is opt-in while plugins adopt `org.nativescript:gradle-api`,
-	 * and is expected to become the default in a future major version.
-	 */
-	pluginBuildLocation?: AndroidPluginBuildLocation;
-}
-
-interface INsConfigHooks {
-	type?: string;
-	script: string;
-}
-
-interface INsConfig {
-	id?: string;
-	main?: string;
-	appPath?: string;
-	appResourcesPath?: string;
-	/**
-	 * Where the native projects are generated, relative to the project root.
-	 * Defaults to `platforms`.
-	 */
-	buildPath?: string;
-	shared?: boolean;
-	overridePods?: string;
-	webpackConfigPath?: string;
-	bundlerConfigPath?: string;
-	bundler?: BundlerType;
-	ios?: INsConfigIOS;
-	android?: INsConfigAndroid;
-	visionos?: INSConfigVisionOS;
-	tvos?: INSConfigTvOS;
-	ignoredNativeDependencies?: string[];
-	hooks?: INsConfigHooks[];
-	projectName?: string;
-	/**
-	 * Legacy keys still found in user configs. Declared so the
-	 * runtime-package.json generation (PrepareController) can strip them
+	 * Legacy key still found in user configs. Declared so the
+	 * runtime-package.json generation (PrepareController) can strip it
 	 * via destructuring without losing type safety.
 	 */
 	webpackPackageName?: string;

@@ -8,8 +8,8 @@ export type {
 	ConfigExport,
 	ConfigFn,
 	LoadConfigOptions,
-	NativeScriptConfig,
 } from "./nativescript-config";
+export type * from "./nativescript-config/types";
 
 // The legacy require("nativescript") surface replaces this module's exports,
 // so the config helpers are put on it as well.
