@@ -191,6 +191,14 @@ export class TypingsCommand extends Command({
 			"typings",
 			"android",
 		);
+		for (const [name, values] of [
+			["--jar", this.options.jar],
+			["--aar", this.options.aar],
+		] as const) {
+			if (values && !values.length) {
+				this.context.fail(`${name} needs the path of at least one file.`);
+			}
+		}
 		const files = [...(this.options.jar ?? []), ...(this.options.aar ?? [])];
 
 		if (!targets.length && !files.length) {
@@ -288,7 +296,7 @@ export class TypingsCommand extends Command({
 	 * android!<library>.d.ts references its global!<library>.d.ts. modules has
 	 * no globals: the generator writes the aliases regardless, and any other
 	 * android.d.ts is a previous run's, which would declare every class a second
-	 * time.
+	 * time, as would android!<library>.d.ts files from another form.
 	 */
 	private writeAndroidEntries(outputDir: string, format: TypingsFormat): void {
 		const names = this.$fs.readDirectory(outputDir).sort();
@@ -300,7 +308,7 @@ export class TypingsCommand extends Command({
 				(name) =>
 					name === "android.d.ts" ||
 					name === "globals.d.ts" ||
-					/^global!.*\.d\.ts$/.test(name),
+					/^(global|android)!.*\.d\.ts$/.test(name),
 			);
 			for (const name of globals) {
 				this.$fs.deleteFile(path.join(outputDir, name));

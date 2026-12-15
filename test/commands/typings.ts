@@ -112,6 +112,27 @@ function createCommand(opts: {
 const entry = path.join(androidTypings, "android.d.ts");
 
 describe("typings command", () => {
+	const formatVariables = [
+		"NS_TYPESCRIPT_DECLARATIONS_FORMAT",
+		"TNS_TYPESCRIPT_DECLARATIONS_FORMAT",
+	] as const;
+	const savedFormat: Record<string, string | undefined> = {};
+	beforeEach(() => {
+		for (const name of formatVariables) {
+			savedFormat[name] = process.env[name];
+			delete process.env[name];
+		}
+	});
+	afterEach(() => {
+		for (const name of formatVariables) {
+			if (savedFormat[name] === undefined) {
+				delete process.env[name];
+			} else {
+				process.env[name] = savedFormat[name];
+			}
+		}
+	});
+
 	it("builds the project with the typings path set when Android gets no libraries", async () => {
 		const { command, spawns, written, warnings } = createCommand({});
 
@@ -143,6 +164,49 @@ describe("typings command", () => {
 			spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
 			"moduleGlobalCompat",
 		);
+	});
+
+	it("takes the format from NS_ before TNS_TYPESCRIPT_DECLARATIONS_FORMAT", async () => {
+		process.env.TNS_TYPESCRIPT_DECLARATIONS_FORMAT = "global";
+		const tnsOnly = createCommand({});
+		await tnsOnly.command.execute(["android"]);
+		assert.strictEqual(
+			tnsOnly.spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"global",
+		);
+
+		process.env.NS_TYPESCRIPT_DECLARATIONS_FORMAT = "moduleGlobalCompat";
+		const both = createCommand({});
+		await both.command.execute(["android"]);
+		assert.strictEqual(
+			both.spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"moduleGlobalCompat",
+		);
+	});
+
+	it("prefers --format over the environment", async () => {
+		process.env.NS_TYPESCRIPT_DECLARATIONS_FORMAT = "global";
+		const { command, spawns } = createCommand({
+			options: { format: "modules" },
+		});
+
+		await command.execute(["android"]);
+
+		assert.strictEqual(
+			spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"modules",
+		);
+	});
+
+	it("rejects --jar or --aar without a file instead of building the project", async () => {
+		for (const options of [{ jar: [] as string[] }, { aar: [] as string[] }]) {
+			const { command, spawns } = createCommand({ options });
+			await assert.isRejected(
+				command.execute(["android"]),
+				/needs the path of at least one file/,
+			);
+			assert.isEmpty(spawns);
+		}
 	});
 
 	it("rejects an unknown --format", async () => {
@@ -185,7 +249,12 @@ describe("typings command", () => {
 		const { command, spawns, written, deleted } = createCommand({
 			options: { jar: ["/libs/a.jar", "/libs/b.jar"], aar: ["/libs/c.aar"] },
 			generatorHelp: "  --ns-native-modules  ...",
-			androidOutput: [...moduleOutput, "android.d.ts"],
+			androidOutput: [
+				...moduleOutput,
+				"android.d.ts",
+				"android!a.d.ts",
+				"android!old.d.ts",
+			],
 		});
 
 		await command.execute(["android"]);
@@ -206,6 +275,8 @@ describe("typings command", () => {
 		assert.deepEqual(
 			deleted.sort(),
 			[
+				"android!a.d.ts",
+				"android!old.d.ts",
 				"android.d.ts",
 				"global!a.d.ts",
 				"global!platform.d.ts",
