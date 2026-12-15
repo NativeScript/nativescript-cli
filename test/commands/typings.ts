@@ -13,6 +13,16 @@ interface ISpawn {
 
 const projectDir = path.resolve("/project");
 const androidTypings = path.join(projectDir, "typings", "android");
+const iosTypings = path.join(projectDir, "typings", "ios");
+const moduleOutput = [
+	"android-declarations.d.ts",
+	"global!a.d.ts",
+	"global!platform.d.ts",
+	"globals.d.ts",
+	"index.d.ts",
+	"ns!a.d.ts",
+	"ns!platform.d.ts",
+];
 const generator = path.join(
 	projectDir,
 	"platforms",
@@ -22,12 +32,15 @@ const generator = path.join(
 );
 
 function createCommand(opts: {
-	options?: { jar?: string[]; aar?: string[] };
+	options?: { jar?: string[]; aar?: string[]; format?: string };
 	generatorHelp?: string;
-	nsNativeOutput?: boolean;
+	androidOutput?: string[];
+	iosModules?: boolean;
 }) {
 	const spawns: ISpawn[] = [];
 	const written: Record<string, string> = {};
+	const deleted: string[] = [];
+	const androidOutput = opts.androidOutput ?? moduleOutput;
 	const warnings: string[] = [];
 	const injector = new Yok();
 	injector.register("errors", {
@@ -61,11 +74,17 @@ function createCommand(opts: {
 		exists: (file: string) =>
 			file === generator ||
 			file.startsWith("/libs/") ||
-			(opts.nsNativeOutput !== false &&
-				file === path.join(androidTypings, "globals.d.ts")),
+			androidOutput.some((name) => file === path.join(androidTypings, name)) ||
+			(opts.iosModules !== false &&
+				file === path.join(iosTypings, "x86_64", "globals.d.ts")),
 		ensureDirectoryExists: (): void => undefined,
+		readDirectory: (dir: string) =>
+			dir === androidTypings ? [...androidOutput] : ["arm64", "x86_64"],
 		writeFile: (file: string, content: string) => {
 			written[file] = content;
+		},
+		deleteFile: (file: string) => {
+			deleted.push(file);
 		},
 	});
 	injector.register("childProcess", {
@@ -87,12 +106,14 @@ function createCommand(opts: {
 		TypingsCommand.definition,
 		<any>injector,
 	);
-	return { command, spawns, written, warnings };
+	return { command, spawns, written, deleted, warnings };
 }
+
+const entry = path.join(androidTypings, "android.d.ts");
 
 describe("typings command", () => {
 	it("builds the project with the typings path set when Android gets no libraries", async () => {
-		const { command, spawns, written } = createCommand({});
+		const { command, spawns, written, warnings } = createCommand({});
 
 		await command.execute(["android"]);
 
@@ -104,22 +125,45 @@ describe("typings command", () => {
 			androidTypings,
 		);
 		assert.strictEqual(
-			written[path.join(androidTypings, "android.d.ts")],
-			'/// <reference path="./globals.d.ts" />\n',
+			spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"modules",
 		);
+		assert.isEmpty(written);
+		assert.isEmpty(warnings);
 	});
 
-	it("warns that a runtime without ns:native output types the platform only", async () => {
-		const { command, spawns, written, warnings } = createCommand({
-			nsNativeOutput: false,
+	it("passes --format to the build", async () => {
+		const { command, spawns } = createCommand({
+			options: { format: "Both" },
 		});
 
 		await command.execute(["android"]);
 
-		assert.lengthOf(spawns, 1);
+		assert.strictEqual(spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT, "both");
+	});
+
+	it("rejects an unknown --format", async () => {
+		const { command, spawns } = createCommand({
+			options: { format: "esm" },
+		});
+
+		await assert.isRejected(
+			command.execute(["android"]),
+			/--format takes modules, global, both, not 'esm'/,
+		);
+		assert.isEmpty(spawns);
+	});
+
+	it("warns that a runtime without per-library output types the platform only", async () => {
+		const { command, written, warnings } = createCommand({
+			androidOutput: ["android-declarations.d.ts", "android.d.ts"],
+		});
+
+		await command.execute(["android"]);
+
 		assert.isEmpty(written);
 		assert.lengthOf(warnings, 1);
-		assert.match(warnings[0], /platform only/);
+		assert.match(warnings[0], /platform's typings only/);
 	});
 
 	it("rejects a --jar value that is not a file", async () => {
@@ -135,9 +179,10 @@ describe("typings command", () => {
 	});
 
 	it("asks a generator that supports them for ns:native modules per library", async () => {
-		const { command, spawns } = createCommand({
+		const { command, spawns, written, deleted } = createCommand({
 			options: { jar: ["/libs/a.jar", "/libs/b.jar"], aar: ["/libs/c.aar"] },
 			generatorHelp: "  --ns-native-modules  ...",
+			androidOutput: [...moduleOutput, "android.d.ts"],
 		});
 
 		await command.execute(["android"]);
@@ -154,10 +199,53 @@ describe("typings command", () => {
 			"--ns-native-modules",
 			"--per-library",
 		]);
+		assert.isEmpty(written);
+		assert.deepEqual(deleted, [entry]);
+	});
+
+	it("writes the global form per library, with android.d.ts over it, for --format global", async () => {
+		const { command, spawns, written } = createCommand({
+			options: { jar: ["/libs/a.jar"], format: "global" },
+			generatorHelp: "  --ns-native-modules  ...",
+			androidOutput: [
+				"android!a.d.ts",
+				"android!platform.d.ts",
+				"android-declarations.d.ts",
+			],
+		});
+
+		await command.execute(["android"]);
+
+		assert.deepEqual(spawns[0].args.slice(-3), [
+			"--output",
+			androidTypings,
+			"--per-library",
+		]);
+		assert.deepEqual(written, {
+			[entry]:
+				'/// <reference path="./android!a.d.ts" />\n/// <reference path="./android!platform.d.ts" />\n',
+		});
+	});
+
+	it("points the global form's file names at the modules for --format both", async () => {
+		const { command, written } = createCommand({
+			options: { jar: ["/libs/a.jar"], format: "both" },
+			generatorHelp: "  --ns-native-modules  ...",
+		});
+
+		await command.execute(["android"]);
+
+		assert.deepEqual(written, {
+			[entry]: '/// <reference path="./globals.d.ts" />\n',
+			[path.join(androidTypings, "android!a.d.ts")]:
+				'/// <reference path="./global!a.d.ts" />\n',
+			[path.join(androidTypings, "android!platform.d.ts")]:
+				'/// <reference path="./global!platform.d.ts" />\n',
+		});
 	});
 
 	it("passes only the legacy options to an older generator", async () => {
-		const { command, spawns, written } = createCommand({
+		const { command, spawns, written, warnings } = createCommand({
 			options: { jar: ["/libs/a.jar"] },
 			generatorHelp: "Usage: -input <files> -output <dir>",
 		});
@@ -173,6 +261,34 @@ describe("typings command", () => {
 			androidTypings,
 		]);
 		assert.isEmpty(written);
+		assert.lengthOf(warnings, 1);
+		assert.match(warnings[0], /global form only/);
+	});
+
+	it("builds iOS with the format and warns when the runtime ignored it", async () => {
+		const { command, spawns, warnings } = createCommand({
+			options: { format: "both" },
+			iosModules: false,
+		});
+
+		await command.execute(["ios"]);
+
+		assert.deepEqual(spawns[0].args, ["/cli/bin/ns", "build", "ios"]);
+		assert.strictEqual(
+			spawns[0].env.TNS_TYPESCRIPT_DECLARATIONS_PATH,
+			iosTypings,
+		);
+		assert.strictEqual(spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT, "both");
+		assert.lengthOf(warnings, 1);
+		assert.match(warnings[0], /iOS runtime writes the global form only/);
+	});
+
+	it("does not warn when iOS wrote the modules", async () => {
+		const { command, warnings } = createCommand({});
+
+		await command.execute(["ios"]);
+
+		assert.isEmpty(warnings);
 	});
 
 	it("rejects a platform other than android and ios", async () => {

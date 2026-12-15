@@ -19,8 +19,17 @@ const typingsCommandOptions = {
 	aar: arrayOption({ hasSensitiveValue: true }),
 	copyTo: stringOption(),
 	filter: stringOption({ hasSensitiveValue: true }),
+	format: stringOption(),
 	jar: arrayOption({ hasSensitiveValue: true }),
 } satisfies CommandOptionsSchema;
+
+const TYPINGS_FORMATS = ["modules", "global", "both"] as const;
+/**
+ * modules: ns:native modules with their global aliases. global: the global
+ * declarations only. both: the modules, plus the global form's file names
+ * referencing their aliases, so existing references keep working.
+ */
+type TypingsFormat = (typeof TYPINGS_FORMATS)[number];
 
 export class TypingsCommand extends Command({
 	name: "typings",
@@ -67,9 +76,21 @@ export class TypingsCommand extends Command({
 			);
 		}
 
+		const format = (
+			this.options.format ??
+			process.env.NS_TYPESCRIPT_DECLARATIONS_FORMAT ??
+			process.env.TNS_TYPESCRIPT_DECLARATIONS_FORMAT ??
+			"modules"
+		).toLowerCase();
+		if (!this.isTypingsFormat(format)) {
+			this.context.fail(
+				`--format takes ${TYPINGS_FORMATS.join(", ")}, not '${format}'.`,
+			);
+		}
+
 		const result = this.$mobileHelper.isAndroidPlatform(platform)
-			? await this.handleAndroidTypings(targets)
-			: await this.handleiOSTypings();
+			? await this.handleAndroidTypings(targets, format)
+			: await this.handleiOSTypings(format);
 
 		let typingsFolder = "./typings";
 		if (this.options.copyTo) {
@@ -162,7 +183,11 @@ export class TypingsCommand extends Command({
 			.map((item) => item.path);
 	}
 
-	private async handleAndroidTypings(targets: string[]) {
+	private isTypingsFormat(format: string): format is TypingsFormat {
+		return (TYPINGS_FORMATS as readonly string[]).includes(format);
+	}
+
+	private async handleAndroidTypings(targets: string[], format: TypingsFormat) {
 		const outputDir = path.resolve(
 			this.$projectData.projectDir,
 			"typings",
@@ -171,10 +196,13 @@ export class TypingsCommand extends Command({
 		const files = [...(this.options.jar ?? []), ...(this.options.aar ?? [])];
 
 		if (!targets.length && !files.length) {
-			await this.buildWithTypings("android", outputDir);
-			if (!this.writeAndroidEntryPoint(outputDir)) {
+			await this.buildWithTypings("android", outputDir, format);
+			const perLibrary = this.$fs
+				.readDirectory(outputDir)
+				.some((name) => /^(ns|android)!/.test(name));
+			if (!perLibrary) {
 				this.$logger.warn(
-					"This Android runtime writes typings for the platform only. @nativescript/android 9.2 and later also write them for every native dependency.",
+					"This Android runtime writes the platform's typings only, in the global form (android.d.ts). @nativescript/android 9.2 and later write them for every native dependency, in the form --format picks.",
 				);
 			}
 			return;
@@ -224,11 +252,16 @@ export class TypingsCommand extends Command({
 			);
 		}
 
-		const nativeModules =
+		const perLibrary =
 			await this.generatorWritesNativeModules(dtsGeneratorPath);
+		if (!perLibrary && format !== "global") {
+			this.$logger.warn(
+				"This dts-generator writes the global form only (android.d.ts). @nativescript/android 9.2 and later ship one that writes ns:native modules.",
+			);
+		}
 		await this.$childProcess.spawnFromEvent(
 			"java",
-			nativeModules
+			perLibrary
 				? [
 						"-jar",
 						dtsGeneratorPath,
@@ -236,7 +269,7 @@ export class TypingsCommand extends Command({
 						...files,
 						"--output",
 						outputDir,
-						"--ns-native-modules",
+						...(format === "global" ? [] : ["--ns-native-modules"]),
 						"--per-library",
 					]
 				: ["-jar", dtsGeneratorPath, "-input", ...files, "-output", outputDir],
@@ -244,27 +277,44 @@ export class TypingsCommand extends Command({
 			{ stdio: "inherit" },
 		);
 
-		if (nativeModules) {
-			this.writeAndroidEntryPoint(outputDir);
+		if (perLibrary) {
+			this.writeAndroidEntries(outputDir, format);
 		}
 	}
 
 	/**
-	 * Projects reference android.d.ts, the one file older generators wrote.
-	 * The ns:native output's entry point is globals.d.ts instead, so android.d.ts
-	 * becomes a reference to it. Rewriting it also drops a previous run's copy,
-	 * which would declare every class a second time.
-	 * Returns whether the output was in the ns:native form.
+	 * The entry files the runtime's build writes for each format: android.d.ts,
+	 * the one file older generators wrote, references every library's global
+	 * file (global) or the module form's globals.d.ts (both), and in both each
+	 * android!<library>.d.ts references its global!<library>.d.ts. Any other
+	 * android.d.ts is a previous run's, which would declare every class a second
+	 * time.
 	 */
-	private writeAndroidEntryPoint(outputDir: string): boolean {
-		if (!this.$fs.exists(path.join(outputDir, "globals.d.ts"))) {
-			return false;
+	private writeAndroidEntries(outputDir: string, format: TypingsFormat): void {
+		const names = this.$fs.readDirectory(outputDir).sort();
+		const references = (files: string[]) =>
+			files.map((file) => `/// <reference path="./${file}" />\n`).join("");
+		const entry = path.join(outputDir, "android.d.ts");
+		if (format === "modules") {
+			if (this.$fs.exists(entry)) {
+				this.$fs.deleteFile(entry);
+			}
+			return;
 		}
-		this.$fs.writeFile(
-			path.join(outputDir, "android.d.ts"),
-			'/// <reference path="./globals.d.ts" />\n',
-		);
-		return true;
+		if (format === "global") {
+			this.$fs.writeFile(
+				entry,
+				references(names.filter((name) => /^android!.*\.d\.ts$/.test(name))),
+			);
+			return;
+		}
+		this.$fs.writeFile(entry, references(["globals.d.ts"]));
+		for (const name of names.filter((n) => /^global!.*\.d\.ts$/.test(n))) {
+			this.$fs.writeFile(
+				path.join(outputDir, `android!${name.slice("global!".length)}`),
+				references([name]),
+			);
+		}
 	}
 
 	/**
@@ -285,25 +335,40 @@ export class TypingsCommand extends Command({
 		);
 	}
 
-	private async handleiOSTypings() {
+	private async handleiOSTypings(format: TypingsFormat) {
 		if (this.options.filter !== undefined) {
 			this.$logger.warn("--filter flag is not supported yet.");
 		}
 
-		await this.buildWithTypings(
+		const outputDir = path.resolve(
+			this.$projectData.projectDir,
+			"typings",
 			"ios",
-			path.resolve(this.$projectData.projectDir, "typings", "ios"),
 		);
+		await this.buildWithTypings("ios", outputDir, format);
+		// The build writes a folder per architecture.
+		const modules = this.$fs
+			.readDirectory(outputDir)
+			.some((arch) =>
+				this.$fs.exists(path.join(outputDir, arch, "globals.d.ts")),
+			);
+		if (format !== "global" && !modules) {
+			this.$logger.warn(
+				"This iOS runtime writes the global form only (objc!<Module>.d.ts). @nativescript/ios 9.2 and later write ns:native modules, in the form --format picks.",
+			);
+		}
 	}
 
 	/**
 	 * Builds the project with the runtime told to write the typings of
 	 * everything the app compiles against (the platform SDK and every native
-	 * dependency) into outputDir.
+	 * dependency) into outputDir, in the given format. Runtimes before 9.2
+	 * ignore the format.
 	 */
 	private async buildWithTypings(
 		platform: string,
 		outputDir: string,
+		format: TypingsFormat,
 	): Promise<void> {
 		this.$fs.ensureDirectoryExists(outputDir);
 
@@ -318,6 +383,7 @@ export class TypingsCommand extends Command({
 				env: {
 					...process.env,
 					TNS_TYPESCRIPT_DECLARATIONS_PATH: outputDir,
+					NS_TYPESCRIPT_DECLARATIONS_FORMAT: format,
 				},
 				stdio: "inherit",
 			},

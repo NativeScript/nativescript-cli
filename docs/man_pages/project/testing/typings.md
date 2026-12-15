@@ -11,21 +11,36 @@ Generates TypeScript typings for native APIs into `typings/<platform>` in the pr
 
 Without arguments, the command builds the project and the runtime writes typings for everything the app compiles against: the platform SDK and every native dependency. On Android, `--jar`, `--aar` or Gradle dependencies limit the typings to those libraries instead.
 
-With an Android runtime that supports it (9.2 and later), the typings come in two forms: `ns:native` modules (`ns!<library>.d.ts`) and globals over them (`global!<library>.d.ts`). Reference `typings/android/android.d.ts` from the project to use both.
+With runtimes 9.2 and later, the typings are `ns:native` modules by default, a file per library (on iOS, per module, in a folder per architecture):
+
+* `ns!<library>.d.ts` declares the library's `ns:native` module.
+* `global!<library>.d.ts` declares the same classes as globals and references the module, so referencing it gives both.
+* `index.d.ts` references every module file, and `globals.d.ts` every global file.
+
+Reference only the files of the libraries the project uses, for example `typings/android/global!<library>.d.ts`.
+
+`--format` picks the form:
+
+* `modules` (default) - The files above.
+* `global` - The global declarations only, as earlier runtimes wrote them: `objc!<Module>.d.ts` on iOS, `android!<library>.d.ts` with `android.d.ts` referencing them all on Android.
+* `both` - The modules, plus the global form's file names as references to them: `objc!<Module>.d.ts` or `android!<library>.d.ts` references `global!<library>.d.ts`, and on Android `android.d.ts` references `globals.d.ts`. A project that references the global form's files then gets the modules too, and can move to them one file at a time.
+
+Earlier runtimes ignore `--format` and write the global form.
 
 ### Commands
 
 Usage | Synopsis
 ---|---
-Generate Android typings for the project | `$ ns typings android [--copy-to <Path>]`
-Generate Android typings for libraries | `$ ns typings android [<Group:Artifact>...] [--jar <Jar>...] [--aar <Aar>...] [--copy-to <Path>]`
-Generate iOS typings for the project | `$ ns typings ios [--copy-to <Path>]`
+Generate Android typings for the project | `$ ns typings android [--format <Format>] [--copy-to <Path>]`
+Generate Android typings for libraries | `$ ns typings android [<Group:Artifact>...] [--jar <Jar>...] [--aar <Aar>...] [--format <Format>] [--copy-to <Path>]`
+Generate iOS typings for the project | `$ ns typings ios [--format <Format>] [--copy-to <Path>]`
 
 ### Options
 
 * `--jar` - Path to a .jar file to generate typings for. Repeat it, or list several paths after it, for more than one. (Android only)
 * `--aar` - Path to an .aar file to generate typings for. Repeat it, or list several paths after it, for more than one. (Android only)
 * `--filter` - Regex to filter typings (Currently unsupported) (iOS only)
+* `--format` - The form of the typings: `modules` (default), `global` or `both`. `NS_TYPESCRIPT_DECLARATIONS_FORMAT` sets the default.
 * `--copy-to` - Copy generated typings to the specified folder
 
 Each `<Group:Artifact>` argument is a Gradle dependency, such as `com.google.code.gson:gson`, whose .jar and .aar files are picked from the Gradle cache. You select the versions to use from a list. Put these before `--jar` and `--aar`, which take every path that follows them. (Android only)
