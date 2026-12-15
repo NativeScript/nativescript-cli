@@ -134,12 +134,15 @@ describe("typings command", () => {
 
 	it("passes --format to the build", async () => {
 		const { command, spawns } = createCommand({
-			options: { format: "Both" },
+			options: { format: "moduleglobalcompat" },
 		});
 
 		await command.execute(["android"]);
 
-		assert.strictEqual(spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT, "both");
+		assert.strictEqual(
+			spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"moduleGlobalCompat",
+		);
 	});
 
 	it("rejects an unknown --format", async () => {
@@ -149,7 +152,7 @@ describe("typings command", () => {
 
 		await assert.isRejected(
 			command.execute(["android"]),
-			/--format takes modules, global, both, not 'esm'/,
+			/--format takes modules, global, moduleGlobalCompat, not 'esm'/,
 		);
 		assert.isEmpty(spawns);
 	});
@@ -235,9 +238,9 @@ describe("typings command", () => {
 		});
 	});
 
-	it("points the global form's file names at the modules for --format both", async () => {
+	it("points the global form's file names at the modules for --format moduleGlobalCompat", async () => {
 		const { command, written } = createCommand({
-			options: { jar: ["/libs/a.jar"], format: "both" },
+			options: { jar: ["/libs/a.jar"], format: "moduleGlobalCompat" },
 			generatorHelp: "  --ns-native-modules  ...",
 		});
 
@@ -275,7 +278,7 @@ describe("typings command", () => {
 
 	it("builds iOS with the format and warns when the runtime ignored it", async () => {
 		const { command, spawns, warnings } = createCommand({
-			options: { format: "both" },
+			options: { format: "moduleGlobalCompat" },
 			iosModules: false,
 		});
 
@@ -286,7 +289,10 @@ describe("typings command", () => {
 			spawns[0].env.TNS_TYPESCRIPT_DECLARATIONS_PATH,
 			iosTypings,
 		);
-		assert.strictEqual(spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT, "both");
+		assert.strictEqual(
+			spawns[0].env.NS_TYPESCRIPT_DECLARATIONS_FORMAT,
+			"moduleGlobalCompat",
+		);
 		assert.lengthOf(warnings, 1);
 		assert.match(warnings[0], /iOS runtime writes the global form only/);
 	});

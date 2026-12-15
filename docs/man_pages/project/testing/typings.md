@@ -17,7 +17,7 @@ With runtimes 9.2 and later, the typings are `ns:native` modules by default, a f
 
 * `modules` (default) - The modules only.
 * `global` - The global declarations only, as earlier runtimes wrote them: `objc!<Module>.d.ts` on iOS, `android!<library>.d.ts` with `android.d.ts` referencing them all on Android.
-* `both` - The modules plus global aliases over them, for code that still uses the global names: `global!<library>.d.ts` declares a library's classes as globals and references its module, so referencing it gives both, and `globals.d.ts` references them all. The global form's file names reference those aliases: `objc!<Module>.d.ts` or `android!<library>.d.ts` references `global!<library>.d.ts`, and on Android `android.d.ts` references `globals.d.ts`. A project that references the global form's files then gets the modules too, and can move to them one file at a time.
+* `moduleGlobalCompat` - The modules plus global aliases over them, for code that still uses the global names: `global!<library>.d.ts` declares a library's classes as globals and references its module, so referencing it gives both, and `globals.d.ts` references them all. The global form's file names reference those aliases: `objc!<Module>.d.ts` or `android!<library>.d.ts` references `global!<library>.d.ts`, and on Android `android.d.ts` references `globals.d.ts`. A project that references the global form's files then gets the modules too, and can move to them one file at a time.
 
 Earlier runtimes ignore `--format` and write the global form.
 
@@ -34,7 +34,7 @@ Generate iOS typings for the project | `$ ns typings ios [--format <Format>] [--
 * `--jar` - Path to a .jar file to generate typings for. Repeat it, or list several paths after it, for more than one. (Android only)
 * `--aar` - Path to an .aar file to generate typings for. Repeat it, or list several paths after it, for more than one. (Android only)
 * `--filter` - Regex to filter typings (Currently unsupported) (iOS only)
-* `--format` - The form of the typings: `modules` (default), `global` or `both`. `NS_TYPESCRIPT_DECLARATIONS_FORMAT` sets the default.
+* `--format` - The form of the typings: `modules` (default), `global` or `moduleGlobalCompat`. `NS_TYPESCRIPT_DECLARATIONS_FORMAT` sets the default.
 * `--copy-to` - Copy generated typings to the specified folder
 
 Each `<Group:Artifact>` argument is a Gradle dependency, such as `com.google.code.gson:gson`, whose .jar and .aar files are picked from the Gradle cache. You select the versions to use from a list. Put these before `--jar` and `--aar`, which take every path that follows them. (Android only)

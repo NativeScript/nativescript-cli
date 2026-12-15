@@ -23,10 +23,10 @@ const typingsCommandOptions = {
 	jar: arrayOption({ hasSensitiveValue: true }),
 } satisfies CommandOptionsSchema;
 
-const TYPINGS_FORMATS = ["modules", "global", "both"] as const;
+const TYPINGS_FORMATS = ["modules", "global", "moduleGlobalCompat"] as const;
 /**
  * modules: ns:native modules only. global: the global declarations only.
- * both: the modules, plus their global aliases and the global form's file
+ * moduleGlobalCompat: the modules, plus their global aliases and the global form's file
  * names referencing those, so existing references keep working.
  */
 type TypingsFormat = (typeof TYPINGS_FORMATS)[number];
@@ -76,15 +76,17 @@ export class TypingsCommand extends Command({
 			);
 		}
 
-		const format = (
+		const requested =
 			this.options.format ??
 			process.env.NS_TYPESCRIPT_DECLARATIONS_FORMAT ??
 			process.env.TNS_TYPESCRIPT_DECLARATIONS_FORMAT ??
-			"modules"
-		).toLowerCase();
-		if (!this.isTypingsFormat(format)) {
+			"modules";
+		const format = TYPINGS_FORMATS.find(
+			(name) => name.toLowerCase() === requested.toLowerCase(),
+		);
+		if (!format) {
 			this.context.fail(
-				`--format takes ${TYPINGS_FORMATS.join(", ")}, not '${format}'.`,
+				`--format takes ${TYPINGS_FORMATS.join(", ")}, not '${requested}'.`,
 			);
 		}
 
@@ -181,10 +183,6 @@ export class TypingsCommand extends Command({
 		return items
 			.filter((item) => choices.includes(item.id))
 			.map((item) => item.path);
-	}
-
-	private isTypingsFormat(format: string): format is TypingsFormat {
-		return (TYPINGS_FORMATS as readonly string[]).includes(format);
 	}
 
 	private async handleAndroidTypings(targets: string[], format: TypingsFormat) {
@@ -285,7 +283,8 @@ export class TypingsCommand extends Command({
 	/**
 	 * Leaves the files the runtime's build writes for each format. android.d.ts,
 	 * the one file older generators wrote, references every library's global
-	 * file (global) or the module form's globals.d.ts (both), and in both each
+	 * file (global) or the module form's globals.d.ts (moduleGlobalCompat), and
+	 * in moduleGlobalCompat each
 	 * android!<library>.d.ts references its global!<library>.d.ts. modules has
 	 * no globals: the generator writes the aliases regardless, and any other
 	 * android.d.ts is a previous run's, which would declare every class a second
