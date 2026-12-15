@@ -25,9 +25,9 @@ const typingsCommandOptions = {
 
 const TYPINGS_FORMATS = ["modules", "global", "both"] as const;
 /**
- * modules: ns:native modules with their global aliases. global: the global
- * declarations only. both: the modules, plus the global form's file names
- * referencing their aliases, so existing references keep working.
+ * modules: ns:native modules only. global: the global declarations only.
+ * both: the modules, plus their global aliases and the global form's file
+ * names referencing those, so existing references keep working.
  */
 type TypingsFormat = (typeof TYPINGS_FORMATS)[number];
 
@@ -283,10 +283,11 @@ export class TypingsCommand extends Command({
 	}
 
 	/**
-	 * The entry files the runtime's build writes for each format: android.d.ts,
+	 * Leaves the files the runtime's build writes for each format. android.d.ts,
 	 * the one file older generators wrote, references every library's global
 	 * file (global) or the module form's globals.d.ts (both), and in both each
-	 * android!<library>.d.ts references its global!<library>.d.ts. Any other
+	 * android!<library>.d.ts references its global!<library>.d.ts. modules has
+	 * no globals: the generator writes the aliases regardless, and any other
 	 * android.d.ts is a previous run's, which would declare every class a second
 	 * time.
 	 */
@@ -296,8 +297,14 @@ export class TypingsCommand extends Command({
 			files.map((file) => `/// <reference path="./${file}" />\n`).join("");
 		const entry = path.join(outputDir, "android.d.ts");
 		if (format === "modules") {
-			if (this.$fs.exists(entry)) {
-				this.$fs.deleteFile(entry);
+			const globals = names.filter(
+				(name) =>
+					name === "android.d.ts" ||
+					name === "globals.d.ts" ||
+					/^global!.*\.d\.ts$/.test(name),
+			);
+			for (const name of globals) {
+				this.$fs.deleteFile(path.join(outputDir, name));
 			}
 			return;
 		}
@@ -350,7 +357,7 @@ export class TypingsCommand extends Command({
 		const modules = this.$fs
 			.readDirectory(outputDir)
 			.some((arch) =>
-				this.$fs.exists(path.join(outputDir, arch, "globals.d.ts")),
+				this.$fs.exists(path.join(outputDir, arch, "index.d.ts")),
 			);
 		if (format !== "global" && !modules) {
 			this.$logger.warn(

@@ -76,7 +76,7 @@ function createCommand(opts: {
 			file.startsWith("/libs/") ||
 			androidOutput.some((name) => file === path.join(androidTypings, name)) ||
 			(opts.iosModules !== false &&
-				file === path.join(iosTypings, "x86_64", "globals.d.ts")),
+				file === path.join(iosTypings, "x86_64", "index.d.ts")),
 		ensureDirectoryExists: (): void => undefined,
 		readDirectory: (dir: string) =>
 			dir === androidTypings ? [...androidOutput] : ["arm64", "x86_64"],
@@ -200,7 +200,15 @@ describe("typings command", () => {
 			"--per-library",
 		]);
 		assert.isEmpty(written);
-		assert.deepEqual(deleted, [entry]);
+		assert.deepEqual(
+			deleted.sort(),
+			[
+				"android.d.ts",
+				"global!a.d.ts",
+				"global!platform.d.ts",
+				"globals.d.ts",
+			].map((name) => path.join(androidTypings, name)),
+		);
 	});
 
 	it("writes the global form per library, with android.d.ts over it, for --format global", async () => {

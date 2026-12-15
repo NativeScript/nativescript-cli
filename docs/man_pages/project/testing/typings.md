@@ -11,19 +11,13 @@ Generates TypeScript typings for native APIs into `typings/<platform>` in the pr
 
 Without arguments, the command builds the project and the runtime writes typings for everything the app compiles against: the platform SDK and every native dependency. On Android, `--jar`, `--aar` or Gradle dependencies limit the typings to those libraries instead.
 
-With runtimes 9.2 and later, the typings are `ns:native` modules by default, a file per library (on iOS, per module, in a folder per architecture):
-
-* `ns!<library>.d.ts` declares the library's `ns:native` module.
-* `global!<library>.d.ts` declares the same classes as globals and references the module, so referencing it gives both.
-* `index.d.ts` references every module file, and `globals.d.ts` every global file.
-
-Reference only the files of the libraries the project uses, for example `typings/android/global!<library>.d.ts`.
+With runtimes 9.2 and later, the typings are `ns:native` modules by default, a file per library (on iOS, per module, in a folder per architecture): `ns!<library>.d.ts` declares the library's `ns:native` module, and `index.d.ts` references them all. Reference `index.d.ts`, or only the files of the libraries the project uses.
 
 `--format` picks the form:
 
-* `modules` (default) - The files above.
+* `modules` (default) - The modules only.
 * `global` - The global declarations only, as earlier runtimes wrote them: `objc!<Module>.d.ts` on iOS, `android!<library>.d.ts` with `android.d.ts` referencing them all on Android.
-* `both` - The modules, plus the global form's file names as references to them: `objc!<Module>.d.ts` or `android!<library>.d.ts` references `global!<library>.d.ts`, and on Android `android.d.ts` references `globals.d.ts`. A project that references the global form's files then gets the modules too, and can move to them one file at a time.
+* `both` - The modules plus global aliases over them, for code that still uses the global names: `global!<library>.d.ts` declares a library's classes as globals and references its module, so referencing it gives both, and `globals.d.ts` references them all. The global form's file names reference those aliases: `objc!<Module>.d.ts` or `android!<library>.d.ts` references `global!<library>.d.ts`, and on Android `android.d.ts` references `globals.d.ts`. A project that references the global form's files then gets the modules too, and can move to them one file at a time.
 
 Earlier runtimes ignore `--format` and write the global form.
 
