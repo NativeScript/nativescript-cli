@@ -68,8 +68,8 @@ export class TypingsCommand extends Command({
 	private $staticConfig = inject<IStaticConfig>("staticConfig");
 
 	public async run(): Promise<void> {
-		const platform = this.context.params.platform as string;
-		const targets = this.context.params.targets as string[];
+		const platform = this.context.params.platform;
+		const targets = this.context.params.targets;
 		if (targets.length && !this.$mobileHelper.isAndroidPlatform(platform)) {
 			this.context.fail(
 				"Gradle dependencies can only be given when generating Android typings.",
