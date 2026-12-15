@@ -7,6 +7,12 @@ interface IUpdateController {
 		projectDir: string;
 		version?: string;
 	}): Promise<boolean>;
+	/**
+	 * Rewrites an object-form config to use defineConfig, when the project's
+	 * installed CLI can read it.
+	 * @returns whether the config was changed.
+	 */
+	updateConfig(projectDir: string): Promise<boolean>;
 }
 
 interface IUpdateOptions {

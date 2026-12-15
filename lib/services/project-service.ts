@@ -28,6 +28,9 @@ import {
 	IChildProcess,
 } from "../common/declarations";
 import * as _ from "lodash";
+import { inject } from "../common/di";
+import { PackageManager } from "../contracts/package-manager";
+import { addCliDependency } from "../helpers/cli-dependency";
 import { injector } from "../common/yok";
 import { ITempService } from "../definitions/temp-service";
 
@@ -47,8 +50,10 @@ export class ProjectService implements IProjectService {
 		private $projectTemplatesService: IProjectTemplatesService,
 		private $tempService: ITempService,
 		private $staticConfig: IStaticConfig,
-		private $childProcess: IChildProcess
+		private $childProcess: IChildProcess,
 	) {}
+
+	private packageManager = inject(PackageManager);
 
 	public async validateProjectName(opts: {
 		projectName: string;
@@ -58,7 +63,7 @@ export class ProjectService implements IProjectService {
 		let projectName = opts.projectName;
 		if (!projectName) {
 			this.$errors.failWithHelp(
-				"You must specify <App name> when creating a new project."
+				"You must specify <App name> when creating a new project.",
 			);
 		}
 
@@ -76,7 +81,7 @@ export class ProjectService implements IProjectService {
 	@exported("projectService")
 	@performanceLog()
 	public async createProject(
-		projectOptions: IProjectSettings
+		projectOptions: IProjectSettings,
 	): Promise<ICreateProjectData> {
 		const projectName = await this.validateProjectName({
 			projectName: projectOptions.projectName,
@@ -85,7 +90,7 @@ export class ProjectService implements IProjectService {
 		});
 		const projectDir = this.getValidProjectDir(
 			projectOptions.pathToProject,
-			projectName
+			projectName,
 		);
 
 		this.$fs.createDirectory(projectDir);
@@ -94,10 +99,10 @@ export class ProjectService implements IProjectService {
 			projectOptions.appId ||
 			this.$projectHelper.generateDefaultAppId(
 				projectName,
-				constants.DEFAULT_APP_IDENTIFIER_PREFIX
+				constants.DEFAULT_APP_IDENTIFIER_PREFIX,
 			);
 		this.$logger.trace(
-			`Creating a new NativeScript project with name ${projectName} and id ${appId} at location ${projectDir}`
+			`Creating a new NativeScript project with name ${projectName} and id ${appId} at location ${projectDir}`,
 		);
 
 		const projectCreationData = await this.createProjectCore({
@@ -123,12 +128,12 @@ export class ProjectService implements IProjectService {
 				await this.$childProcess.exec(`git init ${projectDir}`);
 				await this.$childProcess.exec(`git -C ${projectDir} add --all`);
 				await this.$childProcess.exec(
-					`git -C ${projectDir} commit --no-verify -m "init"`
+					`git -C ${projectDir} commit --no-verify -m "init"`,
 				);
 			} catch (err) {
 				this.$logger.trace(
 					"Unable to initialize git repository. Error is: ",
-					err
+					err,
 				);
 			}
 		}
@@ -141,9 +146,8 @@ export class ProjectService implements IProjectService {
 	@exported("projectService")
 	public isValidNativeScriptProject(pathToProject?: string): boolean {
 		try {
-			const projectData = this.$projectDataService.getProjectData(
-				pathToProject
-			);
+			const projectData =
+				this.$projectDataService.getProjectData(pathToProject);
 
 			return (
 				!!projectData &&
@@ -160,7 +164,7 @@ export class ProjectService implements IProjectService {
 
 	private getValidProjectDir(
 		pathToProject: string,
-		projectName: string
+		projectName: string,
 	): string {
 		const selectedPath = path.resolve(pathToProject || ".");
 		const projectDir = path.join(selectedPath, projectName);
@@ -169,25 +173,21 @@ export class ProjectService implements IProjectService {
 	}
 
 	private async createProjectCore(
-		projectCreationSettings: IProjectCreationSettings
+		projectCreationSettings: IProjectCreationSettings,
 	): Promise<ICreateProjectData> {
-		const {
-			template,
-			projectDir,
-			appId,
-			projectName,
-			ignoreScripts,
-		} = projectCreationSettings;
+		const { template, projectDir, appId, projectName, ignoreScripts } =
+			projectCreationSettings;
 
 		try {
 			const templateData = await this.$projectTemplatesService.prepareTemplate(
 				template,
-				projectDir
+				projectDir,
 			);
 
 			await this.extractTemplate(projectDir, templateData);
 
 			this.alterPackageJsonData(projectCreationSettings);
+			await this.addCliDependency(projectDir);
 			this.$projectConfigService.writeDefaultConfig(projectDir, appId);
 
 			await this.ensureAppResourcesExist(projectDir);
@@ -213,7 +213,7 @@ export class ProjectService implements IProjectService {
 	@performanceLog()
 	private async extractTemplate(
 		projectDir: string,
-		templateData: ITemplateData
+		templateData: ITemplateData,
 	): Promise<void> {
 		this.$fs.ensureDirectoryExists(projectDir);
 
@@ -226,42 +226,57 @@ export class ProjectService implements IProjectService {
 	@performanceLog()
 	public async ensureAppResourcesExist(projectDir: string): Promise<void> {
 		const projectData = this.$projectDataService.getProjectData(projectDir);
-		const appResourcesDestinationPath = projectData.getAppResourcesDirectoryPath(
-			projectDir
-		);
+		const appResourcesDestinationPath =
+			projectData.getAppResourcesDirectoryPath(projectDir);
 
 		if (!this.$fs.exists(appResourcesDestinationPath)) {
 			this.$logger.trace(
-				"Project does not have App_Resources - fetching from default template."
+				"Project does not have App_Resources - fetching from default template.",
 			);
 			this.$fs.createDirectory(appResourcesDestinationPath);
 			const tempDir = await this.$tempService.mkdirSync("ns-default-template");
 			// the template installed doesn't have App_Resources -> get from a default template
 			await this.$pacoteService.extractPackage(
 				constants.RESERVED_TEMPLATE_NAMES["default"],
-				tempDir
+				tempDir,
 			);
-			const templateProjectData = this.$projectDataService.getProjectData(
-				tempDir
-			);
-			const templateAppResourcesDir = templateProjectData.getAppResourcesDirectoryPath(
-				tempDir
-			);
+			const templateProjectData =
+				this.$projectDataService.getProjectData(tempDir);
+			const templateAppResourcesDir =
+				templateProjectData.getAppResourcesDirectoryPath(tempDir);
 			this.$fs.copyFile(
 				path.join(templateAppResourcesDir, "*"),
-				appResourcesDestinationPath
+				appResourcesDestinationPath,
 			);
 		}
 	}
 
 	@performanceLog()
+	private async addCliDependency(projectDir: string): Promise<void> {
+		const projectFilePath = path.join(
+			projectDir,
+			this.$staticConfig.PROJECT_FILE_NAME,
+		);
+		const packageJsonData = this.$fs.readJson(projectFilePath);
+		const added = await addCliDependency(packageJsonData, {
+			runningVersion: this.$staticConfig.version,
+			packageManager: this.packageManager,
+			pacoteService: this.$pacoteService,
+			logger: this.$logger,
+		});
+
+		if (added) {
+			this.$fs.writeJson(projectFilePath, packageJsonData);
+		}
+	}
+
 	private alterPackageJsonData(
-		projectCreationSettings: IProjectCreationSettings
+		projectCreationSettings: IProjectCreationSettings,
 	): void {
 		const { projectDir, projectName } = projectCreationSettings;
 		const projectFilePath = path.join(
 			projectDir,
-			this.$staticConfig.PROJECT_FILE_NAME
+			this.$staticConfig.PROJECT_FILE_NAME,
 		);
 
 		let packageJsonData = this.$fs.readJson(projectFilePath);

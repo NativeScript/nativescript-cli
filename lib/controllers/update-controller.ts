@@ -1,3 +1,4 @@
+import * as path from "path";
 import * as semver from "semver";
 import * as constants from "../constants";
 import { UpdateControllerBase } from "./update-controller-base";
@@ -7,6 +8,7 @@ import {
 	IProjectCleanupService,
 	IProjectBackupService,
 	IBackup,
+	IProjectConfigService,
 } from "../definitions/project";
 import { IPlatformsDataService } from "../definitions/platform";
 import {
@@ -16,6 +18,11 @@ import {
 } from "../declarations";
 import { IFileSystem, IErrors } from "../common/declarations";
 import { injector } from "../common/yok";
+import { inject } from "../common/di";
+import {
+	CLI_PACKAGE_NAME,
+	getCliDependencyVersion,
+} from "../helpers/cli-dependency";
 import { PackageVersion } from "../constants";
 import { IDependency } from "../definitions/migrate";
 import { IPluginsService } from "../definitions/plugins";
@@ -27,7 +34,8 @@ import {
 
 export class UpdateController
 	extends UpdateControllerBase
-	implements IUpdateController {
+	implements IUpdateController
+{
 	static readonly updatableDependencies: IDependency[] = [
 		// dependencies
 		{
@@ -55,6 +63,15 @@ export class UpdateController
 		},
 	];
 
+	/**
+	 * The CLI itself. Unlike the packages above it is added when the project
+	 * lacks it: a config importing `defineConfig` from it needs it installed.
+	 */
+	static readonly cliDependency: IDependency = {
+		packageName: CLI_PACKAGE_NAME,
+		isDev: true,
+	};
+
 	static readonly backupFolderName: string = ".migration_backup";
 	static readonly pathsToBackup: string[] = [
 		constants.LIB_DIR_NAME,
@@ -63,9 +80,15 @@ export class UpdateController
 		constants.PACKAGE_JSON_FILE_NAME,
 		constants.PACKAGE_LOCK_JSON_FILE_NAME,
 		constants.CONFIG_NS_FILE_NAME,
+		constants.CONFIG_FILE_NAME_TS,
+		constants.CONFIG_FILE_NAME_JS,
 	];
 
 	private spinner: ITerminalSpinner;
+	private $projectConfigService = inject<IProjectConfigService>(
+		"projectConfigService",
+	);
+	private $staticConfig = inject<Config.IStaticConfig>("staticConfig");
 
 	constructor(
 		protected $fs: IFileSystem,
@@ -80,7 +103,7 @@ export class UpdateController
 		private $projectDataService: IProjectDataService,
 		private $projectBackupService: IProjectBackupService,
 		private $projectCleanupService: IProjectCleanupService,
-		private $terminalSpinnerService: ITerminalSpinnerService
+		private $terminalSpinnerService: ITerminalSpinnerService,
 	) {
 		super(
 			$fs,
@@ -88,14 +111,14 @@ export class UpdateController
 			$platformsDataService,
 			$packageInstallationManager,
 			$packageManager,
-			$pacoteService
+			$pacoteService,
 		);
 	}
 
 	public async update(updateOptions: IUpdateOptions): Promise<void> {
 		this.spinner = this.$terminalSpinnerService.createSpinner();
 		const projectData = this.$projectDataService.getProjectData(
-			updateOptions.projectDir
+			updateOptions.projectDir,
 		);
 		updateOptions.version = updateOptions.version || PackageVersion.LATEST;
 
@@ -117,36 +140,72 @@ export class UpdateController
 		this.spinner.info("Updating project dependencies");
 
 		await this.updateDependencies(projectData, updateOptions.version);
+		await this.updateCliDependency(projectData, updateOptions.version);
 
 		this.spinner.succeed("Project dependencies have been updated");
+
+		this.spinner.info("Installing project dependencies");
+
+		try {
+			await this.$packageManager.install(
+				projectData.projectDir,
+				projectData.projectDir,
+				{
+					disableNpmInstall: false,
+					frameworkPath: updateOptions.frameworkPath,
+					ignoreScripts: false,
+				},
+			);
+		} catch (error) {
+			this.spinner.fail("Installing project dependencies failed");
+			this.$errors.fail(
+				`Installing the updated dependencies failed: ${error.message}\n` +
+					`The files the update changed were backed up to ${UpdateController.backupFolderName}.`,
+			);
+		}
+
+		this.spinner.succeed("Project dependencies have been installed");
+
+		if (await this.updateConfig(projectData.projectDir)) {
+			this.spinner.succeed(
+				`${constants.CONFIG_FILE_NAME_DISPLAY} now uses defineConfig from the CLI`,
+			);
+		}
 
 		this.spinner.succeed("Update complete.");
 
 		this.$logger.info("");
 		this.$logger.printMarkdown(
 			"Project has been successfully updated. The next step is to run `ns run <platform>` to ensure everything is working properly." +
-				"\n\nPlease note that you may need additional changes to complete the update."
+				"\n\nPlease note that you may need additional changes to complete the update.",
+		);
+	}
+
+	public async updateConfig(projectDir: string): Promise<boolean> {
+		return (
+			this.installedCliSupportsDefineConfig(projectDir) &&
+			this.$projectConfigService.wrapConfigInDefineConfig(projectDir)
 		);
 	}
 
 	public async shouldUpdate(updateOptions: IUpdateOptions): Promise<boolean> {
 		const projectData = this.$projectDataService.getProjectData(
-			updateOptions.projectDir
+			updateOptions.projectDir,
 		);
 		updateOptions.version = updateOptions.version || PackageVersion.LATEST;
 
 		for (const dependency of UpdateController.updatableDependencies) {
 			this.$logger.trace(
-				`Checking if ${dependency.packageName} needs to be updated...`
+				`Checking if ${dependency.packageName} needs to be updated...`,
 			);
 			const desiredVersion = await this.getVersionFromTagOrVersion(
 				dependency.packageName,
-				updateOptions.version
+				updateOptions.version,
 			);
 
 			if (typeof desiredVersion === "boolean") {
 				this.$logger.trace(
-					`Package ${dependency.packageName} does not have version/tag ${updateOptions.version}. Skipping.`
+					`Package ${dependency.packageName} does not have version/tag ${updateOptions.version}. Skipping.`,
 				);
 
 				continue;
@@ -155,23 +214,100 @@ export class UpdateController
 			const shouldUpdate = await this.shouldUpdateDependency(
 				projectData,
 				dependency,
-				desiredVersion
+				desiredVersion,
 			);
 
 			if (shouldUpdate) {
 				this.$logger.trace(
-					`shouldUpdate is true because '${dependency.packageName} needs to be updated.'`
+					`shouldUpdate is true because '${dependency.packageName} needs to be updated.'`,
 				);
 				return true;
 			}
 		}
 
-		return false;
+		return this.shouldUpdateCliDependency(projectData, updateOptions.version);
+	}
+
+	private async shouldUpdateCliDependency(
+		projectData: IProjectData,
+		versionOrTag: string,
+	): Promise<boolean> {
+		const dependency = UpdateController.cliDependency;
+		if (!this.hasDependency(dependency, projectData)) {
+			this.$logger.trace(
+				`shouldUpdate is true because '${dependency.packageName}' is not a dependency of the project.`,
+			);
+			return true;
+		}
+
+		const cliVersion = await this.getCliVersion(versionOrTag);
+		return (
+			!!cliVersion &&
+			this.shouldUpdateDependency(projectData, dependency, cliVersion.version)
+		);
+	}
+
+	/**
+	 * CLI versions do not follow core's, so a version or range given to
+	 * `ns update` resolves the CLI from `latest`; a tag is followed.
+	 */
+	private getCliVersion(versionOrTag: string) {
+		const isVersion =
+			!!semver.valid(versionOrTag) || !!semver.validRange(versionOrTag);
+		return getCliDependencyVersion({
+			tag: isVersion ? PackageVersion.LATEST : versionOrTag,
+			runningVersion: this.$staticConfig.version,
+			packageManager: this.$packageManager,
+			pacoteService: this.$pacoteService,
+			logger: this.$logger,
+		});
+	}
+
+	private async updateCliDependency(
+		projectData: IProjectData,
+		versionOrTag: string,
+	): Promise<void> {
+		const dependency = UpdateController.cliDependency;
+		const cliVersion = await this.getCliVersion(versionOrTag);
+
+		if (!cliVersion) {
+			this.$logger.info(
+				`  - ${color.yellow(
+					dependency.packageName,
+				)} does not have version/tag ${color.green(versionOrTag)}. ` +
+					color.yellow("Skipping."),
+			);
+			return;
+		}
+
+		if (
+			this.hasDependency(dependency, projectData) &&
+			!(await this.shouldUpdateDependency(
+				projectData,
+				dependency,
+				cliVersion.version,
+			))
+		) {
+			return;
+		}
+
+		this.$pluginsService.addToPackageJson(
+			dependency.packageName,
+			cliVersion.spec,
+			dependency.isDev,
+			projectData.projectDir,
+		);
+
+		this.$logger.info(
+			`  - ${color.yellow(
+				dependency.packageName,
+			)} has been set to ${color.green(cliVersion.spec)}`,
+		);
 	}
 
 	private async updateDependencies(
 		projectData: IProjectData,
-		version: string
+		version: string,
 	): Promise<void> {
 		for (const dependency of UpdateController.updatableDependencies) {
 			await this.updateDependency(projectData, dependency, version);
@@ -181,7 +317,7 @@ export class UpdateController
 	private async updateDependency(
 		projectData: IProjectData,
 		dependency: IDependency,
-		version: string
+		version: string,
 	): Promise<void> {
 		if (!this.hasDependency(dependency, projectData)) {
 			return;
@@ -189,15 +325,15 @@ export class UpdateController
 
 		const desiredVersion = await this.getVersionFromTagOrVersion(
 			dependency.packageName,
-			version
+			version,
 		);
 
 		if (typeof desiredVersion === "boolean") {
 			this.$logger.info(
 				`  - ${color.yellow(
-					dependency.packageName
+					dependency.packageName,
 				)} does not have version/tag ${color.green(version)}. ` +
-					color.yellow("Skipping.")
+					color.yellow("Skipping."),
 			);
 
 			return;
@@ -206,52 +342,56 @@ export class UpdateController
 		const shouldUpdate = await this.shouldUpdateDependency(
 			projectData,
 			dependency,
-			desiredVersion
+			desiredVersion,
 		);
 
 		if (!shouldUpdate) {
 			return;
 		}
 
-		// check if the coerced version is the same as desired and prefix it with a ~
-		// for example:
-		// 8.0.0 -> ~8.0.0
-		// 8.0.8-next-XXX -> 8.0.8-next-XXX
-		const updatedVersion = (() => {
-			if (desiredVersion === version) {
-				return desiredVersion;
-			}
-
-			if (semver.coerce(desiredVersion).version === desiredVersion) {
-				return `~${desiredVersion}`;
-			}
-
-			return desiredVersion;
-		})();
+		const updatedVersion = this.toUpdatedVersion(desiredVersion, version);
 
 		this.$pluginsService.addToPackageJson(
 			dependency.packageName,
 			updatedVersion,
 			dependency.isDev,
-			projectData.projectDir
+			projectData.projectDir,
 		);
 
 		this.$logger.info(
 			`  - ${color.yellow(
-				dependency.packageName
-			)} has been updated to ${color.green(updatedVersion)}`
+				dependency.packageName,
+			)} has been updated to ${color.green(updatedVersion)}`,
 		);
+	}
+
+	/**
+	 * Prefixes a release resolved from a tag with `~`; a version the user
+	 * asked for, or a prerelease, is kept exact:
+	 * 8.0.0 -> ~8.0.0, 8.0.8-next-XXX -> 8.0.8-next-XXX
+	 */
+	private toUpdatedVersion(desiredVersion: string, requested: string): string {
+		if (desiredVersion === requested) {
+			return desiredVersion;
+		}
+
+		if (semver.coerce(desiredVersion).version === desiredVersion) {
+			return `~${desiredVersion}`;
+		}
+
+		return desiredVersion;
 	}
 
 	private async shouldUpdateDependency(
 		projectData: IProjectData,
 		dependency: IDependency,
-		desiredVersion: string
+		desiredVersion: string,
 	): Promise<boolean> {
-		const installedVersion = await this.$packageInstallationManager.getInstalledDependencyVersion(
-			dependency.packageName,
-			projectData.projectDir
-		);
+		const installedVersion =
+			await this.$packageInstallationManager.getInstalledDependencyVersion(
+				dependency.packageName,
+				projectData.projectDir,
+			);
 
 		if (!installedVersion) {
 			return false;
@@ -262,7 +402,7 @@ export class UpdateController
 
 	private async getVersionFromTagOrVersion(
 		packageName: string,
-		versionOrTag: string
+		versionOrTag: string,
 	): Promise<string | boolean> {
 		if (semver.valid(versionOrTag) || semver.validRange(versionOrTag)) {
 			return versionOrTag;
@@ -270,7 +410,7 @@ export class UpdateController
 
 		const version = await this.$packageManager.getTagVersion(
 			packageName,
-			versionOrTag
+			versionOrTag,
 		);
 
 		if (!version) {
@@ -294,12 +434,69 @@ export class UpdateController
 	}
 
 	private async cleanUpProject(projectData: IProjectData): Promise<void> {
+		const runningFromProject = this.isRunningFromProject(projectData);
+		if (runningFromProject) {
+			this.$logger.trace(
+				"The running CLI is installed in the project; keeping node_modules.",
+			);
+		}
+
 		await this.$projectCleanupService.clean([
 			constants.HOOKS_DIR_NAME,
 			projectData.getBuildRelativeDirectoryPath(),
-			constants.NODE_MODULES_FOLDER_NAME,
+			...(runningFromProject ? [] : [constants.NODE_MODULES_FOLDER_NAME]),
 			constants.PACKAGE_LOCK_JSON_FILE_NAME,
 		]);
+	}
+
+	/**
+	 * A config importing defineConfig only loads with a CLI that has it, so
+	 * the project's copy must be at least this one.
+	 */
+	private installedCliSupportsDefineConfig(projectDir: string): boolean {
+		try {
+			const { version } = this.$fs.readJson(
+				path.join(
+					projectDir,
+					constants.NODE_MODULES_FOLDER_NAME,
+					CLI_PACKAGE_NAME,
+					constants.PACKAGE_JSON_FILE_NAME,
+				),
+			);
+			const runningVersion = this.$staticConfig.version;
+			return (
+				!!semver.valid(version) &&
+				!!semver.valid(runningVersion) &&
+				semver.gte(version, runningVersion)
+			);
+		} catch (error) {
+			this.$logger.trace(
+				"Could not read the installed CLI version; leaving the config as is.",
+				error,
+			);
+			return false;
+		}
+	}
+
+	/**
+	 * Whether this CLI is the project's own install. Its code and dependencies
+	 * then live in the project's node_modules, and much of it is loaded lazily,
+	 * so deleting that folder would break the rest of the update.
+	 */
+	private isRunningFromProject(projectData: IProjectData): boolean {
+		const nodeModules = path.join(
+			projectData.projectDir,
+			constants.NODE_MODULES_FOLDER_NAME,
+		);
+		if (!this.$fs.exists(nodeModules)) {
+			return false;
+		}
+
+		const cliRoot = this.$fs.realpath(path.resolve(__dirname, "..", ".."));
+		const relative = path.relative(this.$fs.realpath(nodeModules), cliRoot);
+		return (
+			!!relative && !relative.startsWith("..") && !path.isAbsolute(relative)
+		);
 	}
 }
 
