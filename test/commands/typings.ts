@@ -286,13 +286,16 @@ describe("typings command", () => {
 	});
 
 	it("writes the global form per library, with android.d.ts over it, for --format global", async () => {
-		const { command, spawns, written } = createCommand({
+		const { command, spawns, written, deleted } = createCommand({
 			options: { jar: ["/libs/a.jar"], format: "global" },
 			generatorHelp: "  --ns-native-modules  ...",
 			androidOutput: [
 				"android!a.d.ts",
 				"android!platform.d.ts",
 				"android-declarations.d.ts",
+				"global!a.d.ts",
+				"globals.d.ts",
+				"ns!a.d.ts",
 			],
 		});
 
@@ -307,6 +310,10 @@ describe("typings command", () => {
 			[entry]:
 				'/// <reference path="./android!a.d.ts" />\n/// <reference path="./android!platform.d.ts" />\n',
 		});
+		assert.deepEqual(deleted.sort(), [
+			path.join(androidTypings, "global!a.d.ts"),
+			path.join(androidTypings, "globals.d.ts"),
+		]);
 	});
 
 	it("points the global form's file names at the modules for --format moduleGlobalCompat", async () => {

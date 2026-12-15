@@ -296,7 +296,9 @@ export class TypingsCommand extends Command({
 	 * android!<library>.d.ts references its global!<library>.d.ts. modules has
 	 * no globals: the generator writes the aliases regardless, and any other
 	 * android.d.ts is a previous run's, which would declare every class a second
-	 * time, as would android!<library>.d.ts files from another form.
+	 * time, as would android!<library>.d.ts files from another form. global
+	 * likewise drops moduleGlobalCompat's global!<library>.d.ts and globals.d.ts,
+	 * which name the same classes as its android!<library>.d.ts files.
 	 */
 	private writeAndroidEntries(outputDir: string, format: TypingsFormat): void {
 		const names = this.$fs.readDirectory(outputDir).sort();
@@ -316,6 +318,12 @@ export class TypingsCommand extends Command({
 			return;
 		}
 		if (format === "global") {
+			const aliases = names.filter(
+				(name) => name === "globals.d.ts" || /^global!.*\.d\.ts$/.test(name),
+			);
+			for (const name of aliases) {
+				this.$fs.deleteFile(path.join(outputDir, name));
+			}
 			this.$fs.writeFile(
 				entry,
 				references(names.filter((name) => /^android!.*\.d\.ts$/.test(name))),
