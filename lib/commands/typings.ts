@@ -172,8 +172,20 @@ export class TypingsCommand extends Command({
 
 		if (!targets.length && !files.length) {
 			await this.buildWithTypings("android", outputDir);
-			this.writeAndroidEntryPoint(outputDir);
+			if (!this.writeAndroidEntryPoint(outputDir)) {
+				this.$logger.warn(
+					"This Android runtime writes typings for the platform only. @nativescript/android 9.2 and later also write them for every native dependency.",
+				);
+			}
 			return;
+		}
+
+		for (const file of files) {
+			if (!this.$fs.exists(file)) {
+				this.context.fail(
+					`'${file}' was given to --jar or --aar but is not a file. Those options take every value after them, so put the platform and Gradle dependencies before them.`,
+				);
+			}
 		}
 
 		for (const target of targets) {
@@ -242,14 +254,17 @@ export class TypingsCommand extends Command({
 	 * The ns:native output's entry point is globals.d.ts instead, so android.d.ts
 	 * becomes a reference to it. Rewriting it also drops a previous run's copy,
 	 * which would declare every class a second time.
+	 * Returns whether the output was in the ns:native form.
 	 */
-	private writeAndroidEntryPoint(outputDir: string): void {
-		if (this.$fs.exists(path.join(outputDir, "globals.d.ts"))) {
-			this.$fs.writeFile(
-				path.join(outputDir, "android.d.ts"),
-				'/// <reference path="./globals.d.ts" />\n',
-			);
+	private writeAndroidEntryPoint(outputDir: string): boolean {
+		if (!this.$fs.exists(path.join(outputDir, "globals.d.ts"))) {
+			return false;
 		}
+		this.$fs.writeFile(
+			path.join(outputDir, "android.d.ts"),
+			'/// <reference path="./globals.d.ts" />\n',
+		);
+		return true;
 	}
 
 	/**

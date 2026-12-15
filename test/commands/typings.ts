@@ -23,9 +23,11 @@ const generator = path.join(
 function createCommand(opts: {
 	options?: { jar?: string[]; aar?: string[] };
 	generatorHelp?: string;
+	nsNativeOutput?: boolean;
 }) {
 	const spawns: ISpawn[] = [];
 	const written: Record<string, string> = {};
+	const warnings: string[] = [];
 	const injector = new Yok();
 	injector.register("errors", {
 		fail: (message: string): never => {
@@ -37,7 +39,9 @@ function createCommand(opts: {
 	});
 	injector.register("logger", {
 		info: (): void => undefined,
-		warn: (): void => undefined,
+		warn: (message: string): void => {
+			warnings.push(message);
+		},
 		trace: (): void => undefined,
 	});
 	injector.register("options", { ...opts.options });
@@ -54,7 +58,10 @@ function createCommand(opts: {
 	injector.register("prompter", {});
 	injector.register("fs", {
 		exists: (file: string) =>
-			file === generator || file === path.join(androidTypings, "globals.d.ts"),
+			file === generator ||
+			file.startsWith("/libs/") ||
+			(opts.nsNativeOutput !== false &&
+				file === path.join(androidTypings, "globals.d.ts")),
 		ensureDirectoryExists: (): void => undefined,
 		writeFile: (file: string, content: string) => {
 			written[file] = content;
@@ -79,7 +86,7 @@ function createCommand(opts: {
 		TypingsCommand.definition,
 		<any>injector,
 	);
-	return { command, spawns, written };
+	return { command, spawns, written, warnings };
 }
 
 describe("typings command", () => {
@@ -98,6 +105,31 @@ describe("typings command", () => {
 			written[path.join(androidTypings, "android.d.ts")],
 			'/// <reference path="./globals.d.ts" />\n',
 		);
+	});
+
+	it("warns that a runtime without ns:native output types the platform only", async () => {
+		const { command, spawns, written, warnings } = createCommand({
+			nsNativeOutput: false,
+		});
+
+		await command.execute(["android"]);
+
+		assert.lengthOf(spawns, 1);
+		assert.isEmpty(written);
+		assert.lengthOf(warnings, 1);
+		assert.match(warnings[0], /platform only/);
+	});
+
+	it("rejects a --jar value that is not a file", async () => {
+		const { command, spawns } = createCommand({
+			options: { jar: ["/libs/a.jar", "android"] },
+		});
+
+		await assert.isRejected(
+			command.execute(["android"]),
+			/'android' was given to --jar or --aar but is not a file/,
+		);
+		assert.isEmpty(spawns);
 	});
 
 	it("asks a generator that supports them for ns:native modules per library", async () => {
