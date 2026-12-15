@@ -7,7 +7,12 @@ position: 16
 
 ### Description
 
-Updates the project with the latest versions of iOS/Android runtimes, cross-platform modules and "@nativescript/webpack".
+Updates the project with the latest versions of iOS/Android runtimes, cross-platform modules, "@nativescript/webpack" and the NativeScript CLI (`nativescript`), then installs the project's dependencies.
+
+The CLI is added to the project's `devDependencies` when it is missing. It follows the tag passed to the command (`latest` when a version or range is passed, since CLI versions do not follow the runtimes'), and is never set below the running CLI when that version is published. Once it is installed, `ns` run inside the project uses that copy. When the running CLI is the project's own copy, `node_modules` is kept instead of being removed.
+
+After a successful install, a `nativescript.config.(js|ts)` that exports a plain object is rewritten to export `defineConfig({...})` from `nativescript`, provided the installed CLI is at least the running one.
+
 In order to get the latest development release instead, pass `next` as argument:
 `ns update next`
 
