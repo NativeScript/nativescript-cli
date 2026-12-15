@@ -254,29 +254,32 @@ describe("defineCommand", () => {
 			// The repo builds without strictNullChecks, which erases the very
 			// `| undefined` under test, so the assertions live in their own
 			// strict project.
-			const project = path.join(
-				__dirname,
-				"..",
-				"..",
-				"test",
-				"type-fixtures",
-				"tsconfig.json",
-			);
-			const result = spawnSync(
-				process.execPath,
-				[require.resolve("typescript/bin/tsc"), "-p", project],
-				{ encoding: "utf8" },
-			);
-
 			// define-command.ts reaches the DI types, which drag in most of the
-			// repo — none of which was ever strict-clean. Only the fixture and the
-			// module it pins are under test here.
+			// repo — none of which was ever strict-clean. Only the fixtures and the
+			// module they pin are under test here.
 			const underTest =
-				/^(.*[\\/])?(define-command|define-command-types)\.ts\(/;
-			const failures = `${result.stdout || ""}${result.stderr || ""}`
-				.split(/\r?\n/)
-				.filter((line) => /\.ts\(\d+,\d+\): error TS/.test(line))
-				.filter((line) => underTest.test(line));
+				/^(.*[\\/])?(define-command|define-command-types(-loose)?)\.ts\(/;
+			const failures = ["tsconfig.json", "tsconfig.loose.json"].flatMap(
+				(config) => {
+					const project = path.join(
+						__dirname,
+						"..",
+						"..",
+						"test",
+						"type-fixtures",
+						config,
+					);
+					const result = spawnSync(
+						process.execPath,
+						[require.resolve("typescript/bin/tsc"), "-p", project],
+						{ encoding: "utf8" },
+					);
+					return `${result.stdout || ""}${result.stderr || ""}`
+						.split(/\r?\n/)
+						.filter((line) => /\.ts\(\d+,\d+\): error TS/.test(line))
+						.filter((line) => underTest.test(line));
+				},
+			);
 
 			assert.deepEqual(failures, []);
 		});

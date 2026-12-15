@@ -49,13 +49,14 @@ export function validatePlatformArgument(
 }
 
 /** The `platform` positional argument, shared by prepare, deploy and embed. */
-export const platformParam: ParamSpec<any> = {
-	name: "platform",
+export const platformParam = {
+	// A literal name, so a command listing this spec gets `ctx.params.platform`.
+	name: "platform" as const,
 	validate(value, context) {
 		validatePlatformArgument(context.injector, value);
 		return true;
 	},
-};
+} satisfies ParamSpec<any>;
 
 export function validatePlatformOptions(
 	context: PlatformSigningContext,
