@@ -549,7 +549,7 @@ export interface CommandContext<
 	/** Positional arguments, after the command name has been consumed. */
 	args: string[];
 	/** The same arguments keyed by the names the `params` specs declare. */
-	params: TParamValues;
+	readonly params: TParamValues;
 	/**
 	 * Current value of every option the command declares, its groups and inline
 	 * specs merged, and nothing else.

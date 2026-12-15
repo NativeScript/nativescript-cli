@@ -139,6 +139,8 @@ defineCommand({
 		>();
 		// @ts-expect-error The handlers after setup get the same object.
 		ctx.params.platform = undefined;
+		// @ts-expect-error They get the same context too.
+		ctx.params = { platform: undefined, extra: [] };
 	},
 	run: () => undefined,
 });
