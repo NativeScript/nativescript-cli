@@ -583,12 +583,6 @@ interface IAndroidOptions extends IEmbedOptions {
 
 interface IIOSOptions extends IEmbedOptions {}
 
-interface ITypingsOptions {
-	jar: string;
-	aar: string;
-	filter: string;
-}
-
 interface IOptions
 	extends
 		IRelease,
@@ -611,8 +605,7 @@ interface IOptions
 		IPort,
 		IEnvOptions,
 		IPluginSeedOptions,
-		IGenerateOptions,
-		ITypingsOptions {
+		IGenerateOptions {
 	argv: IYargArgv;
 	/**
 	 * @param commandLineGroups Given for the command the user typed: the option
