@@ -442,10 +442,14 @@ defineCommand({
 
 `ctx.params` is typed from the specs: a variadic spec's value is `string[]`,
 a required one's `string`, and an optional one's `string | undefined`, under
-the spec's `name`. A name that is not a literal type, such as one read from a
-spec typed as `ParamSpec`, leaves the keys unknown and every value
-`string | string[]`; declare a shared spec with `satisfies ParamSpec` and a
-literal name instead. The class form types `this.context.params` the same way.
+the spec's `name`. Only a list written out in place, whose names are literal
+types, says which keys exist; any other array, or a name such as one read from
+a spec typed as `ParamSpec`, leaves the keys unknown and every value
+`string | string[]`. Declare a shared spec with `satisfies ParamSpec` and a
+literal name instead. `setup` runs before the policy is enforced, so it sees a
+required param as possibly `undefined`. The class form types
+`this.context.params` as its methods see them; its constructor and field
+initializers run as `setup`, where a required param may still be missing.
 
 A spec accepts:
 

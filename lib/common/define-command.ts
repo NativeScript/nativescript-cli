@@ -444,29 +444,69 @@ export type ArgumentSpec<TSchema extends CommandOptionsInput = {}> =
 export type ParamsPolicy<TSchema extends CommandOptionsInput = {}> =
 	"none" | "any" | readonly ParamSpec<TSchema>[];
 
-type ParamValue<TSpec> = TSpec extends { variadic: true }
+type SpecFlag<TSpec, TFlag extends string> = TFlag extends keyof TSpec
+	? TSpec[TFlag]
+	: undefined;
+
+// A flag typed `boolean` may be either at runtime, so only a literal `true`
+// decides the value's type.
+type ParamValue<TSpec> = [SpecFlag<TSpec, "variadic">] extends [true]
 	? string[]
-	: TSpec extends { required: true }
-		? string
-		: string | undefined;
+	: true extends SpecFlag<TSpec, "variadic">
+		? string | string[] | undefined
+		: [SpecFlag<TSpec, "required">] extends [true]
+			? string
+			: string | undefined;
+
+type IsSingleLiteral<T> = [T] extends [string]
+	? string extends T
+		? false
+		: IsUnion<T> extends false
+			? true
+			: false
+	: false;
+// Distributes over the specs: false when any spec's name is not one literal.
+type SpecNamesAreLiterals<TSpec> =
+	TSpec extends ParamSpec<any> ? IsSingleLiteral<TSpec["name"]> : never;
+type IsUnion<T, TAll = T> = T extends unknown
+	? [TAll] extends [T]
+		? false
+		: true
+	: never;
 
 /**
  * The `ctx.params` a `params` policy declares: each spec's value under its
- * name. Specs whose names are not literal types, such as a shared
- * `ParamSpec` constant, leave the keys unknown, and so does a definition the
- * policy is not inferred for.
+ * name. Only a tuple of specs whose names are single literal types says
+ * which keys exist: any other array, such as one including a shared
+ * `ParamSpec` constant, leaves the keys unknown, and so does a definition
+ * the policy is not inferred for.
  */
 export type ParamValuesOf<TParams> = [TParams] extends [
 	readonly ParamSpec<any>[],
 ]
-	? string extends TParams[number]["name"]
+	? number extends TParams["length"]
 		? CommandParamValues
-		: {
-				[TSpec in TParams[number] as TSpec["name"]]: ParamValue<TSpec>;
-			}
+		: false extends SpecNamesAreLiterals<TParams[number]>
+			? CommandParamValues
+			: {
+					[TSpec in TParams[number] as TSpec["name"]]: ParamValue<TSpec>;
+				}
 	: [TParams] extends ["none" | "any"]
 		? {}
 		: CommandParamValues;
+
+/**
+ * `ctx.params` as `setup` sees it: setup runs before the params policy is
+ * enforced, so a required param may still be missing. A variadic one is
+ * always an array.
+ */
+export type UnvalidatedParamValues<TValues> = string extends keyof TValues
+	? TValues
+	: {
+			[K in keyof TValues]: TValues[K] extends string[]
+				? TValues[K]
+				: TValues[K] | undefined;
+		};
 
 /**
  * Inferring `params` as a type parameter drops the excess property check a
@@ -560,7 +600,10 @@ export interface CommandDefinition<
 	 * `inject()` at the top of `run` instead.
 	 */
 	setup?(
-		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
+		context: CommandContext<
+			TSchema,
+			UnvalidatedParamValues<ParamValuesOf<TParams>>
+		>,
 	): TSetup | Promise<TSetup>;
 	canExecute?(
 		context: CommandContext<TSchema, ParamValuesOf<TParams>>,
@@ -1130,7 +1173,10 @@ export abstract class CommandBase<
 > {
 	/**
 	 * The instance is built once per invocation, as that invocation's `setup`,
-	 * so the context captured here is the one its own run was handed.
+	 * so the context captured here is the one its own run was handed. Its
+	 * `params` are typed as the methods see them, once the params policy has
+	 * been enforced; a field initializer or the constructor runs before that,
+	 * so a required param may still be missing there.
 	 */
 	protected readonly context: CommandContext<TSchema, ParamValuesOf<TParams>> =
 		inject(COMMAND_CONTEXT);

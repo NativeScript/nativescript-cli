@@ -120,6 +120,55 @@ defineCommand({
 	},
 });
 
+// setup runs before required params are enforced, so they may be absent there.
+defineCommand({
+	name: "typefixture|setup-params",
+	params: [
+		{ name: "platform", required: true },
+		{ name: "extra", variadic: true },
+	],
+	setup(ctx) {
+		expectExactType<
+			IsExact<
+				typeof ctx.params,
+				{ platform: string | undefined; extra: string[] }
+			>
+		>();
+	},
+	run: () => undefined,
+});
+
+// A flag typed `boolean` may be either value at runtime.
+declare const collect: boolean;
+defineCommand({
+	name: "typefixture|widened-variadic",
+	params: [{ name: "rest", required: true, variadic: collect }],
+	run(ctx) {
+		expectExactType<
+			IsExact<typeof ctx.params, { rest: string | string[] | undefined }>
+		>();
+	},
+});
+
+// An array that is not a tuple, or a name that is a union, does not say
+// which keys exist.
+const someSpecs: { name: "target"; required: true }[] = [];
+defineCommand({
+	name: "typefixture|spec-array",
+	params: someSpecs,
+	run(ctx) {
+		expectExactType<IsExact<typeof ctx.params, CommandParamValues>>();
+	},
+});
+declare const eitherName: "a" | "b";
+defineCommand({
+	name: "typefixture|union-name",
+	params: [{ name: eitherName, required: true }],
+	run(ctx) {
+		expectExactType<IsExact<typeof ctx.params, CommandParamValues>>();
+	},
+});
+
 // The class form infers them the same way.
 class TypedParamsCommand extends Command({
 	name: "typefixture|class-params",
