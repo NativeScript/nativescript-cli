@@ -1,8 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
-import type { NativeScriptConfig } from "./config-shape";
+import type { NativeScriptConfig } from "./types";
 
-export type { NativeScriptConfig } from "./config-shape";
+export type * from "./types";
 
 /**
  * What a `nativescript.config` callback is called with: the invocation the

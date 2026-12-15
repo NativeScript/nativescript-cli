@@ -102,6 +102,19 @@ Types `nativescript.config.ts`. Takes the config, or a function that returns it 
 
 The function must return synchronously.
 
+The config is typed with the CLI's `NativeScriptConfig`. It and its parts (`IOSConfig`, `AndroidConfig`, `CLIConfig`, ...) are interfaces, so a plugin or runtime declares the keys it reads:
+
+```TypeScript
+declare module 'nativescript' {
+	interface NativeScriptConfig {
+		myPlugin?: { apiKey?: string };
+	}
+	interface AndroidConfig {
+		myRuntimeFlag?: boolean;
+	}
+}
+```
+
 ```TypeScript
 import { defineConfig, mergeConfig } from 'nativescript';
 import { pluginConfig } from 'some-plugin/config';
