@@ -447,7 +447,8 @@ types, says which keys exist; any other array, or a name such as one read from
 a spec typed as `ParamSpec`, leaves the keys unknown and every value
 `string | string[]`. Declare a shared spec with `satisfies ParamSpec` and a
 literal name instead. `setup` runs before the policy is enforced, so it sees a
-required param as possibly `undefined`. The class form types
+required param as possibly `undefined`, and read-only, since the handlers
+after it get the same object. The class form types
 `this.context.params` as its methods see them; its constructor and field
 initializers run as `setup`, where a required param may still be missing.
 

@@ -448,15 +448,24 @@ type SpecFlag<TSpec, TFlag extends string> = TFlag extends keyof TSpec
 	? TSpec[TFlag]
 	: undefined;
 
+// Without strictNullChecks `undefined`, an absent flag, extends `true` too,
+// so the check also runs the other way.
+type IsLiteralTrue<T> = [T] extends [true]
+	? [true] extends [T]
+		? true
+		: false
+	: false;
+
 // A flag typed `boolean` may be either at runtime, so only a literal `true`
 // decides the value's type.
-type ParamValue<TSpec> = [SpecFlag<TSpec, "variadic">] extends [true]
-	? string[]
-	: true extends SpecFlag<TSpec, "variadic">
-		? string | string[] | undefined
-		: [SpecFlag<TSpec, "required">] extends [true]
-			? string
-			: string | undefined;
+type ParamValue<TSpec> =
+	IsLiteralTrue<SpecFlag<TSpec, "variadic">> extends true
+		? string[]
+		: true extends SpecFlag<TSpec, "variadic">
+			? string | string[] | undefined
+			: IsLiteralTrue<SpecFlag<TSpec, "required">> extends true
+				? string
+				: string | undefined;
 
 type IsSingleLiteral<T> = [T] extends [string]
 	? string extends T
@@ -498,13 +507,14 @@ export type ParamValuesOf<TParams> = [TParams] extends [
 /**
  * `ctx.params` as `setup` sees it: setup runs before the params policy is
  * enforced, so a required param may still be missing. A variadic one is
- * always an array.
+ * always an array. The handlers after setup get the same object, so setup
+ * cannot write to it.
  */
 export type UnvalidatedParamValues<TValues> = string extends keyof TValues
 	? TValues
 	: {
-			[K in keyof TValues]: TValues[K] extends string[]
-				? TValues[K]
+			readonly [K in keyof TValues]: TValues[K] extends string[]
+				? readonly string[]
 				: TValues[K] | undefined;
 		};
 

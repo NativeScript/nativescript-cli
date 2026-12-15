@@ -131,9 +131,14 @@ defineCommand({
 		expectExactType<
 			IsExact<
 				typeof ctx.params,
-				{ platform: string | undefined; extra: string[] }
+				{
+					readonly platform: string | undefined;
+					readonly extra: readonly string[];
+				}
 			>
 		>();
+		// @ts-expect-error The handlers after setup get the same object.
+		ctx.params.platform = undefined;
 	},
 	run: () => undefined,
 });
