@@ -44,6 +44,7 @@ import {
 } from "../../helpers/package-path-helper";
 import { commandShortcutsOwnTerminal } from "../key-shortcuts";
 import { isCIEnvironment } from "../../common/helpers";
+import { CONFIG_ENV_VARIABLE } from "../../nativescript-config";
 
 // todo: move out of here
 interface IBundlerMessage<T = any> {
@@ -843,6 +844,7 @@ export class BundlerCompilerService
 			...process.env,
 			NATIVESCRIPT_WEBPACK_ENV: JSON.stringify(envData),
 			NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
+			...this.getConfigEnvVariable(projectData),
 			...(isVite
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
@@ -989,6 +991,18 @@ export class BundlerCompilerService
 	 * the token the CLI writes into that file; otherwise the package bakes
 	 * the origin into `bundle.mjs`.
 	 */
+	/**
+	 * Hands the bundler the invocation it was started for, so a
+	 * `nativescript.config` callback evaluated in it sees the same command.
+	 */
+	private getConfigEnvVariable(projectData: IProjectData): IStringDictionary {
+		return {
+			[CONFIG_ENV_VARIABLE]: JSON.stringify(
+				this.$projectConfigService.getConfigEnv(projectData.projectDir),
+			),
+		};
+	}
+
 	private async getViteChildEnv(
 		platform: string,
 		prepareData: IPrepareData,
@@ -1128,6 +1142,7 @@ export class BundlerCompilerService
 			env: {
 				...process.env,
 				NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
+				...this.getConfigEnvVariable(projectData),
 				...viteEnv,
 				...(hooks.singleProcess ? { [VITE_SINGLE_PROCESS_ENV]: "1" } : {}),
 			},

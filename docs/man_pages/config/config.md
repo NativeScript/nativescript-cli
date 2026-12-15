@@ -26,6 +26,17 @@ Set a value | `$ ns config set <key> <value>`
 ### Notes
 
 * Keys use dot-notation, for example: `ios.id`, `android.codeCache`, `bundler`.
+* The config can export `defineConfig(...)` from `nativescript`, passing either the config or a function that returns it. The function is called with the invocation the config is read for — `command`, `platform`, `release`, `env` (the `--env.*` values) and `projectDir` — and must return synchronously. Use `mergeConfig` from `nativescript` to combine it with configs shipped by plugins:
+
+	```ts
+	import { defineConfig, mergeConfig } from 'nativescript';
+	import { pluginConfig } from 'some-plugin/config';
+
+	export default defineConfig((env) =>
+	  mergeConfig({ id: 'org.nativescript.app', appPath: 'src' }, pluginConfig(env)),
+	);
+	```
+* Tools that read the config call `loadConfig({ projectDir, env })` from `nativescript` instead of evaluating the file. In a process started by the CLI, such as the bundler, `env` defaults to the running command.
 * Values are parsed as JSON when possible. Use quotes for strings with spaces.
 
 <% if(isHtml) { %>

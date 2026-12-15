@@ -621,6 +621,14 @@ export class ProjectConfigServiceStub implements IProjectConfigService {
 		return this.config;
 	}
 
+	async wrapConfigInDefineConfig(projectDir?: string): Promise<boolean> {
+		return false;
+	}
+
+	getConfigEnv(projectDir?: string) {
+		return { release: false, env: {}, projectDir: projectDir ?? "" };
+	}
+
 	detectProjectConfigs(projectDir?: string): IProjectConfigInformation {
 		return {
 			hasTSConfig: true,
