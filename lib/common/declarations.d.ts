@@ -1032,6 +1032,12 @@ interface IProjectFilesConfig {
 	 * @type {string}
 	 */
 	configuration?: string;
+	/**
+	 * Keeps every file's name and includes every file, instead of renaming
+	 * `name.<platform>.ext` and `name.<configuration>.ext` files and dropping
+	 * those of other platforms and configurations.
+	 */
+	verbatimFileNames?: boolean;
 }
 
 /**

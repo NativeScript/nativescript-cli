@@ -93,6 +93,32 @@ function isViteBuildMessage(message: unknown): message is IBundlerEmitMessage {
  */
 const VITE_BUILD_ERROR_MESSAGE_TYPE = "nativescript:build-error";
 
+/**
+ * IPC message a bundler sends to copy files from its output directory to the
+ * devices without refreshing or restarting the app: for files the running app
+ * doesn't load, which it reads on a later launch.
+ */
+const BUNDLER_SYNC_FILES_MESSAGE_TYPE = "nativescript:sync-files";
+
+interface IBundlerSyncFilesMessage {
+	type: typeof BUNDLER_SYNC_FILES_MESSAGE_TYPE;
+	/** Output-relative paths. */
+	files: string[];
+	/** Output-relative paths the bundler deleted, to delete from the devices too. */
+	removedFiles?: string[];
+}
+
+function isBundlerSyncFilesMessage(
+	message: unknown,
+): message is IBundlerSyncFilesMessage {
+	return (
+		!!message &&
+		typeof message === "object" &&
+		(message as { type?: unknown }).type === BUNDLER_SYNC_FILES_MESSAGE_TYPE &&
+		Array.isArray((message as { files?: unknown }).files)
+	);
+}
+
 /** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
 const VITE_FIRST_BUILD_NOTICE_MS = 60_000;
 
@@ -542,6 +568,46 @@ export class BundlerCompilerService
 		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
 	}
 
+	private applySyncFilesMessage(
+		message: IBundlerSyncFilesMessage,
+		platformData: IPlatformData,
+		projectData: IProjectData,
+	): void {
+		const isPath = (file: unknown): file is string =>
+			typeof file === "string" && !!file;
+		const files = message.files.filter(isPath);
+		const removedFiles = (
+			Array.isArray(message.removedFiles) ? message.removedFiles : []
+		).filter(isPath);
+		if (!files.length && !removedFiles.length) {
+			return;
+		}
+		const { distOutput, destDir } = this.getViteBuildPaths(
+			platformData,
+			projectData,
+		);
+		this.removeViteFilesFromNative(destDir, removedFiles);
+		if (files.length) {
+			this.copyViteBundleToNative(distOutput, destDir, files);
+		}
+		const toAppPath = (file: string) =>
+			path.join(
+				platformData.appDestinationDirectoryPath,
+				this.$options.hostProjectModuleName,
+				file,
+			);
+		const data: IFilesChangeEventData = {
+			files: files.map(toAppPath),
+			staleFiles: removedFiles.map(toAppPath),
+			hasOnlyHotUpdateFiles: true,
+			hasNativeChanges: false,
+			syncOnly: true,
+			hmrData: { hash: "", fallbackFiles: [] },
+			platform: platformData.platformNameLowerCase,
+		};
+		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
+	}
+
 	/**
 	 * `beforeFirstBuild` comes from the CLI rather than the message's
 	 * `buildType`: until a build has succeeded there is no last good build,
@@ -626,6 +692,13 @@ export class BundlerCompilerService
 					this.bundlerProcesses[platform] = spawned;
 				},
 				onMessage: (message) => {
+					if (isBundlerSyncFilesMessage(message)) {
+						// The initial build's copy and install carry what is in the output directory by then.
+						if (!isInitialBuild) {
+							this.applySyncFilesMessage(message, platformData, projectData);
+						}
+						return;
+					}
 					if (!isViteBuildMessage(message)) {
 						return;
 					}

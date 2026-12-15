@@ -196,6 +196,33 @@ describe("Project Files Manager Tests", () => {
 		);
 	});
 
+	it("keeps platform and configuration names, and every platform's files, with verbatimFileNames", async () => {
+		const files = [
+			"~/TestApp/app/index.ios.ts-1a.mjs",
+			"~/TestApp/app/index.android.ts-2b.mjs",
+			"~/TestApp/app/env.release.mjs",
+		];
+		const localToDevicePaths =
+			await projectFilesManager.createLocalToDevicePaths(
+				iOSDeviceAppData,
+				"~/TestApp/app",
+				files,
+				[],
+				{ verbatimFileNames: true },
+			);
+
+		assert.deepEqual(
+			localToDevicePaths.map((data) => data.getLocalPath()),
+			files,
+		);
+		assert.deepEqual(
+			localToDevicePaths.map((data) => data.getDevicePath()),
+			["index.ios.ts-1a.mjs", "index.android.ts-2b.mjs", "env.release.mjs"].map(
+				(name) => mobileHelper.buildDevicePath(iOSDeviceProjectRootPath, name),
+			),
+		);
+	});
+
 	it("filters android specific files", async () => {
 		const files = ["test.ios.x", "test.android.x"];
 		const directoryPath = await createFiles(testInjector, files);

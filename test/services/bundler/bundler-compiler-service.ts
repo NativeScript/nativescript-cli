@@ -1195,6 +1195,80 @@ describe("BundlerCompilerService", () => {
 			]);
 		});
 
+		it("copies the files of a sync-files message without a restart, and only after the initial build", async () => {
+			const syncFiles = {
+				type: "nativescript:sync-files",
+				files: ["ns-vite-dev-snapshot/main.mjs"],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			};
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", syncFiles);
+			assert.deepStrictEqual(copies, []);
+
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", syncFiles);
+
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.deepStrictEqual(copies, [
+				[
+					"/project/.ns-vite-build/ios",
+					"/platform/app/app",
+					["ns-vite-dev-snapshot/main.mjs"],
+				],
+			]);
+			assert.deepStrictEqual(syncEvents, [
+				{
+					files: ["/platform/app/app/ns-vite-dev-snapshot/main.mjs"],
+					staleFiles: ["/platform/app/app/ns-vite-dev-snapshot/old.mjs"],
+					hasOnlyHotUpdateFiles: true,
+					hasNativeChanges: false,
+					syncOnly: true,
+					hmrData: { hash: "", fallbackFiles: [] },
+					platform: "ios",
+				},
+			]);
+		});
+
+		it("removes without copying for a sync-files message that only removes, and ignores one with no paths", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [42, ""],
+				removedFiles: "old.mjs",
+			});
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			});
+
+			assert.deepStrictEqual(copies, []);
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.lengthOf(syncEvents, 1);
+			assert.deepStrictEqual(syncEvents[0].files, []);
+		});
+
 		it("fails the run when the dev server exits before its first build message", async () => {
 			const compiling = compile();
 			await flush();

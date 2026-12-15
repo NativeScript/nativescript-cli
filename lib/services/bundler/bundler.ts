@@ -101,6 +101,8 @@ declare global {
 		hmrData: IPlatformHmrData;
 		hasOnlyHotUpdateFiles: boolean;
 		hasNativeChanges: boolean;
+		/** Copy `files` to the devices without refreshing or restarting the app. */
+		syncOnly?: boolean;
 	}
 
 	interface IBundlerEmitMessage {

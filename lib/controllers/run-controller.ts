@@ -1293,6 +1293,23 @@ export class RunController extends EventEmitter implements IRunController {
 							device.deviceInfo.identifier,
 						),
 					);
+				} else if (data.syncOnly) {
+					// The bundler names these removals itself, unlike the watcher's stale files above.
+					watchInfo.filesToRemove = data.staleFiles || [];
+					try {
+						await platformLiveSyncService.liveSyncWatchAction(
+							device,
+							watchInfo,
+						);
+						this.$logger.trace(
+							`Synced ${filesToSync.length} file(s) to ${device.deviceInfo.identifier} without refreshing the app.`,
+						);
+					} catch (err: any) {
+						// The app keeps running what it loaded, so this is no run error.
+						this.$logger.warn(
+							`Unable to copy ${filesToSync.length} file(s) to ${device.deviceInfo.identifier}: ${err && err.message}. The next full sync copies them.`,
+						);
+					}
 				} else {
 					const isInHMRMode =
 						liveSyncInfo.useHotModuleReload &&
@@ -1511,6 +1528,7 @@ export class RunController extends EventEmitter implements IRunController {
 				...new Set([...(a.staleFiles || []), ...(b.staleFiles || [])]),
 			],
 			hasOnlyHotUpdateFiles: a.hasOnlyHotUpdateFiles && b.hasOnlyHotUpdateFiles,
+			syncOnly: !!a.syncOnly && !!b.syncOnly,
 			hasNativeChanges: a.hasNativeChanges || b.hasNativeChanges,
 			hmrData: b.hmrData,
 			platform: b.platform,
