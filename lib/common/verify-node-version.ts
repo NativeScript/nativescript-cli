@@ -18,20 +18,17 @@ var minimumRequiredVersion = "8.0.0";
 interface INodeVersionOpts {
 	supportedVersionsRange: string;
 	cliName: string;
-	deprecatedVersions?: string[];
 	nodeVer: string;
 }
 
 function getNodeVersionOpts(): INodeVersionOpts {
 	var supportedVersionsRange = require("../../package.json").engines.node;
 	var cliName = "NativeScript";
-	var deprecatedVersions = ["^8.0.0", "^9.0.0"];
 	var nodeVer = process.version.substr(1);
 	return {
 		supportedVersionsRange: supportedVersionsRange,
 		cliName: cliName,
 		nodeVer: nodeVer,
-		deprecatedVersions: deprecatedVersions,
 	};
 }
 
@@ -64,46 +61,33 @@ export function verifyNodeVersion(): void {
 	}
 }
 
+export function isSupportedNodeVersion(
+	nodeVer: string,
+	supportedVersionsRange: string,
+): boolean {
+	// Without includePrerelease semver rejects every nightly, alpha and rc build,
+	// however new it is.
+	return semver.satisfies(nodeVer, supportedVersionsRange, {
+		includePrerelease: true,
+	});
+}
+
 var nodeWarn: ISystemWarning = undefined;
 export function getNodeWarning(): ISystemWarning {
 	if (nodeWarn === undefined) {
 		nodeWarn = null;
 		var verificationOpts = getNodeVersionOpts();
-		var cliName = verificationOpts.cliName;
 		var supportedVersionsRange = verificationOpts.supportedVersionsRange;
-		var deprecatedVersions = verificationOpts.deprecatedVersions;
 		var nodeVer = verificationOpts.nodeVer;
 
-		var warningMessage = "";
-		if (deprecatedVersions) {
-			deprecatedVersions.forEach(function (version) {
-				if (semver.satisfies(nodeVer, version)) {
-					warningMessage =
-						"Support for Node.js " +
-						version +
-						" is deprecated and will be removed in one of the next releases of " +
-						cliName +
-						". Please, upgrade to the latest Node.js LTS version. ";
-					return warningMessage;
-				}
-			});
-		}
-
-		if (!warningMessage) {
-			var checkSatisfied = semver.satisfies(nodeVer, supportedVersionsRange);
-			if (!checkSatisfied) {
-				warningMessage =
-					"Support for Node.js " +
-					nodeVer +
-					" is not verified. " +
-					cliName +
-					" CLI might not install or run properly.";
-			}
-		}
-
-		if (warningMessage) {
+		if (!isSupportedNodeVersion(nodeVer, supportedVersionsRange)) {
 			nodeWarn = {
-				message: warningMessage,
+				message: util.format(
+					"Node.js %s is not supported by %s CLI, which requires %s. Install the latest Node.js LTS version from https://nodejs.org.",
+					nodeVer,
+					verificationOpts.cliName,
+					supportedVersionsRange,
+				),
 				severity: SystemWarningsSeverity.medium,
 			};
 		}
