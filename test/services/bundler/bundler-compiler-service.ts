@@ -851,6 +851,30 @@ describe("BundlerCompilerService", () => {
 		});
 	});
 
+	describe("copyViteBundleToNative", () => {
+		it("copies the other files when one fails, and returns the failed one", () => {
+			const copied: string[] = [];
+			const fs = testInjector.resolve("fs");
+			fs.exists = () => true;
+			fs.createDirectory = () => {};
+			fs.copyFile = (source: string) => {
+				if (source.endsWith("a.mjs")) {
+					throw new Error("EBUSY");
+				}
+				copied.push(source);
+			};
+
+			const uncopied = (<any>bundlerCompilerService).copyViteBundleToNative(
+				"/output",
+				"/native",
+				["a.mjs", "b.mjs"],
+			);
+
+			assert.deepStrictEqual(uncopied, ["a.mjs"]);
+			assert.deepStrictEqual(copied, [path.join("/output", "b.mjs")]);
+		});
+	});
+
 	describe("compileWithoutWatch", () => {
 		it("copies a successful Vite build to the native app", async () => {
 			const previous = process.env.NS_VITE_DIST_DIR;
@@ -1077,6 +1101,7 @@ describe("BundlerCompilerService", () => {
 		let spawnOptions: any = null;
 		let copies: any[][] = null;
 		let removals: any[][] = null;
+		let uncopied: string[] = null;
 		let syncEvents: any[] = null;
 		let buildProcessStarted = false;
 
@@ -1099,7 +1124,11 @@ describe("BundlerCompilerService", () => {
 				buildProcessStarted = true;
 				return fakeChildProcess(1);
 			};
-			service.copyViteBundleToNative = (...args: any[]) => copies.push(args);
+			uncopied = [];
+			service.copyViteBundleToNative = (...args: any[]) => {
+				copies.push(args);
+				return uncopied;
+			};
 			service.removeViteFilesFromNative = (...args: any[]) =>
 				removals.push(args);
 			testInjector.resolve("childProcess").spawn = (
@@ -1193,6 +1222,140 @@ describe("BundlerCompilerService", () => {
 					platform: "ios",
 				},
 			]);
+		});
+
+		it("copies the files of a sync-files message without a restart, and only after the initial build", async () => {
+			const syncFiles = {
+				type: "nativescript:sync-files",
+				files: ["ns-vite-dev-snapshot/main.mjs"],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			};
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", syncFiles);
+			assert.deepStrictEqual(copies, []);
+
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", syncFiles);
+
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.deepStrictEqual(copies, [
+				[
+					"/project/.ns-vite-build/ios",
+					"/platform/app/app",
+					["ns-vite-dev-snapshot/main.mjs"],
+				],
+			]);
+			assert.deepStrictEqual(syncEvents, [
+				{
+					files: ["/platform/app/app/ns-vite-dev-snapshot/main.mjs"],
+					staleFiles: [],
+					removedFiles: ["/platform/app/app/ns-vite-dev-snapshot/old.mjs"],
+					hasOnlyHotUpdateFiles: true,
+					hasNativeChanges: false,
+					syncOnly: true,
+					hmrData: { hash: "", fallbackFiles: [] },
+					platform: "ios",
+				},
+			]);
+		});
+
+		it("removes without copying for a sync-files message that only removes, and ignores one with no paths", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [42, ""],
+				removedFiles: "old.mjs",
+			});
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			});
+
+			assert.deepStrictEqual(copies, []);
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.lengthOf(syncEvents, 1);
+			assert.deepStrictEqual(syncEvents[0].files, []);
+		});
+
+		it("ignores the paths of a sync-files message outside the app directory", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: ["../outside.mjs", "/etc/hosts", "fonts/../../x", "fonts/a.ttf"],
+				removedFiles: ["../outside.mjs", ".", "fonts/old.ttf"],
+			});
+
+			assert.deepStrictEqual(copies[0][2], ["fonts/a.ttf"]);
+			assert.deepStrictEqual(removals[0][1], ["fonts/old.ttf"]);
+			assert.deepStrictEqual(syncEvents[0].files, [
+				"/platform/app/app/fonts/a.ttf",
+			]);
+			assert.deepStrictEqual(syncEvents[0].removedFiles, [
+				"/platform/app/app/fonts/old.ttf",
+			]);
+		});
+
+		it("syncs only the files it copied, and copies the others with the next sync-files message", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			const sync = (files: string[], removedFiles: string[] = []) =>
+				serveProcess.emit("message", {
+					type: "nativescript:sync-files",
+					files,
+					removedFiles,
+				});
+
+			uncopied = ["a.mjs", "b.mjs"];
+			sync(["a.mjs", "b.mjs", "c.mjs"]);
+			assert.deepStrictEqual(syncEvents[0].files, ["/platform/app/app/c.mjs"]);
+
+			uncopied = [];
+			sync(["d.mjs"], ["b.mjs"]);
+			assert.deepStrictEqual(copies[1][2], ["a.mjs", "d.mjs"]);
+			assert.deepStrictEqual(syncEvents[1].files, [
+				"/platform/app/app/a.mjs",
+				"/platform/app/app/d.mjs",
+			]);
+
+			sync(["e.mjs"]);
+			assert.deepStrictEqual(copies[2][2], ["e.mjs"]);
 		});
 
 		it("fails the run when the dev server exits before its first build message", async () => {

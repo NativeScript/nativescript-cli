@@ -1231,7 +1231,7 @@ export class RunController extends EventEmitter implements IRunController {
 					// todo: remove stale files once everything is stable
 					// currently, watcher fires multiple times & may clean up unsynced files
 					// filesToRemove: data.staleFiles ?? [],
-					filesToRemove: [] as string[],
+					filesToRemove: data.removedFiles ?? [],
 					filesToSync,
 					hmrData: data.hmrData,
 					useHotModuleReload: liveSyncInfo.useHotModuleReload,
@@ -1293,6 +1293,30 @@ export class RunController extends EventEmitter implements IRunController {
 							device.deviceInfo.identifier,
 						),
 					);
+				} else if (data.syncOnly) {
+					try {
+						if (
+							this.pendingSyncAfterInstall.has(device.deviceInfo.identifier)
+						) {
+							await this.syncAfterInstall(
+								platformLiveSyncService,
+								device,
+								watchInfo,
+							);
+						}
+						await platformLiveSyncService.liveSyncWatchAction(
+							device,
+							watchInfo,
+						);
+						this.$logger.trace(
+							`Synced ${filesToSync.length} file(s) to ${device.deviceInfo.identifier} without refreshing the app.`,
+						);
+					} catch (err: any) {
+						// The app keeps running what it loaded, so this is no run error.
+						this.$logger.warn(
+							`Unable to copy ${filesToSync.length} file(s) to ${device.deviceInfo.identifier}: ${err && err.message}. The next full sync copies them.`,
+						);
+					}
 				} else {
 					const isInHMRMode =
 						liveSyncInfo.useHotModuleReload &&
@@ -1505,12 +1529,20 @@ export class RunController extends EventEmitter implements IRunController {
 		a: IFilesChangeEventData,
 		b: IFilesChangeEventData,
 	): IFilesChangeEventData {
+		// Removals run after the copies, so a file written again must not be removed.
+		const rewrittenFiles = new Set(b.files);
+		const removedFiles = new Set([
+			...(a.removedFiles || []).filter((file) => !rewrittenFiles.has(file)),
+			...(b.removedFiles || []),
+		]);
 		return {
 			files: [...new Set([...a.files, ...b.files])],
 			staleFiles: [
 				...new Set([...(a.staleFiles || []), ...(b.staleFiles || [])]),
 			],
 			hasOnlyHotUpdateFiles: a.hasOnlyHotUpdateFiles && b.hasOnlyHotUpdateFiles,
+			syncOnly: !!a.syncOnly && !!b.syncOnly,
+			removedFiles: [...removedFiles],
 			hasNativeChanges: a.hasNativeChanges || b.hasNativeChanges,
 			hmrData: b.hmrData,
 			platform: b.platform,
