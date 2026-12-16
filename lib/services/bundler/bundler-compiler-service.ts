@@ -119,6 +119,11 @@ function isBundlerSyncFilesMessage(
 	);
 }
 
+/** Whether `file`, relative to `directory`, names something inside it. */
+function isInsideDirectory(directory: string, file: string): boolean {
+	return path.resolve(directory, file).startsWith(directory + path.sep);
+}
+
 /** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
 const VITE_FIRST_BUILD_NOTICE_MS = 60_000;
 
@@ -165,6 +170,8 @@ export class BundlerCompilerService
 	/** Restart requests within this window collapse into one restart. */
 	private appRestartDebounceMs = 300;
 	private expectedHashes: IStringDictionary = {};
+	/** By native app directory: files of a sync-files message still to be copied there, with the next one. */
+	private uncopiedSyncFiles = new Map<string, string[]>();
 
 	constructor(
 		private $options: IOptions,
@@ -573,22 +580,31 @@ export class BundlerCompilerService
 		platformData: IPlatformData,
 		projectData: IProjectData,
 	): void {
-		const isPath = (file: unknown): file is string =>
-			typeof file === "string" && !!file;
-		const files = message.files.filter(isPath);
-		const removedFiles = (
-			Array.isArray(message.removedFiles) ? message.removedFiles : []
-		).filter(isPath);
-		if (!files.length && !removedFiles.length) {
-			return;
-		}
 		const { distOutput, destDir } = this.getViteBuildPaths(
 			platformData,
 			projectData,
 		);
+		const isAppFile = (file: unknown): file is string =>
+			typeof file === "string" && isInsideDirectory(destDir, file);
+		const removedFiles = (
+			Array.isArray(message.removedFiles) ? message.removedFiles : []
+		).filter(isAppFile);
+		const requestedFiles = message.files.filter(isAppFile);
+		if (!requestedFiles.length && !removedFiles.length) {
+			return;
+		}
+		const retriedFiles = (this.uncopiedSyncFiles.get(destDir) ?? []).filter(
+			(file) => !removedFiles.includes(file),
+		);
+		const filesToCopy = [...new Set([...retriedFiles, ...requestedFiles])];
 		this.removeViteFilesFromNative(destDir, removedFiles);
-		if (files.length) {
-			this.copyViteBundleToNative(distOutput, destDir, files);
+		const uncopiedFiles = filesToCopy.length
+			? this.copyViteBundleToNative(distOutput, destDir, filesToCopy)
+			: [];
+		this.uncopiedSyncFiles.set(destDir, uncopiedFiles);
+		const files = filesToCopy.filter((file) => !uncopiedFiles.includes(file));
+		if (!files.length && !removedFiles.length) {
+			return;
 		}
 		const toAppPath = (file: string) =>
 			path.join(
@@ -598,7 +614,8 @@ export class BundlerCompilerService
 			);
 		const data: IFilesChangeEventData = {
 			files: files.map(toAppPath),
-			staleFiles: removedFiles.map(toAppPath),
+			staleFiles: [],
+			removedFiles: removedFiles.map(toAppPath),
 			hasOnlyHotUpdateFiles: true,
 			hasNativeChanges: false,
 			syncOnly: true,
@@ -654,10 +671,10 @@ export class BundlerCompilerService
 
 	private removeViteFilesFromNative(destDir: string, files: string[]): void {
 		for (const file of files) {
-			const target = path.resolve(destDir, file);
-			if (!target.startsWith(destDir + path.sep)) {
+			if (!isInsideDirectory(destDir, file)) {
 				continue;
 			}
+			const target = path.resolve(destDir, file);
 			try {
 				if (this.$fs.exists(target)) {
 					this.$fs.deleteFile(target);
@@ -1779,12 +1796,14 @@ export class BundlerCompilerService
 		return this.$projectConfigService.getValue(`bundler`, "webpack");
 	}
 
+	/** Returns the `specificFiles` that could not be copied. */
 	private copyViteBundleToNative(
 		distOutput: string,
 		destDir: string,
 		specificFiles: string[] = null,
 		failOnError = false,
-	) {
+	): string[] {
+		const uncopiedFiles: string[] = [];
 		// Clean and copy Vite output to native platform folder
 		if (debugLog) {
 			console.log(`Copying Vite bundle from "${distOutput}" to "${destDir}".`);
@@ -1810,10 +1829,21 @@ export class BundlerCompilerService
 
 					if (!this.$fs.exists(srcPath)) continue;
 
-					// create parent dirs
-					this.$fs.createDirectory(path.dirname(destPath));
+					try {
+						// create parent dirs
+						this.$fs.createDirectory(path.dirname(destPath));
 
-					this.$fs.copyFile(srcPath, destPath);
+						this.$fs.copyFile(srcPath, destPath);
+					} catch (error) {
+						if (failOnError) {
+							throw error;
+						}
+						uncopiedFiles.push(file);
+						this.$logger.warn(
+							`Failed to copy ${file} to the native app: ${error instanceof Error ? error.message : error}`,
+						);
+						continue;
+					}
 
 					if (debugLog) {
 						console.log(`Copied ${file}`);
@@ -1850,7 +1880,9 @@ export class BundlerCompilerService
 				throw copyError;
 			}
 			this.$logger.warn(`Failed to copy Vite bundle: ${copyError.message}`);
+			return specificFiles ?? [];
 		}
+		return uncopiedFiles;
 	}
 
 	private getIncrementalFilesToCopy(emittedFiles: string[]): string[] {

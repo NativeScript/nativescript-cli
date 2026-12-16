@@ -759,7 +759,8 @@ describe("RunController", () => {
 					await (<any>runController).syncChangedDataOnDevices(
 						{
 							files: ["/platform/app/app/ns-vite-dev-snapshot/main.mjs"],
-							staleFiles: ["/platform/app/app/ns-vite-dev-snapshot/old.mjs"],
+							staleFiles: [],
+							removedFiles: ["/platform/app/app/ns-vite-dev-snapshot/old.mjs"],
 							hasOnlyHotUpdateFiles: true,
 							hasNativeChanges: false,
 							syncOnly: true,
@@ -813,6 +814,84 @@ describe("RunController", () => {
 				assert.deepStrictEqual(errors, []);
 				assert.lengthOf(warnings, 1);
 				assert.include(warnings[0], "device disconnected");
+			});
+
+			it("delivers dev-server.json first when the delivery after an install failed", async () => {
+				await run([iOSSimulator]);
+				const id = iOSSimulator.deviceInfo.identifier;
+				const pending: Set<string> = (<any>runController)
+					.pendingSyncAfterInstall;
+				const syncOnlyChange = () =>
+					(<any>runController).syncChangedDataOnDevices(
+						{
+							files: ["/platform/app/app/fonts/a.ttf"],
+							staleFiles: [],
+							hasOnlyHotUpdateFiles: true,
+							hasNativeChanges: false,
+							syncOnly: true,
+							hmrData: { hash: "", fallbackFiles: [] },
+							platform: "ios",
+						},
+						injector.resolve("projectDataService").getProjectData(projectDir),
+						hmrLiveSyncInfo,
+					);
+				let deliveries = 0;
+				let failDelivery = true;
+				injector.resolve("iOSLiveSyncService").syncAfterInstall = async () => {
+					deliveries++;
+					if (failDelivery) {
+						throw new Error("socket closed");
+					}
+				};
+				pending.add(id);
+				refreshed = 0;
+
+				await syncOnlyChange();
+				assert.isTrue(pending.has(id));
+
+				failDelivery = false;
+				await syncOnlyChange();
+				await syncOnlyChange();
+
+				assert.isFalse(pending.has(id));
+				assert.equal(deliveries, 2);
+				assert.equal(refreshed, 0);
+			});
+
+			it("deletes the bundler's removed files, not the watcher's stale ones, in a regular sync it merged into", async () => {
+				await run([iOSSimulator]);
+				watchInfos = [];
+				const change = {
+					hasOnlyHotUpdateFiles: false,
+					hasNativeChanges: false,
+					hmrData: <any>null,
+					platform: "ios",
+				};
+				const merged = (<any>runController).mergeFilesChangeEvents(
+					{
+						...change,
+						files: [],
+						staleFiles: [],
+						removedFiles: ["/app/manifest.json", "/app/rewritten.mjs"],
+						syncOnly: true,
+					},
+					{
+						...change,
+						files: ["/app/rewritten.mjs"],
+						staleFiles: ["/app/stale.mjs"],
+					},
+				);
+
+				await (<any>runController).syncChangedDataOnDevices(
+					merged,
+					injector.resolve("projectDataService").getProjectData(projectDir),
+					hmrLiveSyncInfo,
+				);
+
+				assert.isFalse(merged.syncOnly);
+				assert.deepStrictEqual(watchInfos[0].filesToRemove, [
+					"/app/manifest.json",
+				]);
 			});
 
 			it("merges into a pending change as a regular sync unless both are sync-only", () => {

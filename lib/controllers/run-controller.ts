@@ -1231,7 +1231,7 @@ export class RunController extends EventEmitter implements IRunController {
 					// todo: remove stale files once everything is stable
 					// currently, watcher fires multiple times & may clean up unsynced files
 					// filesToRemove: data.staleFiles ?? [],
-					filesToRemove: [] as string[],
+					filesToRemove: data.removedFiles ?? [],
 					filesToSync,
 					hmrData: data.hmrData,
 					useHotModuleReload: liveSyncInfo.useHotModuleReload,
@@ -1294,9 +1294,16 @@ export class RunController extends EventEmitter implements IRunController {
 						),
 					);
 				} else if (data.syncOnly) {
-					// The bundler names these removals itself, unlike the watcher's stale files above.
-					watchInfo.filesToRemove = data.staleFiles || [];
 					try {
+						if (
+							this.pendingSyncAfterInstall.has(device.deviceInfo.identifier)
+						) {
+							await this.syncAfterInstall(
+								platformLiveSyncService,
+								device,
+								watchInfo,
+							);
+						}
 						await platformLiveSyncService.liveSyncWatchAction(
 							device,
 							watchInfo,
@@ -1522,6 +1529,12 @@ export class RunController extends EventEmitter implements IRunController {
 		a: IFilesChangeEventData,
 		b: IFilesChangeEventData,
 	): IFilesChangeEventData {
+		// Removals run after the copies, so a file written again must not be removed.
+		const rewrittenFiles = new Set(b.files);
+		const removedFiles = new Set([
+			...(a.removedFiles || []).filter((file) => !rewrittenFiles.has(file)),
+			...(b.removedFiles || []),
+		]);
 		return {
 			files: [...new Set([...a.files, ...b.files])],
 			staleFiles: [
@@ -1529,6 +1542,7 @@ export class RunController extends EventEmitter implements IRunController {
 			],
 			hasOnlyHotUpdateFiles: a.hasOnlyHotUpdateFiles && b.hasOnlyHotUpdateFiles,
 			syncOnly: !!a.syncOnly && !!b.syncOnly,
+			removedFiles: [...removedFiles],
 			hasNativeChanges: a.hasNativeChanges || b.hasNativeChanges,
 			hmrData: b.hmrData,
 			platform: b.platform,
