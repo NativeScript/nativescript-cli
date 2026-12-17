@@ -2,6 +2,15 @@ import * as path from "path";
 import * as semver from "semver";
 import { injector } from "../../common/yok";
 import { IFileSystem } from "../../common/declarations";
+import { removePbxObjects } from "../../helpers/pbxproj-removal";
+
+/** Lists the package references `syncPackages` added to the Xcode project. */
+const PACKAGES_RECORD_FILE_NAME = ".ns-swift-packages.json";
+
+const PACKAGE_REFERENCE_SECTIONS = [
+	"XCRemoteSwiftPackageReference",
+	"XCLocalSwiftPackageReference",
+];
 
 /**
  * Target types whose bundle carries its own Frameworks folder. App extensions
@@ -55,6 +64,95 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 	) {}
 
 	/**
+	 * Adds each package to its target, and removes the ones an earlier call
+	 * added that are no longer in `assignments`. References that something else
+	 * put in the project, such as the runtime's, are never removed.
+	 *
+	 * Returns true when the pbxproj was written.
+	 */
+	public syncPackages(
+		projectRoot: string,
+		assignments: IosSPMPackageAssignment[],
+	): boolean {
+		const pbxProjPath = this.findPbxProjPath(projectRoot);
+		if (!pbxProjPath) {
+			return this.addPackages(projectRoot, assignments);
+		}
+
+		const recordPath = path.join(projectRoot, PACKAGES_RECORD_FILE_NAME);
+		const recorded: string[] = this.$fs.exists(recordPath)
+			? this.$fs.readJson(recordPath)
+			: [];
+		const wanted = assignments.map(
+			({ package: pkg }) => this.getPackageReference(pkg, projectRoot).comment,
+		);
+		const stale = recorded.filter((reference) => !wanted.includes(reference));
+
+		const removed = this.removePackageReferences(pbxProjPath, stale);
+		const existing = this.getPackageReferences(this.parseProject(pbxProjPath));
+		const added = this.addPackages(projectRoot, assignments);
+		const ownReferences = [
+			...this.getPackageReferences(this.parseProject(pbxProjPath)).keys(),
+		].filter(
+			(reference) =>
+				wanted.includes(reference) &&
+				(recorded.includes(reference) || !existing.has(reference)),
+		);
+		if (recorded.length || ownReferences.length) {
+			this.$fs.writeJson(recordPath, ownReferences);
+		}
+
+		return removed || added;
+	}
+
+	private parseProject(pbxProjPath: string): any {
+		const project = new this.$xcode.project(pbxProjPath);
+		project.parseSync();
+		return project;
+	}
+
+	/** The uuid of each package reference in the project, by its comment. */
+	private getPackageReferences(project: any): Map<string, string> {
+		const references = new Map<string, string>();
+		for (const section of PACKAGE_REFERENCE_SECTIONS) {
+			const entries = project.hash.project.objects[section] ?? {};
+			for (const key of Object.keys(entries)) {
+				if (key.endsWith("_comment")) {
+					references.set(entries[key], key.replace(/_comment$/, ""));
+				}
+			}
+		}
+		return references;
+	}
+
+	private removePackageReferences(
+		pbxProjPath: string,
+		references: string[],
+	): boolean {
+		if (!references.length) {
+			return false;
+		}
+
+		const project = this.parseProject(pbxProjPath);
+		const uuids = this.getPackageReferences(project);
+		const found = references.filter((reference) => uuids.has(reference));
+		if (!found.length) {
+			return false;
+		}
+
+		this.$logger.trace(`SPM: removing ${found.join(", ")} from the project.`);
+		removePbxObjects(
+			project,
+			found.map((reference) => uuids.get(reference)),
+		);
+		this.$fs.writeFile(
+			pbxProjPath,
+			project.writeSync({ omitEmptyValues: true }),
+		);
+		return true;
+	}
+
+	/**
 	 * Adds each package to its target in a single parse/write cycle.
 	 *
 	 * Returns true when the pbxproj was written. Missing targets are warned
@@ -77,8 +175,7 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			return false;
 		}
 
-		const project = new this.$xcode.project(pbxProjPath);
-		project.parseSync();
+		const project = this.parseProject(pbxProjPath);
 
 		let added = false;
 		const embeddedPackages = new Set<string>();
@@ -205,31 +302,11 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		const frameworkBuildPhaseFiles: any[] = (frameworkBuildPhaseObj["files"] ??=
 			[]);
 
-		let packageReferenceComment: string;
-		let packageReferenceSection: string;
-		let packageReferenceSectionContent: Record<string, any>;
-
-		if ("path" in pkg) {
-			// local package — Xcode stores the location relative to the project
-			const relativePath = path.relative(
-				projectRoot,
-				path.resolve(projectRoot, pkg.path),
-			);
-			packageReferenceComment = `XCLocalSwiftPackageReference "${relativePath}"`;
-			packageReferenceSection = "XCLocalSwiftPackageReference";
-			packageReferenceSectionContent = {
-				isa: packageReferenceSection,
-				relativePath: JSON.stringify(relativePath),
-			};
-		} else {
-			packageReferenceComment = `XCRemoteSwiftPackageReference "${pkg.name}"`;
-			packageReferenceSection = "XCRemoteSwiftPackageReference";
-			packageReferenceSectionContent = {
-				isa: packageReferenceSection,
-				repositoryURL: JSON.stringify(pkg.repositoryURL),
-				requirement: quoteValuesForPbxproj(classifyVersion(pkg.version)),
-			};
-		}
+		const {
+			comment: packageReferenceComment,
+			section: packageReferenceSection,
+			content: packageReferenceSectionContent,
+		} = this.getPackageReference(pkg, projectRoot);
 
 		const {
 			uuid: spmPackageReferenceUUID,
@@ -349,6 +426,37 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		}
 
 		return true;
+	}
+
+	private getPackageReference(
+		pkg: IosSPMPackage,
+		projectRoot: string,
+	): { comment: string; section: string; content: Record<string, any> } {
+		if ("path" in pkg) {
+			// local package — Xcode stores the location relative to the project
+			const relativePath = path.relative(
+				projectRoot,
+				path.resolve(projectRoot, pkg.path),
+			);
+			return {
+				comment: `XCLocalSwiftPackageReference "${relativePath}"`,
+				section: "XCLocalSwiftPackageReference",
+				content: {
+					isa: "XCLocalSwiftPackageReference",
+					relativePath: JSON.stringify(relativePath),
+				},
+			};
+		}
+
+		return {
+			comment: `XCRemoteSwiftPackageReference "${pkg.name}"`,
+			section: "XCRemoteSwiftPackageReference",
+			content: {
+				isa: "XCRemoteSwiftPackageReference",
+				repositoryURL: JSON.stringify(pkg.repositoryURL),
+				requirement: quoteValuesForPbxproj(classifyVersion(pkg.version)),
+			},
+		};
 	}
 
 	/** Finds the Frameworks build phase listed in this target's own buildPhases. */

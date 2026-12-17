@@ -94,6 +94,10 @@ declare global {
 			projectRoot: string,
 			assignments: IosSPMPackageAssignment[],
 		): boolean;
+		syncPackages(
+			projectRoot: string,
+			assignments: IosSPMPackageAssignment[],
+		): boolean;
 	}
 
 	interface ISPMService {

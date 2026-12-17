@@ -785,4 +785,47 @@ describe("SPMPbxprojService", () => {
 			);
 		});
 	});
+
+	describe("syncPackages", () => {
+		const sync = (...packages: IosSPMPackage[]) =>
+			service.syncPackages(
+				projectRoot,
+				packages.map((pkg) => ({ targetName: TARGET_NAME, package: pkg })),
+			);
+
+		it("removes every trace of a package that is no longer listed", () => {
+			sync(remotePackage, localPackage);
+			const withoutDropped = readPbxproj(projectRoot);
+			sync(remotePackage, localPackage, dynamicPackage);
+			assert.include(readPbxproj(projectRoot), "DynamicProduct");
+
+			assert.isTrue(sync(remotePackage, localPackage));
+
+			assert.strictEqual(readPbxproj(projectRoot), withoutDropped);
+		});
+
+		it("removes the last package", () => {
+			sync(dynamicPackage);
+
+			assert.isTrue(sync());
+
+			const contents = readPbxproj(projectRoot);
+			assert.notInclude(contents, "DynamicPkg");
+			assert.notInclude(contents, "DynamicProduct");
+			assert.isFalse(sync());
+		});
+
+		it("keeps a package it did not add, even after it was listed", () => {
+			service.addPackages(projectRoot, [
+				{ targetName: TARGET_NAME, package: remotePackage },
+			]);
+
+			sync(remotePackage, localPackage);
+			sync();
+
+			const contents = readPbxproj(projectRoot);
+			assert.include(contents, "swift-numerics");
+			assert.notInclude(contents, "LocalPkg");
+		});
+	});
 });

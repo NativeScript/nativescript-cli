@@ -108,17 +108,13 @@ export class SPMService implements ISPMService {
 				this.mergePluginSPMPackages(spmPackages, pluginSpmPackages);
 			}
 
-			if (!spmPackages.length) {
-				this.$logger.trace("SPM: no SPM packages to apply.");
-				return;
+			if (spmPackages.length) {
+				// name every package and where it comes from — when resolution is
+				// slow or fails, this is the first thing needed to tell WHICH
+				// dependency is responsible.
+				this.$logger.info(this.formatPackageListing(spmPackages));
 			}
 
-			// name every package and where it comes from — when resolution is
-			// slow or fails, this is the first thing needed to tell WHICH
-			// dependency is responsible.
-			this.$logger.info(this.formatPackageListing(spmPackages));
-
-			// todo: handle removing packages? Or just warn and require a clean?
 			const assignments: IosSPMPackageAssignment[] = [];
 			for (const pkg of spmPackages) {
 				if ("path" in pkg) {
@@ -145,12 +141,12 @@ export class SPMService implements ISPMService {
 			// note: visionOS shares the iOS Xcode project, so the same pbxproj is
 			// edited for both platforms.
 			if (
-				!this.$spmPbxprojService.addPackages(
+				!this.$spmPbxprojService.syncPackages(
 					platformData.projectRoot,
 					assignments,
 				)
 			) {
-				this.$logger.trace("SPM: no packages were applied to the project.");
+				this.$logger.trace("SPM: no packages were applied to or removed from the project.");
 				return;
 			}
 
