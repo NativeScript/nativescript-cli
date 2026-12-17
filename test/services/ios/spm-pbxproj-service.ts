@@ -10,7 +10,7 @@ import { tmpdir } from "os";
 import * as path from "path";
 import { Yok } from "../../../lib/common/yok";
 import {
-	SPMPbxprojService,
+	SPMPbxprojServiceImpl,
 	classifyVersion,
 } from "../../../lib/services/ios/spm-pbxproj-service";
 import { FileSystem } from "../../../lib/common/file-system";
@@ -56,7 +56,7 @@ function createTestInjector(): IInjector {
 		debug: (): void => undefined,
 	});
 	injector.register("xcode", require("nativescript-dev-xcode"));
-	injector.register("spmPbxprojService", SPMPbxprojService);
+	injector.register("spmPbxprojService", SPMPbxprojServiceImpl);
 	return injector;
 }
 

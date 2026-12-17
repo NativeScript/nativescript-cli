@@ -2,6 +2,7 @@ import { IOSBuildData } from "../data/build-data";
 import { IProjectData, IBuildConfig } from "./project";
 import { IPlatformData } from "./platform";
 import { ISpawnResult } from "../common/declarations";
+import type { SPMPbxprojService } from "../contracts/internal/spm-pbxproj-service";
 
 declare global {
 	interface IiOSSigningService {
@@ -89,16 +90,8 @@ declare global {
 		package: IosSPMPackage;
 	}
 
-	interface ISPMPbxprojService {
-		addPackages(
-			projectRoot: string,
-			assignments: IosSPMPackageAssignment[],
-		): boolean;
-		syncPackages(
-			projectRoot: string,
-			assignments: IosSPMPackageAssignment[],
-		): boolean;
-	}
+	/** @deprecated Kept so existing annotations compile; use the {@link SPMPbxprojService} contract. */
+	interface ISPMPbxprojService extends SPMPbxprojService {}
 
 	interface ISPMService {
 		applySPMPackages(

@@ -23,7 +23,7 @@ import { DeviceDiscovery } from "../lib/common/mobile/mobile-core/device-discove
 import { IOSDeviceDiscovery } from "../lib/common/mobile/mobile-core/ios-device-discovery";
 import { AndroidDeviceDiscovery } from "../lib/common/mobile/mobile-core/android-device-discovery";
 import { Utils } from "../lib/common/utils";
-import { CocoaPodsService } from "../lib/services/cocoapods-service";
+import { CocoaPodsServiceImpl } from "../lib/services/cocoapods-service";
 import { PackageManager } from "../lib/package-manager";
 import { NodePackageManager } from "../lib/node-package-manager";
 import { YarnPackageManager } from "../lib/yarn-package-manager";
@@ -86,7 +86,7 @@ function createTestInjector(
 	testInjector.register("hostInfo", HostInfoLib.HostInfo);
 	testInjector.register("injector", testInjector);
 	testInjector.register("iOSEmulatorServices", {});
-	testInjector.register("cocoapodsService", CocoaPodsService);
+	testInjector.register("cocoapodsService", CocoaPodsServiceImpl);
 	testInjector.register(
 		"iOSProjectService",
 		iOSProjectServiceLib.IOSProjectService,

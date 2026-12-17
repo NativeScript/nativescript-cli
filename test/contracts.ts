@@ -23,6 +23,9 @@ import {
 	XCODE,
 } from "../lib/contracts";
 import * as publicContracts from "../lib/contracts";
+import { CocoaPodsService } from "../lib/contracts/internal/cocoapods-service";
+import { NodeModulesDependenciesBuilder } from "../lib/contracts/internal/node-modules-dependencies-builder";
+import { SPMPbxprojService } from "../lib/contracts/internal/spm-pbxproj-service";
 import { OsInfo } from "../lib/contracts/internal/os-info";
 import { Yok } from "../lib/common/yok";
 import { Logger as LoggerImpl } from "../lib/common/logger/logger";
@@ -145,6 +148,15 @@ describe("contracts tranche", () => {
 			assert.instanceOf(byToken, OsInfoImpl);
 			assert.strictEqual(globalInjector.resolve("osInfo"), byToken);
 			assert.strictEqual(globalInjector.resolve("$osInfo"), byToken);
+		});
+
+		it("keep the string names of the services they describe", () => {
+			assert.equal(getContractName(CocoaPodsService), "cocoapodsService");
+			assert.equal(getContractName(SPMPbxprojService), "spmPbxprojService");
+			assert.equal(
+				getContractName(NodeModulesDependenciesBuilder),
+				"nodeModulesDependenciesBuilder",
+			);
 		});
 	});
 

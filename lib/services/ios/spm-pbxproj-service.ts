@@ -2,6 +2,7 @@ import * as path from "path";
 import * as semver from "semver";
 import { injector } from "../../common/yok";
 import { IFileSystem } from "../../common/declarations";
+import { SPMPbxprojService } from "../../contracts/internal/spm-pbxproj-service";
 import { removePbxObjects } from "../../helpers/pbxproj-removal";
 
 /** Lists the package references `syncPackages` added to the Xcode project. */
@@ -56,7 +57,7 @@ function canEmbedFrameworks(target: any): boolean {
  * so applying the same set of packages repeatedly (which the CLI does on every
  * prepare) is idempotent and doesn't grow the pbxproj.
  */
-export class SPMPbxprojService implements ISPMPbxprojService {
+export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 	constructor(
 		private $fs: IFileSystem,
 		private $logger: ILogger,
@@ -702,4 +703,4 @@ function quoteValuesForPbxproj(
 	return result;
 }
 
-injector.register("spmPbxprojService", SPMPbxprojService);
+injector.register("spmPbxprojService", SPMPbxprojServiceImpl);

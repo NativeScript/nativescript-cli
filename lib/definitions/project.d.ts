@@ -19,6 +19,7 @@ import {
 import { SupportedConfigValues } from "../tools/config-manipulation/config-transformer";
 import type * as ConfigTypes from "../nativescript-config/types";
 import * as constants from "../constants";
+import type { CocoaPodsService } from "../contracts/internal/cocoapods-service";
 import type { ProjectData } from "../contracts/project-data";
 import type { ProjectDataService } from "../contracts/project-data-service";
 
@@ -468,120 +469,8 @@ interface ITestInitializationService {
 /**
  * Describes a service used to facilitate communication with CocoaPods
  */
-interface ICocoaPodsService {
-	/**
-	 * Get the header needed for the beginning of every Podfile
-	 * @param {string} targetName The name of the target (usually the same as the project's name).
-	 * @return {string} The header which needs to be placed at the beginning of a Podfile.
-	 */
-	getPodfileHeader(targetName: string): string;
-	/**
-	 * Get the footer needed for the end of every Podfile
-	 * @return {string} The footer which needs to be placed at the end of a Podfile.
-	 */
-	getPodfileFooter(): string;
-
-	/**
-	 * Merges the Podfile's content from App_Resources in the project's Podfile.
-	 * @param projectData Information about the project.
-	 * @param platformData Information about the platform.
-	 * @returns {Promise<void>}
-	 */
-	applyPodfileFromAppResources(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	applyPodfileArchExclusions(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	applyPodfileBuildSettings(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-		buildSettings: Record<string, string> | null,
-	): Promise<void>;
-
-	applyPodfileFromExtensions(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	/**
-	 * Prepares the Podfile content of a plugin and merges it in the project's Podfile.
-	 * @param {string} moduleName The module which the Podfile is from.
-	 * @param {string} podfilePath The path to the podfile.
-	 * @param {IProjectData} projectData Information about the project.
-	 * @param {IPlatformData} platformData Information about the platform.
-	 * @returns {Promise<void>}
-	 */
-	applyPodfileToProject(
-		moduleName: string,
-		podfilePath: string,
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	/**
-	 * Gives the path to the plugin's Podfile.
-	 * @param {IPluginData} pluginData Information about the plugin.
-	 * @returns {string} Path to plugin's Podfile
-	 */
-	getPluginPodfilePath(pluginData: IPluginData): string;
-
-	/**
-	 * Removes plugins Podfile content from the project.
-	 * @param {string} moduleName The name of the module.
-	 * @param {string} podfilePath The path to the module's Podfile.
-	 * @param {string} projectData Information about the project.
-	 * @param {string} nativeProjectPath Path to the native Xcode project.
-	 * @returns {void}
-	 */
-	removePodfileFromProject(
-		moduleName: string,
-		podfilePath: string,
-		projectData: IProjectData,
-		nativeProjectPath: string,
-	): void;
-
-	/**
-	 * Gives the path to project's Podfile.
-	 * @param {string} nativeProjectPath Path to the native Xcode project.
-	 * @returns {string} Path to project's Podfile.
-	 */
-	getProjectPodfilePath(nativeProjectPath: string): string;
-
-	/**
-	 * Executes `pod install` or `sanboxpod install` in the passed project.
-	 * @param {string} projectRoot The root directory of the native iOS project.
-	 * @param {string} xcodeProjPath The full path to the .xcodeproj file.
-	 * @returns {Promise<ISpawnResult>} Information about the spawned process.
-	 */
-	executePodInstall(
-		projectRoot: string,
-		xcodeProjPath: string,
-	): Promise<ISpawnResult>;
-
-	/**
-	 * Takes CocoaPods out of the native project once nothing in it has a
-	 * Podfile anymore. Does nothing while the project has a Podfile, or if pods
-	 * were never installed in it.
-	 */
-	removeUnusedPods(projectRoot: string, xcodeProjPath: string): Promise<void>;
-
-	/**
-	 * Merges pod's xcconfig file into project's xcconfig file
-	 * @param projectData
-	 * @param platformData
-	 * @param opts
-	 */
-	mergePodXcconfigFile(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-		opts: IRelease,
-	): Promise<void>;
-}
+/** @deprecated Kept so existing annotations compile; use the {@link CocoaPodsService} contract. */
+interface ICocoaPodsService extends CocoaPodsService {}
 
 interface ICocoaPodsPlatformManager {
 	addPlatformSection(

@@ -8,7 +8,6 @@ import {
 	IRubyFunction,
 	IProjectData,
 	ICocoaPodsPlatformManager,
-	ICocoaPodsService,
 	IPodfilePlatformData,
 } from "../definitions/project";
 import { IPlatformData } from "../definitions/platform";
@@ -22,6 +21,7 @@ import {
 import { injector } from "../common/yok";
 import { XcodeSelectService } from "../common/services/xcode-select-service";
 import * as constants from "../constants";
+import { CocoaPodsService } from "../contracts/internal/cocoapods-service";
 
 /**
  * A single-quoted Ruby literal: unlike double quotes, Ruby doesn't interpolate
@@ -31,7 +31,7 @@ function toRubyString(value: string): string {
 	return `'${value.replace(/[\\']/g, "\\$&")}'`;
 }
 
-export class CocoaPodsService implements ICocoaPodsService {
+export class CocoaPodsServiceImpl implements CocoaPodsService {
 	private static PODFILE_POST_INSTALL_SECTION_NAME = "post_install";
 	private static INSTALLER_BLOCK_PARAMETER_NAME = "installer";
 	private getCocoaPodsFromPodfile: Function;
@@ -446,7 +446,7 @@ end`.trim();
 
 			if (
 				podfileContent.indexOf(
-					CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+					CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 				) !== -1
 			) {
 				finalPodfileContent = this.addPostInstallHook(
@@ -550,7 +550,7 @@ end`.trim();
 				rubyFunction.functionParameters &&
 				rubyFunction.functionParameters.length
 			) {
-				functionExecution = `${functionExecution} ${CocoaPodsService.INSTALLER_BLOCK_PARAMETER_NAME}`;
+				functionExecution = `${functionExecution} ${CocoaPodsServiceImpl.INSTALLER_BLOCK_PARAMETER_NAME}`;
 			}
 
 			postInstallHookContent += `  ${functionExecution}${EOL}`;
@@ -625,7 +625,7 @@ end`.trim();
 	): string {
 		const regExp = new RegExp(
 			`^.*?${this.getHookBasicFuncNameForPlugin(
-				CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+				CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 				moduleName,
 			)}.*?$\\r?\\n`,
 			"gm",
@@ -720,7 +720,7 @@ end`.trim();
 	}
 
 	private getPostInstallHookHeader() {
-		return `${CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME} do |${CocoaPodsService.INSTALLER_BLOCK_PARAMETER_NAME}|${EOL}`;
+		return `${CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME} do |${CocoaPodsServiceImpl.INSTALLER_BLOCK_PARAMETER_NAME}|${EOL}`;
 	}
 
 	private buildPodfileContent(
@@ -735,7 +735,7 @@ end`.trim();
 	} {
 		const pluginPodfileContent = this.$fs.readText(pluginPodFilePath);
 		const data = this.replaceHookContent(
-			CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+			CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 			pluginPodfileContent,
 			pluginName,
 		);
@@ -845,4 +845,4 @@ end`.trim();
 	}
 }
 
-injector.register("cocoapodsService", CocoaPodsService);
+injector.register("cocoapodsService", CocoaPodsServiceImpl);

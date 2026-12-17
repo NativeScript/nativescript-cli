@@ -1,6 +1,6 @@
 import * as yok from "../lib/common/yok";
 import { assert } from "chai";
-import { CocoaPodsService } from "../lib/services/cocoapods-service";
+import { CocoaPodsServiceImpl } from "../lib/services/cocoapods-service";
 import { EOL } from "os";
 import * as _ from "lodash";
 import { LoggerStub, ErrorsStub } from "./stubs";
@@ -34,7 +34,7 @@ function createTestInjector(fs: any = {}): IInjector {
 	const testInjector: IInjector = new yok.Yok();
 
 	testInjector.register("fs", fs);
-	testInjector.register("cocoapodsService", CocoaPodsService);
+	testInjector.register("cocoapodsService", CocoaPodsServiceImpl);
 	testInjector.register("childProcess", {});
 	testInjector.register("errors", ErrorsStub);
 	testInjector.register("xcprojService", {});
