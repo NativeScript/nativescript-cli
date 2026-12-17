@@ -188,6 +188,26 @@ describe("IOSEntitlements Service Tests", () => {
 			assertContent(actual, defaultPluginEntitlementsContent);
 		});
 
+		it("Merge uses the entitlements of the packages in nativeDependencies", async () => {
+			const pluginsService = injector.resolve("pluginsService");
+			const pluginDir = mkdtempSync(path.join(tmpdir(), "listedPlugin-"));
+			pluginsService.getAllProductionPlugins = () => [
+				{ pluginPlatformsFolderPath: () => pluginDir },
+			];
+			fs.writeFile(
+				path.join(pluginDir, IOSEntitlementsService.DefaultEntitlementsName),
+				defaultPluginEntitlementsContent,
+			);
+			projectData.nsConfig = <any>{ nativeDependencies: ["listed"] };
+
+			await iOSEntitlementsService.merge(projectData);
+
+			assertContent(
+				fs.readText(destinationFilePath),
+				defaultPluginEntitlementsContent,
+			);
+		});
+
 		it("Merge uses App_Resources and Plugins and merges all keys", async () => {
 			// setup app resoruces
 			const appResourcesEntitlement = (<any>(

@@ -10,7 +10,7 @@ import { tmpdir } from "os";
 import * as path from "path";
 import { Yok } from "../../../lib/common/yok";
 import {
-	SPMPbxprojService,
+	SPMPbxprojServiceImpl,
 	classifyVersion,
 } from "../../../lib/services/ios/spm-pbxproj-service";
 import { FileSystem } from "../../../lib/common/file-system";
@@ -56,7 +56,7 @@ function createTestInjector(): IInjector {
 		debug: (): void => undefined,
 	});
 	injector.register("xcode", require("nativescript-dev-xcode"));
-	injector.register("spmPbxprojService", SPMPbxprojService);
+	injector.register("spmPbxprojService", SPMPbxprojServiceImpl);
 	return injector;
 }
 
@@ -783,6 +783,77 @@ describe("SPMPbxprojService", () => {
 					{ targetName: TARGET_NAME, package: remotePackage },
 				]),
 			);
+		});
+	});
+
+	describe("syncPackages", () => {
+		const sync = (...packages: IosSPMPackage[]) =>
+			service.syncPackages(
+				projectRoot,
+				packages.map((pkg) => ({ targetName: TARGET_NAME, package: pkg })),
+			);
+
+		it("removes every trace of a package that is no longer listed", () => {
+			sync(remotePackage, localPackage);
+			const withoutDropped = readPbxproj(projectRoot);
+			sync(remotePackage, localPackage, dynamicPackage);
+			assert.include(readPbxproj(projectRoot), "DynamicProduct");
+
+			assert.isTrue(sync(remotePackage, localPackage));
+
+			assert.strictEqual(readPbxproj(projectRoot), withoutDropped);
+		});
+
+		it("removes the last package", () => {
+			sync(dynamicPackage);
+
+			assert.isTrue(sync());
+
+			const contents = readPbxproj(projectRoot);
+			assert.notInclude(contents, "DynamicPkg");
+			assert.notInclude(contents, "DynamicProduct");
+			assert.isFalse(sync());
+		});
+
+		it("recognizes its packages after CocoaPods saved the project", () => {
+			sync(remotePackage);
+			sync(remotePackage, localPackage);
+			// CocoaPods names a local package after its folder.
+			const pbxprojPath = path.join(
+				projectRoot,
+				`${TARGET_NAME}.xcodeproj`,
+				"project.pbxproj",
+			);
+			const saved = readPbxproj(projectRoot).replace(
+				/XCLocalSwiftPackageReference "[^"]*\/([^"/]+)"/g,
+				'XCLocalSwiftPackageReference "$1"',
+			);
+			assert.notStrictEqual(saved, readPbxproj(projectRoot));
+			writeFileSync(pbxprojPath, saved);
+
+			sync(remotePackage, localPackage);
+			assert.lengthOf(
+				readPbxproj(projectRoot).match(/isa = XCLocalSwiftPackageReference/g),
+				1,
+			);
+
+			writeFileSync(pbxprojPath, saved);
+			sync(remotePackage);
+			assert.notInclude(readPbxproj(projectRoot), "LocalPkg");
+			assert.include(readPbxproj(projectRoot), "swift-numerics");
+		});
+
+		it("keeps a package it did not add, even after it was listed", () => {
+			service.addPackages(projectRoot, [
+				{ targetName: TARGET_NAME, package: remotePackage },
+			]);
+
+			sync(remotePackage, localPackage);
+			sync();
+
+			const contents = readPbxproj(projectRoot);
+			assert.include(contents, "swift-numerics");
+			assert.notInclude(contents, "LocalPkg");
 		});
 	});
 });

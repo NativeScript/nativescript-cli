@@ -24,6 +24,7 @@ import {
 import * as _ from "lodash";
 import { injector } from "../common/yok";
 import { IOptions } from "../declarations";
+import { resolveNativeDependencies } from "../nativescript-config";
 
 const prepareInfoFileName = ".nsprepareinfo";
 
@@ -117,6 +118,7 @@ export class ProjectChangesService implements IProjectChangesService {
 				.getProductionDependencies(
 					projectData.projectDir,
 					projectData.ignoredDependencies,
+					projectData.nsConfig?.nativeDependencies,
 				)
 				.filter(
 					(dep) =>
@@ -146,12 +148,10 @@ export class ProjectChangesService implements IProjectChangesService {
 				});
 
 			if (!this._changesInfo.nativeChanged) {
-				this._prepareInfo.projectFileHash = this.getProjectFileStrippedHash(
-					projectData.projectDir,
-					platformData,
-				);
+				this._prepareInfo.projectFileHash =
+					this.getProjectFileStrippedHash(projectData);
 				this._changesInfo.nativeChanged = this.isProjectFileChanged(
-					projectData.projectDir,
+					projectData,
 					platformData,
 				);
 			}
@@ -331,10 +331,7 @@ export class ProjectChangesService implements IProjectChangesService {
 			nativePlatformStatus,
 			release: prepareData.release,
 			changesRequireBuild: true,
-			projectFileHash: this.getProjectFileStrippedHash(
-				projectData.projectDir,
-				platformData,
-			),
+			projectFileHash: this.getProjectFileStrippedHash(projectData),
 			changesRequireBuildTime: null,
 		};
 
@@ -348,11 +345,11 @@ export class ProjectChangesService implements IProjectChangesService {
 		return true;
 	}
 
-	private getProjectFileStrippedHash(
-		projectDir: string,
-		platformData: IPlatformData,
-	): string {
-		const projectFilePath = path.join(projectDir, PACKAGE_JSON_FILE_NAME);
+	private getProjectFileStrippedHash(projectData: IProjectData): string {
+		const projectFilePath = path.join(
+			projectData.projectDir,
+			PACKAGE_JSON_FILE_NAME,
+		);
 		const projectFileContents = this.$fs.readJson(projectFilePath);
 
 		const relevantProperties = ["dependencies"];
@@ -361,6 +358,17 @@ export class ProjectChangesService implements IProjectChangesService {
 			projectFileContents,
 			relevantProperties,
 		);
+
+		// The selection can differ between two runs with the same files, such as
+		// `ns test` and `ns run`.
+		const nativeDependencies = projectData.nsConfig?.nativeDependencies;
+		if (nativeDependencies !== undefined) {
+			projectFileStrippedContents.nativeDependencies =
+				resolveNativeDependencies(
+					nativeDependencies,
+					_.keys(projectFileContents?.dependencies),
+				);
+		}
 
 		// _(this.$devicePlatformsConstants)
 		// 	.keys()
@@ -374,13 +382,11 @@ export class ProjectChangesService implements IProjectChangesService {
 	}
 
 	private isProjectFileChanged(
-		projectDir: string,
+		projectData: IProjectData,
 		platformData: IPlatformData,
 	): boolean {
-		const projectFileStrippedContentsHash = this.getProjectFileStrippedHash(
-			projectDir,
-			platformData,
-		);
+		const projectFileStrippedContentsHash =
+			this.getProjectFileStrippedHash(projectData);
 		const prepareInfo = this.getPrepareInfo(platformData);
 		return projectFileStrippedContentsHash !== prepareInfo.projectFileHash;
 	}

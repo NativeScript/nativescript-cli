@@ -5,6 +5,7 @@ import { DevServerOriginService } from "./contracts/internal/dev-server-origin-s
 import { IOSDeviceTunnelService } from "./contracts/internal/ios-device-tunnel-service";
 import type { fontsCommandDefinition } from "./commands/fonts";
 import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
+import { DroppedPluginsService } from "./contracts/internal/dropped-plugins-service";
 import { NativeFileHashesMemo } from "./contracts/internal/native-file-hashes-memo";
 
 require("./common/bootstrap");
@@ -676,6 +677,13 @@ injector.register(
 		NativeFileHashesMemo,
 		() =>
 			require("./services/native-file-hashes-memo").NativeFileHashesMemoImpl,
+	),
+);
+injector.register(
+	provideLazy(
+		DroppedPluginsService,
+		() =>
+			require("./services/dropped-plugins-service").DroppedPluginsServiceImpl,
 	),
 );
 injector.require("logParserService", "./services/log-parser-service");

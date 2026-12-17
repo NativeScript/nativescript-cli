@@ -8,7 +8,6 @@ import {
 	IRubyFunction,
 	IProjectData,
 	ICocoaPodsPlatformManager,
-	ICocoaPodsService,
 	IPodfilePlatformData,
 } from "../definitions/project";
 import { IPlatformData } from "../definitions/platform";
@@ -22,6 +21,7 @@ import {
 import { injector } from "../common/yok";
 import { XcodeSelectService } from "../common/services/xcode-select-service";
 import * as constants from "../constants";
+import { CocoaPodsService } from "../contracts/internal/cocoapods-service";
 
 /**
  * A single-quoted Ruby literal: unlike double quotes, Ruby doesn't interpolate
@@ -31,7 +31,7 @@ function toRubyString(value: string): string {
 	return `'${value.replace(/[\\']/g, "\\$&")}'`;
 }
 
-export class CocoaPodsService implements ICocoaPodsService {
+export class CocoaPodsServiceImpl implements CocoaPodsService {
 	private static PODFILE_POST_INSTALL_SECTION_NAME = "post_install";
 	private static INSTALLER_BLOCK_PARAMETER_NAME = "installer";
 	private getCocoaPodsFromPodfile: Function;
@@ -68,8 +68,63 @@ export class CocoaPodsService implements ICocoaPodsService {
 		xcodeProjPath: string,
 	): Promise<ISpawnResult> {
 		this.$logger.info("Installing pods...");
+		const { podTool, result: podInstallResult } = await this.runPod(
+			["install"],
+			projectRoot,
+		);
+
+		if (podInstallResult.exitCode !== 0) {
+			// https://github.com/CocoaPods/CocoaPods/blob/92aaf0f1120d32f3487960b485fb69fcaf61486c/lib/cocoapods/resolver.rb#L498
+			// TODO add article
+			const versionResolutionHint =
+				podInstallResult.exitCode === 31
+					? `For more information on resolving CocoaPod issues in NativeScript read.`
+					: "";
+			this.$errors.fail(`'${podTool} install' command failed.${
+				podInstallResult.stderr ? " Error is: " + podInstallResult.stderr : ""
+			}
+${versionResolutionHint}`);
+		}
+
+		return podInstallResult;
+	}
+
+	public async removeUnusedPods(
+		projectRoot: string,
+		xcodeProjPath: string,
+	): Promise<void> {
+		const lockfilePath = path.join(projectRoot, `${PODFILE_NAME}.lock`);
+		if (
+			this.$fs.exists(this.getProjectPodfilePath(projectRoot)) ||
+			!this.$fs.exists(lockfilePath)
+		) {
+			return;
+		}
+
+		this.$logger.info("Removing pods that are no longer used...");
+		const { podTool, result } = await this.runPod(
+			["deintegrate", xcodeProjPath],
+			projectRoot,
+		);
+		if (result.exitCode !== 0) {
+			this.$errors.fail(`'${podTool} deintegrate' command failed.`);
+		}
+
+		// `pod deintegrate` leaves the workspace behind, and builds use it
+		// whenever it exists.
+		this.$fs.deleteDirectory(
+			xcodeProjPath.replace(/\.xcodeproj$/, ".xcworkspace"),
+		);
+		// Deleted last, so that a failure above is retried on the next prepare.
+		this.$fs.deleteFile(lockfilePath);
+	}
+
+	private async runPod(
+		podArgs: string[],
+		projectRoot: string,
+	): Promise<{ podTool: string; result: ISpawnResult }> {
 		let podTool = this.$config.USE_POD_SANDBOX ? "sandbox-pod" : "pod";
-		const args = ["install"];
+		const args = [...podArgs];
 
 		if (process.platform === "darwin" && process.arch === "arm64") {
 			try {
@@ -92,7 +147,7 @@ export class CocoaPodsService implements ICocoaPodsService {
 			}
 		}
 		// cocoapods print a lot of non-error information on stderr. Pipe the `stderr` to `stdout`, so we won't polute CLI's stderr output.
-		const podInstallResult = await this.$childProcess.spawnFromEvent(
+		const result = await this.$childProcess.spawnFromEvent(
 			podTool,
 			args,
 			"close",
@@ -100,20 +155,7 @@ export class CocoaPodsService implements ICocoaPodsService {
 			{ throwError: false },
 		);
 
-		if (podInstallResult.exitCode !== 0) {
-			// https://github.com/CocoaPods/CocoaPods/blob/92aaf0f1120d32f3487960b485fb69fcaf61486c/lib/cocoapods/resolver.rb#L498
-			// TODO add article
-			const versionResolutionHint =
-				podInstallResult.exitCode === 31
-					? `For more information on resolving CocoaPod issues in NativeScript read.`
-					: "";
-			this.$errors.fail(`'${podTool} install' command failed.${
-				podInstallResult.stderr ? " Error is: " + podInstallResult.stderr : ""
-			}
-${versionResolutionHint}`);
-		}
-
-		return podInstallResult;
+		return { podTool, result };
 	}
 
 	public async mergePodXcconfigFile(
@@ -404,7 +446,7 @@ end`.trim();
 
 			if (
 				podfileContent.indexOf(
-					CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+					CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 				) !== -1
 			) {
 				finalPodfileContent = this.addPostInstallHook(
@@ -508,7 +550,7 @@ end`.trim();
 				rubyFunction.functionParameters &&
 				rubyFunction.functionParameters.length
 			) {
-				functionExecution = `${functionExecution} ${CocoaPodsService.INSTALLER_BLOCK_PARAMETER_NAME}`;
+				functionExecution = `${functionExecution} ${CocoaPodsServiceImpl.INSTALLER_BLOCK_PARAMETER_NAME}`;
 			}
 
 			postInstallHookContent += `  ${functionExecution}${EOL}`;
@@ -583,7 +625,7 @@ end`.trim();
 	): string {
 		const regExp = new RegExp(
 			`^.*?${this.getHookBasicFuncNameForPlugin(
-				CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+				CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 				moduleName,
 			)}.*?$\\r?\\n`,
 			"gm",
@@ -678,7 +720,7 @@ end`.trim();
 	}
 
 	private getPostInstallHookHeader() {
-		return `${CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME} do |${CocoaPodsService.INSTALLER_BLOCK_PARAMETER_NAME}|${EOL}`;
+		return `${CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME} do |${CocoaPodsServiceImpl.INSTALLER_BLOCK_PARAMETER_NAME}|${EOL}`;
 	}
 
 	private buildPodfileContent(
@@ -693,7 +735,7 @@ end`.trim();
 	} {
 		const pluginPodfileContent = this.$fs.readText(pluginPodFilePath);
 		const data = this.replaceHookContent(
-			CocoaPodsService.PODFILE_POST_INSTALL_SECTION_NAME,
+			CocoaPodsServiceImpl.PODFILE_POST_INSTALL_SECTION_NAME,
 			pluginPodfileContent,
 			pluginName,
 		);
@@ -803,4 +845,4 @@ end`.trim();
 	}
 }
 
-injector.register("cocoapodsService", CocoaPodsService);
+injector.register("cocoapodsService", CocoaPodsServiceImpl);

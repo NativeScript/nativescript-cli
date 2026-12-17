@@ -5,9 +5,13 @@ import {
 } from "../../definitions/platform";
 import { IPluginsService } from "../../definitions/plugins";
 import * as _ from "lodash";
+import { inject } from "../../common/di";
 import { injector } from "../../common/yok";
+import { DroppedPluginsService } from "../../contracts/internal/dropped-plugins-service";
 
 export class NodeModulesBuilder implements INodeModulesBuilder {
+	private droppedPluginsService = inject(DroppedPluginsService);
+
 	constructor(
 		private $logger: ILogger,
 		private $nodeModulesDependenciesBuilder: INodeModulesDependenciesBuilder,
@@ -20,7 +24,8 @@ export class NodeModulesBuilder implements INodeModulesBuilder {
 	}: IPrepareNodeModulesData): Promise<void> {
 		let dependencies = this.$nodeModulesDependenciesBuilder.getProductionDependencies(
 			projectData.projectDir,
-			projectData.ignoredDependencies
+			projectData.ignoredDependencies,
+			projectData.nsConfig?.nativeDependencies,
 		);
 		dependencies = await platformData.platformProjectService.beforePrepareAllPlugins(
 			projectData,
@@ -31,6 +36,11 @@ export class NodeModulesBuilder implements INodeModulesBuilder {
 			projectData,
 			platformData.platformNameLowerCase,
 			dependencies
+		);
+		await this.droppedPluginsService.removeDroppedPlugins(
+			platformData,
+			projectData,
+			pluginsData,
 		);
 		if (_.isEmpty(pluginsData)) {
 			return;

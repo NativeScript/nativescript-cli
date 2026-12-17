@@ -31,6 +31,7 @@ import {
 	ConfigEnv,
 	evaluateConfigFile,
 	getInheritedConfigEnv,
+	isTestRun,
 	resolveConfigExport,
 } from "../nativescript-config";
 
@@ -219,19 +220,19 @@ export default defineConfig({
 	}
 
 	/**
-	 * The invocation a config callback is called for: the command running in
-	 * this process or, in a process the CLI spawned, the one handed down
+	 * The invocation a config callback is called for: the command this process
+	 * was started for or, in a process the CLI spawned, the one handed down
 	 * through the environment.
 	 */
 	public getConfigEnv(projectDir?: string): ConfigEnv {
 		const dir = projectDir || this.projectHelper.projectDir;
-		const commandData = this.getCurrentCommandData();
+		const commandData = this.getInvokedCommandData();
 
 		if (!commandData) {
+			const inherited = { release: false, env: {}, ...getInheritedConfigEnv() };
 			return {
-				release: false,
-				env: {},
-				...getInheritedConfigEnv(),
+				...inherited,
+				test: isTestRun(inherited),
 				projectDir: dir,
 			};
 		}
@@ -244,21 +245,25 @@ export default defineConfig({
 			.find((word) => CONFIG_ENV_PLATFORMS.includes(word));
 		const argv: any = this.$options.argv ?? {};
 
+		const command = commandWords
+			.filter((word) => word.toLowerCase() !== platform)
+			.join(" ");
+		const env = { ...(argv.env ?? {}) };
+
 		return {
-			command: commandWords
-				.filter((word) => word.toLowerCase() !== platform)
-				.join(" "),
+			command,
 			platform,
 			release: !!argv.release,
-			env: { ...(argv.env ?? {}) },
+			test: isTestRun({ command, env }),
+			env,
 			projectDir: dir,
 		};
 	}
 
-	private getCurrentCommandData(): ICommandData | undefined {
+	private getInvokedCommandData(): ICommandData | undefined {
 		try {
 			return this.$injector.resolve<ICommandsService>("commandsService")
-				.currentCommandData;
+				.invokedCommandData;
 		} catch (error) {
 			this.$logger.trace("Could not resolve the running command.", error);
 			return undefined;

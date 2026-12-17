@@ -26,6 +26,8 @@ function getValueString(value: SupportedConfigValues, depth = 0): string {
 				})
 				.join("\n")
 		);
+	} else if (typeof value === "function") {
+		return color.yellow("(function)");
 	} else {
 		return color.yellow(
 			typeof value === "undefined" ? "undefined" : value.toString(),

@@ -2,6 +2,16 @@ import * as path from "path";
 import * as semver from "semver";
 import { injector } from "../../common/yok";
 import { IFileSystem } from "../../common/declarations";
+import { SPMPbxprojService } from "../../contracts/internal/spm-pbxproj-service";
+import { removePbxObjects } from "../../helpers/pbxproj-removal";
+
+/** Lists the locations of the packages `syncPackages` added to the project. */
+const PACKAGES_RECORD_FILE_NAME = ".ns-swift-packages.json";
+
+const PACKAGE_REFERENCE_SECTIONS = [
+	"XCRemoteSwiftPackageReference",
+	"XCLocalSwiftPackageReference",
+];
 
 /**
  * Target types whose bundle carries its own Frameworks folder. App extensions
@@ -15,6 +25,17 @@ const EMBEDDING_PRODUCT_TYPES = new Set([
 	"com.apple.product-type.application.on-demand-install-capable",
 	"com.apple.product-type.watchkit2-extension",
 ]);
+
+/**
+ * Where a package reference points: a path or a repository URL. This is what
+ * identifies it, because CocoaPods and Xcode change the comments when they save
+ * the project.
+ */
+function getPackageLocation(reference: any): string {
+	return String(
+		reference?.relativePath ?? reference?.repositoryURL ?? "",
+	).replace(/^"|"$/g, "");
+}
 
 function canEmbedFrameworks(target: any): boolean {
 	return EMBEDDING_PRODUCT_TYPES.has(
@@ -47,12 +68,107 @@ function canEmbedFrameworks(target: any): boolean {
  * so applying the same set of packages repeatedly (which the CLI does on every
  * prepare) is idempotent and doesn't grow the pbxproj.
  */
-export class SPMPbxprojService implements ISPMPbxprojService {
+export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 	constructor(
 		private $fs: IFileSystem,
 		private $logger: ILogger,
 		private $xcode: IXcode,
 	) {}
+
+	/**
+	 * Adds each package to its target, and removes the ones an earlier call
+	 * added that are no longer in `assignments`. References that something else
+	 * put in the project, such as the runtime's, are never removed.
+	 *
+	 * Returns true when the pbxproj was written.
+	 */
+	public syncPackages(
+		projectRoot: string,
+		assignments: IosSPMPackageAssignment[],
+	): boolean {
+		const pbxProjPath = this.findPbxProjPath(projectRoot);
+		if (!pbxProjPath) {
+			return this.addPackages(projectRoot, assignments);
+		}
+
+		const recordPath = path.join(projectRoot, PACKAGES_RECORD_FILE_NAME);
+		const recorded: string[] = this.$fs.exists(recordPath)
+			? this.$fs.readJson(recordPath)
+			: [];
+		const wanted = assignments.map(({ package: pkg }) =>
+			getPackageLocation(this.getPackageReference(pkg, projectRoot).content),
+		);
+		const stale = recorded.filter((location) => !wanted.includes(location));
+
+		const removed = this.removePackageReferences(pbxProjPath, stale);
+		const existing = this.getPackageLocations(this.parseProject(pbxProjPath));
+		const added = this.addPackages(projectRoot, assignments);
+		const ownPackages = [
+			...new Set(
+				this.getPackageLocations(this.parseProject(pbxProjPath)).values(),
+			),
+		].filter(
+			(location) =>
+				wanted.includes(location) &&
+				(recorded.includes(location) ||
+					![...existing.values()].includes(location)),
+		);
+		if (recorded.length || ownPackages.length) {
+			this.$fs.writeJson(recordPath, ownPackages);
+		}
+
+		return removed || added;
+	}
+
+	private parseProject(pbxProjPath: string): any {
+		const project = new this.$xcode.project(pbxProjPath);
+		project.parseSync();
+		return project;
+	}
+
+	/** The location of each package the project refers to, by its uuid. */
+	private getPackageLocations(project: any): Map<string, string> {
+		const locations = new Map<string, string>();
+		for (const section of PACKAGE_REFERENCE_SECTIONS) {
+			const entries = project.hash.project.objects[section] ?? {};
+			for (const key of Object.keys(entries)) {
+				if (!key.endsWith("_comment")) {
+					locations.set(key, getPackageLocation(entries[key]));
+				}
+			}
+		}
+		return locations;
+	}
+
+	private removePackageReferences(
+		pbxProjPath: string,
+		locations: string[],
+	): boolean {
+		if (!locations.length) {
+			return false;
+		}
+
+		const project = this.parseProject(pbxProjPath);
+		const found = [...this.getPackageLocations(project)].filter(
+			([, location]) => locations.includes(location),
+		);
+		if (!found.length) {
+			return false;
+		}
+
+		this.$logger.trace(
+			`SPM: removing ${found.map(([, location]) => location).join(", ")} from the project.`,
+		);
+		removePbxObjects(
+			project,
+			found.map(([uuid]) => uuid),
+		);
+		this.$fs.writeFile(
+			pbxProjPath,
+			project.writeSync({ omitEmptyValues: true }),
+		);
+		return true;
+	}
 
 	/**
 	 * Adds each package to its target in a single parse/write cycle.
@@ -77,8 +193,7 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			return false;
 		}
 
-		const project = new this.$xcode.project(pbxProjPath);
-		project.parseSync();
+		const project = this.parseProject(pbxProjPath);
 
 		let added = false;
 		const embeddedPackages = new Set<string>();
@@ -205,31 +320,11 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		const frameworkBuildPhaseFiles: any[] = (frameworkBuildPhaseObj["files"] ??=
 			[]);
 
-		let packageReferenceComment: string;
-		let packageReferenceSection: string;
-		let packageReferenceSectionContent: Record<string, any>;
-
-		if ("path" in pkg) {
-			// local package — Xcode stores the location relative to the project
-			const relativePath = path.relative(
-				projectRoot,
-				path.resolve(projectRoot, pkg.path),
-			);
-			packageReferenceComment = `XCLocalSwiftPackageReference "${relativePath}"`;
-			packageReferenceSection = "XCLocalSwiftPackageReference";
-			packageReferenceSectionContent = {
-				isa: packageReferenceSection,
-				relativePath: JSON.stringify(relativePath),
-			};
-		} else {
-			packageReferenceComment = `XCRemoteSwiftPackageReference "${pkg.name}"`;
-			packageReferenceSection = "XCRemoteSwiftPackageReference";
-			packageReferenceSectionContent = {
-				isa: packageReferenceSection,
-				repositoryURL: JSON.stringify(pkg.repositoryURL),
-				requirement: quoteValuesForPbxproj(classifyVersion(pkg.version)),
-			};
-		}
+		const {
+			comment: packageReferenceComment,
+			section: packageReferenceSection,
+			content: packageReferenceSectionContent,
+		} = this.getPackageReference(pkg, projectRoot);
 
 		const {
 			uuid: spmPackageReferenceUUID,
@@ -239,6 +334,11 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 			packageReferenceSection,
 			packageReferenceComment,
 			packageReferenceSectionContent,
+			undefined,
+			[...this.getPackageLocations(project)].find(
+				([, location]) =>
+					location === getPackageLocation(packageReferenceSectionContent),
+			)?.[0],
 		);
 
 		this.addOrUpdateArrayEntry(packageReferences, spmPackageReferenceUUID, {
@@ -349,6 +449,37 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		}
 
 		return true;
+	}
+
+	private getPackageReference(
+		pkg: IosSPMPackage,
+		projectRoot: string,
+	): { comment: string; section: string; content: Record<string, any> } {
+		if ("path" in pkg) {
+			// local package — Xcode stores the location relative to the project
+			const relativePath = path.relative(
+				projectRoot,
+				path.resolve(projectRoot, pkg.path),
+			);
+			return {
+				comment: `XCLocalSwiftPackageReference "${relativePath}"`,
+				section: "XCLocalSwiftPackageReference",
+				content: {
+					isa: "XCLocalSwiftPackageReference",
+					relativePath: JSON.stringify(relativePath),
+				},
+			};
+		}
+
+		return {
+			comment: `XCRemoteSwiftPackageReference "${pkg.name}"`,
+			section: "XCRemoteSwiftPackageReference",
+			content: {
+				isa: "XCRemoteSwiftPackageReference",
+				repositoryURL: JSON.stringify(pkg.repositoryURL),
+				requirement: quoteValuesForPbxproj(classifyVersion(pkg.version)),
+			},
+		};
 	}
 
 	/** Finds the Frameworks build phase listed in this target's own buildPhases. */
@@ -464,7 +595,8 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 	 * with the same comment when one is already present. The comment is the
 	 * identity of an entry here — it's what keeps repeated applies idempotent.
 	 * When the comment alone is ambiguous (product names are not unique across
-	 * packages), `matches` narrows the lookup to the right entry.
+	 * packages), `matches` narrows the lookup to the right entry. When the
+	 * caller knows the entry by other means, it passes its uuid as `knownUuid`.
 	 */
 	private addOrUpdateEntry(
 		project: any,
@@ -472,9 +604,11 @@ export class SPMPbxprojService implements ISPMPbxprojService {
 		entryComment: string,
 		entry: any,
 		matches?: (existing: any) => boolean,
+		knownUuid?: string,
 	): { uuid: string; comment: string } {
 		const pbxSection = (project.hash.project.objects[section] ??= {});
 		const entryUuid =
+			knownUuid ??
 			this.findUuidByComment(project, section, entryComment, matches) ??
 			project.generateUuid();
 
@@ -594,4 +728,4 @@ function quoteValuesForPbxproj(
 	return result;
 }
 
-injector.register("spmPbxprojService", SPMPbxprojService);
+injector.register("spmPbxprojService", SPMPbxprojServiceImpl);

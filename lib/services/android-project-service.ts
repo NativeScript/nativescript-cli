@@ -917,6 +917,7 @@ export class AndroidProjectService
 				this.$nodeModulesDependenciesBuilder.getProductionDependencies(
 					projectData.projectDir,
 					projectData.ignoredDependencies,
+					projectData.nsConfig?.nativeDependencies,
 				),
 			);
 			if (this.pluginAarNames?.projectDir !== projectData.projectDir) {
@@ -1064,6 +1065,7 @@ export class AndroidProjectService
 					this.$nodeModulesDependenciesBuilder.getProductionDependencies(
 						projectData.projectDir,
 						projectData.ignoredDependencies,
+						projectData.nsConfig?.nativeDependencies,
 					),
 				),
 			);

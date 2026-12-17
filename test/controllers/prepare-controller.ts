@@ -278,7 +278,7 @@ describe("prepareController", () => {
 				}),
 			});
 
-			assert.isUndefined(written.id);
+			assert.equal(written.id, "org.example");
 			assert.deepStrictEqual(written.android, {
 				v8Flags: "--android-true",
 			});

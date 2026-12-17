@@ -2,6 +2,9 @@ import { InjectorStub } from "../stubs";
 import { TestExecutionService } from "../../lib/services/test-execution-service";
 import { assert } from "chai";
 import * as _ from "lodash";
+import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import * as path from "path";
 import { ITestExecutionService } from "../../lib/definitions/project";
 import { IDictionary } from "../../lib/common/declarations";
 
@@ -117,6 +120,28 @@ describe("testExecutionService", () => {
 				// restore mock
 				Module._resolveFilename = originalResolveFilename;
 			});
+		});
+
+		it("finds a test runner installed at the root of a monorepo", async () => {
+			const workspaceDir = mkdtempSync(path.join(tmpdir(), "ns-karma-"));
+			const projectDir = path.join(workspaceDir, "apps", "mobile");
+			const canStart = () =>
+				getTestExecutionService().canStartKarmaServer(<any>{ projectDir });
+			const install = (name: string) => {
+				const dir = path.join(workspaceDir, "node_modules", name);
+				mkdirSync(dir, { recursive: true });
+				writeFileSync(
+					path.join(dir, "package.json"),
+					JSON.stringify({ name }),
+				);
+			};
+
+			mkdirSync(projectDir, { recursive: true });
+			install(karmaPluginName);
+			assert.isFalse(await canStart());
+
+			install(unitTestsPluginName);
+			assert.isTrue(await canStart());
 		});
 	});
 });

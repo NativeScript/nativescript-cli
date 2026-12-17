@@ -97,6 +97,7 @@ Types `nativescript.config.ts`. Takes the config, or a function that returns it 
 * `command` — the `ns` command being run, words separated by spaces (`"run"`, `"config set"`); undefined outside a command.
 * `platform` — the target platform in lower case. Undefined when the invocation doesn't target a single platform (`ns run` with no platform, `ns clean`, `ns config` without `--platform`). It is always set when the CLI prepares a platform and in the bundler process, which is where `runtimeOptions` is read; other keys should not depend on it.
 * `release` — true for `--release`.
+* `test` — true when the app is built to run its unit tests: `ns test`, or `--env.unitTesting`.
 * `env` — the `--env.*` values.
 * `projectDir` — absolute path of the project.
 
@@ -126,6 +127,14 @@ export default defineConfig((env) =>
 
 ### mergeConfig
 Deep-merges two configs into a new object: objects merge key by key, arrays are concatenated, other values in the second argument replace those in the first, and `null`/`undefined` in the second are ignored. It takes objects only; call a config function with its `env` first.
+
+A config made to be merged into others adds native packages with the function form of `nativeDependencies`, which receives the packages selected so far. A list would replace the app's `package.json` `dependencies` when the app doesn't set the key:
+
+```TypeScript
+export const pluginConfig = () => ({
+	nativeDependencies: (dependencies) => [...dependencies, '@scope/native-part'],
+});
+```
 
 ### loadConfig
 Reads a project's `nativescript.config.(ts|js)` the way the CLI does, calling a `defineConfig` function. Tools that need the config use it instead of evaluating the file themselves.

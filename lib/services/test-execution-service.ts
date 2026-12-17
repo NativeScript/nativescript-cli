@@ -11,7 +11,6 @@ import { IConfiguration, IOptions } from "../declarations";
 import { IPluginsService } from "../definitions/plugins";
 import { Server, IFileSystem, IChildProcess } from "../common/declarations";
 import { ErrorCodes } from "../common/enums";
-import * as _ from "lodash";
 import { injector } from "../common/yok";
 import { ICommandParameter } from "../common/definitions/commands";
 import { resolvePackagePath } from "../helpers/package-path-helper";
@@ -23,8 +22,8 @@ interface IKarmaConfigOptions {
 }
 
 export class TestExecutionService implements ITestExecutionService {
-	private static CONFIG_FILE_NAME = `node_modules/${constants.TEST_RUNNER_NAME}/config.js`;
-	private static SOCKETIO_JS_FILE_NAME = `node_modules/${constants.TEST_RUNNER_NAME}/socket.io.js`;
+	private static CONFIG_FILE_NAME = "config.js";
+	private static SOCKETIO_JS_FILE_NAME = "socket.io.js";
 
 	constructor(
 		private $runController: RunController,
@@ -55,6 +54,16 @@ export class TestExecutionService implements ITestExecutionService {
 		// We need the dependencies installed here, so we can start the Karma server.
 		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
 
+		const testRunnerPath =
+			resolvePackagePath(constants.TEST_RUNNER_NAME, {
+				paths: [projectData.projectDir],
+			}) ??
+			path.join(
+				projectData.projectDir,
+				"node_modules",
+				constants.TEST_RUNNER_NAME,
+			);
+
 		const karmaConfig = this.getKarmaConfiguration(platform, projectData);
 		// In case you want to debug the unit test runner, add "--inspect-brk=<port>" as a first element in the array of args.
 		const karmaRunner = this.$childProcess.spawn(
@@ -74,10 +83,7 @@ export class TestExecutionService implements ITestExecutionService {
 				const socketIoJs = (await this.$httpClient.httpRequest(socketIoJsUrl))
 					.body;
 				this.$fs.writeFile(
-					path.join(
-						liveSyncInfo.projectDir,
-						TestExecutionService.SOCKETIO_JS_FILE_NAME,
-					),
+					path.join(testRunnerPath, TestExecutionService.SOCKETIO_JS_FILE_NAME),
 					JSON.parse(socketIoJs),
 				);
 			}
@@ -88,10 +94,7 @@ export class TestExecutionService implements ITestExecutionService {
 				);
 				const configJs = this.generateConfig(port, configOptions);
 				this.$fs.writeFile(
-					path.join(
-						liveSyncInfo.projectDir,
-						TestExecutionService.CONFIG_FILE_NAME,
-					),
+					path.join(testRunnerPath, TestExecutionService.CONFIG_FILE_NAME),
 					configJs,
 				);
 			}
@@ -135,22 +138,13 @@ export class TestExecutionService implements ITestExecutionService {
 	public async canStartKarmaServer(
 		projectData: IProjectData,
 	): Promise<boolean> {
-		let canStartKarmaServer = true;
-		const requiredDependencies = ["@nativescript/unit-test-runner"]; // we need @nativescript/unit-test-runner at the local level because of hooks!
-		_.each(requiredDependencies, (dep) => {
-			if (!projectData.dependencies[dep] && !projectData.devDependencies[dep]) {
-				canStartKarmaServer = false;
-				return;
-			}
-		});
+		const paths = [projectData.projectDir];
+		const hasTestRunner =
+			!!projectData.dependencies?.[constants.TEST_RUNNER_NAME] ||
+			!!projectData.devDependencies?.[constants.TEST_RUNNER_NAME] ||
+			!!resolvePackagePath(constants.TEST_RUNNER_NAME, { paths });
 
-		const pathToKarma = resolvePackagePath("karma", {
-			paths: [projectData.projectDir],
-		});
-
-		canStartKarmaServer = canStartKarmaServer && !!pathToKarma;
-
-		return canStartKarmaServer;
+		return hasTestRunner && !!resolvePackagePath("karma", { paths });
 	}
 
 	allowedParameters: ICommandParameter[] = [];

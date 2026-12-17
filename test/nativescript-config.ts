@@ -7,6 +7,7 @@ import {
 	CONFIG_NAME_VARIABLE,
 	loadConfig,
 	mergeConfig,
+	resolveNativeDependencies,
 } from "../lib/nativescript-config";
 
 describe("nativescript-config", () => {
@@ -30,6 +31,67 @@ describe("nativescript-config", () => {
 			mergeConfig<any>(defaults, { android: { v8Flags: "--b" } });
 
 			assert.deepStrictEqual(defaults, { android: { v8Flags: "--a" } });
+		});
+
+		describe("nativeDependencies", () => {
+			const packageJsonDependencies = ["core", "a"];
+			const resolve = (defaults: any, overrides: any) =>
+				resolveNativeDependencies(
+					mergeConfig<any>(defaults, overrides).nativeDependencies,
+					packageJsonDependencies,
+				);
+			const addB = (dependencies: string[]) => [...dependencies, "b"];
+
+			it("adds to the package.json dependencies when only a function is set", () => {
+				assert.deepStrictEqual(resolve({}, { nativeDependencies: addB }), [
+					"core",
+					"a",
+					"b",
+				]);
+			});
+
+			it("gives a function the packages the defaults select", () => {
+				assert.deepStrictEqual(
+					resolve(
+						{ nativeDependencies: ["core"] },
+						{ nativeDependencies: addB },
+					),
+					["core", "b"],
+				);
+				assert.deepStrictEqual(
+					resolve(
+						{ nativeDependencies: addB },
+						{
+							nativeDependencies: (dependencies: string[]) =>
+								dependencies.filter((name) => name !== "a"),
+						},
+					),
+					["core", "b"],
+				);
+			});
+
+			it("adds a list to what the defaults select", () => {
+				assert.deepStrictEqual(
+					resolve({ nativeDependencies: addB }, { nativeDependencies: ["c"] }),
+					["core", "a", "b", "c"],
+				);
+				assert.deepStrictEqual(
+					resolve(
+						{ nativeDependencies: ["core"] },
+						{ nativeDependencies: ["core", "c"] },
+					),
+					["core", "c"],
+				);
+			});
+
+			it("refuses anything that doesn't give a list of names", () => {
+				for (const setting of [{}, "a", (): any => undefined, [undefined]]) {
+					assert.throws(
+						() => resolveNativeDependencies(setting as any, []),
+						/nativeDependencies/,
+					);
+				}
+			});
 		});
 
 		it("refuses callbacks", () => {
@@ -120,6 +182,7 @@ export default defineConfig((env) => ({ env }));`);
 						command: "build",
 						platform: "ios",
 						release: false,
+						test: false,
 						env: { a: 1 },
 						projectDir,
 					},
@@ -163,6 +226,20 @@ export default defineConfig(() => require('./fragment'));`);
 			assert.equal(idFor(path.join(projectDir, "alt")), "io.test.alt");
 			assert.equal(idFor("missing"), "io.test.default");
 			assert.equal(idFor("false"), "io.test.default");
+		});
+
+		it("sets test for unit test runs", () => {
+			writeConfig(`export default (env) => ({ test: env.test });`);
+			const testFor = (env: any) =>
+				(loadConfig({ projectDir, env }) as any).test;
+
+			assert.isFalse(testFor({ command: "run" }));
+			assert.isTrue(testFor({ command: "test" }));
+			assert.isTrue(testFor({ command: "run", env: { unitTesting: true } }));
+
+			process.env[CONFIG_ENV_VARIABLE] = JSON.stringify({ command: "test" });
+			assert.isTrue(testFor(undefined));
+			assert.isFalse(testFor({ test: false }));
 		});
 
 		it("refuses a callback returning a promise", () => {

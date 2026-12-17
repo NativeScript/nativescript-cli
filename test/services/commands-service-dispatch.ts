@@ -1,3 +1,4 @@
+import * as _ from "lodash";
 import { assert } from "chai";
 import * as util from "util";
 import { Yok } from "../../lib/common/yok";
@@ -146,6 +147,30 @@ describe("CommandsService in-process dispatch", () => {
 		assert.isUndefined(harness.commandsService.currentCommandData);
 		assert.deepEqual(options.options, hostOptions);
 		assert.strictEqual(options.argv, hostArgv);
+	});
+
+	it("remembers the command the process was started for", async () => {
+		const { injector, commandsService } = createHarness();
+		const seen: string[] = [];
+		const record = () =>
+			seen.push(commandsService.invokedCommandData.commandName);
+		register(injector, { name: "dctest-inner", params: "none", run: record });
+		register(injector, {
+			name: "dctest-outer",
+			params: "none",
+			canExecute: async () => !!record(),
+			run: async () => {
+				await commandsService.runCommand("dctest-inner");
+				record();
+			},
+		});
+
+		await commandsService.tryExecuteCommand("dctest-outer", []);
+		await commandsService.runCommand("dctest-inner");
+		record();
+
+		assert.lengthOf(seen, 5);
+		assert.deepEqual(_.uniq(seen), ["dctest-outer"]);
 	});
 
 	describe("the scope of a definition run as given", () => {
