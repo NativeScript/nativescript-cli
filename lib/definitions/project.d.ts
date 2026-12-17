@@ -564,6 +564,13 @@ interface ICocoaPodsService {
 	): Promise<ISpawnResult>;
 
 	/**
+	 * Takes CocoaPods out of the native project once nothing in it has a
+	 * Podfile anymore. Does nothing while the project has a Podfile, or if pods
+	 * were never installed in it.
+	 */
+	removeUnusedPods(projectRoot: string, xcodeProjPath: string): Promise<void>;
+
+	/**
 	 * Merges pod's xcconfig file into project's xcconfig file
 	 * @param projectData
 	 * @param platformData

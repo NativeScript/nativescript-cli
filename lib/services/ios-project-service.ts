@@ -1420,13 +1420,14 @@ export class IOSProjectService
 		const projectPodfilePath = this.$cocoapodsService.getProjectPodfilePath(
 			platformData.projectRoot,
 		);
+		const xcodeProjPath = this.$xcprojService.getXcodeprojPath(
+			projectData,
+			platformData.projectRoot,
+		);
 		if (this.$fs.exists(projectPodfilePath)) {
 			await this.$cocoapodsService.executePodInstall(
 				platformData.projectRoot,
-				this.$xcprojService.getXcodeprojPath(
-					projectData,
-					platformData.projectRoot,
-				),
+				xcodeProjPath,
 			);
 			// The `pod install` command adds a new target to the .pbxproject. This target adds additional build phases to Xcode project.
 			// Some of these phases relies on env variables (like PODS_PODFILE_DIR_PATH or PODS_ROOT).
@@ -1436,6 +1437,11 @@ export class IOSProjectService
 				projectData,
 				platformData,
 				opts,
+			);
+		} else if (!this.$options.hostProjectPath) {
+			await this.$cocoapodsService.removeUnusedPods(
+				platformData.projectRoot,
+				xcodeProjPath,
 			);
 		}
 

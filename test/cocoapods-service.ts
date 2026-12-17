@@ -6,7 +6,7 @@ import * as _ from "lodash";
 import { LoggerStub, ErrorsStub } from "./stubs";
 import { XcconfigService } from "../lib/services/xcconfig-service";
 import * as path from "path";
-import { mkdtempSync } from "fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { FileSystem } from "../lib/common/file-system";
 import { CocoaPodsPlatformManager } from "../lib/services/cocoapods-platform-manager";
@@ -1071,6 +1071,71 @@ end`;
 				xcodeProjPath,
 			);
 			assert.deepStrictEqual(result, expectedResult);
+		});
+	});
+
+	describe("removeUnusedPods", () => {
+		let projectRoot: string;
+		let xcodeProjPath: string;
+		let podCalls: string[][];
+		let exitCode: number;
+
+		const pathInProject = (...names: string[]) =>
+			path.join(projectRoot, ...names);
+
+		beforeEach(() => {
+			const fs = new FileSystem(testInjector);
+			testInjector = createTestInjector(fs);
+			cocoapodsService = testInjector.resolve("cocoapodsService");
+			projectRoot = mkdtempSync(path.join(tmpdir(), "ns-unused-pods-"));
+			xcodeProjPath = pathInProject("app.xcodeproj");
+			fs.writeFile(pathInProject("Podfile.lock"), "");
+			fs.createDirectory(pathInProject("app.xcworkspace"));
+
+			podCalls = [];
+			exitCode = 0;
+			const childProcess = testInjector.resolve<IChildProcess>("childProcess");
+			childProcess.exec = async () => null;
+			childProcess.spawnFromEvent = async (command, args) => {
+				podCalls.push([command, ...args]);
+				return { stdout: "", stderr: "", exitCode };
+			};
+		});
+
+		it("deintegrates the project once its Podfile is gone", async () => {
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, [["pod", "deintegrate", xcodeProjPath]]);
+			assert.isFalse(existsSync(pathInProject("app.xcworkspace")));
+			assert.isFalse(existsSync(pathInProject("Podfile.lock")));
+		});
+
+		it("does nothing while the project has a Podfile", async () => {
+			writeFileSync(pathInProject("Podfile"), "");
+
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, []);
+			assert.isTrue(existsSync(pathInProject("app.xcworkspace")));
+		});
+
+		it("does nothing when pods were never installed", async () => {
+			rmSync(pathInProject("Podfile.lock"));
+
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, []);
+		});
+
+		it("tries again on the next prepare after a failure", async () => {
+			exitCode = 1;
+
+			await assert.isRejected(
+				cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath),
+				"deintegrate",
+			);
+
+			assert.isTrue(existsSync(pathInProject("Podfile.lock")));
 		});
 	});
 
