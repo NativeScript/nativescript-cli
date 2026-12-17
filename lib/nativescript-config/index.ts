@@ -42,6 +42,9 @@ export type ConfigExport<T = NativeScriptConfig> = T | ConfigFn<T>;
  */
 export const CONFIG_ENV_VARIABLE = "NATIVESCRIPT_CONFIG_ENV";
 
+/** Names the config file to read instead of `nativescript.config`. */
+export const CONFIG_NAME_VARIABLE = "NATIVESCRIPT_CONFIG_NAME";
+
 export const CONFIG_FILE_NAMES = [
 	"nativescript.config.ts",
 	"nativescript.config.js",
@@ -127,7 +130,7 @@ export function resolveConfigExport(
 		return exported;
 	}
 
-	const config = exported(env);
+	const config = withOwnModule(() => exported(env));
 	// readConfig is synchronous everywhere in the CLI, so a promise could only
 	// be passed along unresolved.
 	if (config && typeof (config as any).then === "function") {
@@ -156,23 +159,60 @@ export function getInheritedConfigEnv(): Partial<ConfigEnv> | undefined {
 	}
 }
 
+/**
+ * The config the CLI reads for `projectDir`. Must pick the same file as
+ * `ProjectConfigService.detectProjectConfigs`: `NATIVESCRIPT_CONFIG_NAME`
+ * names another one, `"false"` stands for the default, and a `.ts` file wins
+ * over a `.js` one whichever names they have.
+ */
 export function findConfigFile(projectDir: string): string | undefined {
-	return CONFIG_FILE_NAMES.map((name) => path.join(projectDir, name)).find(
-		(file) => fs.existsSync(file),
-	);
+	const configName = process.env[CONFIG_NAME_VARIABLE];
+	const names =
+		configName && configName !== "false"
+			? [".ts", ".js"].flatMap((extension) => [
+					configName.endsWith(extension)
+						? configName
+						: `${configName}${extension}`,
+					`nativescript.config${extension}`,
+				])
+			: CONFIG_FILE_NAMES;
+
+	return names
+		.map((name) => path.resolve(projectDir, name))
+		.find((file) => fs.existsSync(file));
 }
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const Module: any = require("module");
 
 /**
+ * Runs `action` with every `require("nativescript")` answered by this module:
+ * a config, or a package it uses, must not load, and boot, a second copy of
+ * the CLI.
+ */
+function withOwnModule<T>(action: () => T): T {
+	const originalLoad = Module._load;
+	const self = module.exports;
+	Module._load = function (request: string, ...rest: any[]) {
+		if (request === "nativescript") {
+			return self;
+		}
+		return originalLoad.call(this, request, ...rest);
+	};
+
+	try {
+		return action();
+	} finally {
+		Module._load = originalLoad;
+	}
+}
+
+/**
  * Evaluates a `nativescript.config.(ts|js)` file and returns what it exports,
  * without resolving a callback.
  *
  * Bare imports resolve from the config's own directory, so configs shipped
- * by the project's packages are found. Every `require("nativescript")` made
- * while the file evaluates, including from those packages, gets this module:
- * a config must not load, and boot, a second copy of the CLI.
+ * by the project's packages are found.
  */
 export function evaluateConfigFile(
 	filePath: string,
@@ -197,20 +237,7 @@ export function evaluateConfigFile(
 		...module.paths,
 	];
 
-	const originalLoad = Module._load;
-	const self = module.exports;
-	Module._load = function (request: string, ...rest: any[]) {
-		if (request === "nativescript") {
-			return self;
-		}
-		return originalLoad.call(this, request, ...rest);
-	};
-
-	try {
-		configModule._compile(code, filePath);
-	} finally {
-		Module._load = originalLoad;
-	}
+	withOwnModule(() => configModule._compile(code, filePath));
 
 	const exported = configModule.exports;
 	return exported && exported.__esModule && "default" in exported

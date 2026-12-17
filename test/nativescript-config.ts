@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import {
 	CONFIG_ENV_VARIABLE,
+	CONFIG_NAME_VARIABLE,
 	loadConfig,
 	mergeConfig,
 } from "../lib/nativescript-config";
@@ -42,13 +43,22 @@ describe("nativescript-config", () => {
 	describe("loadConfig", () => {
 		let projectDir: string;
 
+		let savedConfigName: string;
+
 		beforeEach(() => {
 			projectDir = fs.mkdtempSync(path.join(os.tmpdir(), "ns-load-config-"));
+			savedConfigName = process.env[CONFIG_NAME_VARIABLE];
+			delete process.env[CONFIG_NAME_VARIABLE];
 		});
 
 		afterEach(() => {
 			fs.rmSync(projectDir, { recursive: true, force: true });
 			delete process.env[CONFIG_ENV_VARIABLE];
+			if (savedConfigName === undefined) {
+				delete process.env[CONFIG_NAME_VARIABLE];
+			} else {
+				process.env[CONFIG_NAME_VARIABLE] = savedConfigName;
+			}
 		});
 
 		const writeConfig = (content: string) =>
@@ -115,6 +125,44 @@ export default defineConfig((env) => ({ env }));`);
 					},
 				},
 			);
+		});
+
+		it("gives files required inside the callback the running CLI's helpers", () => {
+			const cliDir = path.join(projectDir, "node_modules", "nativescript");
+			fs.mkdirSync(cliDir, { recursive: true });
+			fs.writeFileSync(
+				path.join(cliDir, "index.js"),
+				`throw new Error("loaded a second CLI");`,
+			);
+			fs.writeFileSync(
+				path.join(projectDir, "fragment.js"),
+				`const { defineConfig } = require("nativescript");
+module.exports = defineConfig({ id: "io.test.fragment" });`,
+			);
+			writeConfig(`import { defineConfig } from 'nativescript';
+export default defineConfig(() => require('./fragment'));`);
+
+			assert.deepStrictEqual(loadConfig({ projectDir }), {
+				id: "io.test.fragment",
+			});
+		});
+
+		it("reads the config NATIVESCRIPT_CONFIG_NAME names", () => {
+			writeConfig(`export default { id: 'io.test.default' };`);
+			fs.writeFileSync(
+				path.join(projectDir, "alt.ts"),
+				`export default { id: 'io.test.alt' };`,
+			);
+			const idFor = (name: string) => {
+				process.env[CONFIG_NAME_VARIABLE] = name;
+				return loadConfig({ projectDir }).id;
+			};
+
+			assert.equal(idFor("alt"), "io.test.alt");
+			assert.equal(idFor("alt.ts"), "io.test.alt");
+			assert.equal(idFor(path.join(projectDir, "alt")), "io.test.alt");
+			assert.equal(idFor("missing"), "io.test.default");
+			assert.equal(idFor("false"), "io.test.default");
 		});
 
 		it("refuses a callback returning a promise", () => {
