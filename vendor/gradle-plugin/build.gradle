@@ -4,7 +4,11 @@ import static org.gradle.internal.logging.text.StyledTextOutput.Style
 import java.nio.file.Paths
 
 apply plugin: 'com.android.library'
-apply plugin: 'kotlin-android'
+// AGP 9 compiles Kotlin itself, and fails the build when kotlin-android is applied as well.
+def hasBuiltInKotlin = project.extensions.findByName('kotlin') != null
+if (!hasBuiltInKotlin) {
+    apply plugin: 'kotlin-android'
+}
 apply plugin: 'kotlin-parcelize'
 
 buildscript {
@@ -176,8 +180,11 @@ def computeBuildToolsVersion = { ->
 android {
     namespace "{{pluginNamespace}}"
 
-    kotlinOptions {
-        jvmTarget = '17'
+    // Built-in Kotlin has no kotlinOptions and takes its JVM target from compileOptions.
+    if (!hasBuiltInKotlin) {
+        kotlinOptions {
+            jvmTarget = '17'
+        }
     }
 
     compileOptions {
