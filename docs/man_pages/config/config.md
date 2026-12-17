@@ -21,11 +21,20 @@ Set a value | `$ ns config set <key> <value>`
 
 * `$ ns config` — prints all configuration values.
 * `$ ns config get ios.id` — prints the iOS bundle identifier.
-* `$ ns config set android.codeCache true` — enables Android V8 code cache.
+* `$ ns config set runtimeOptions.codeCache true` — enables Android V8 code cache.
 
 ### Notes
 
-* Keys use dot-notation, for example: `ios.id`, `android.codeCache`, `bundler`.
+* Keys use dot-notation, for example: `ios.id`, `runtimeOptions.codeCache`, `bundler`.
+* `runtimeOptions` holds the options the iOS and Android runtimes read at launch. When preparing a platform, the CLI writes them into the app's `package.json` where that platform's runtime reads them, and leaves out the ones only the other runtime reads. The rest of the config stays out of the app, except keys the CLI doesn't know, which are still copied. Runtime options set at their old places, such as `android.v8Flags`, still work, with a warning. Use a `defineConfig` function to give a platform different values:
+
+	```ts
+	export default defineConfig(({ platform }) => ({
+	  runtimeOptions: {
+	    wrapperLifetime: { mode: platform === 'ios' ? 'rooted' : 'canary' },
+	  },
+	}));
+	```
 * The config can export `defineConfig(...)` from `nativescript`, passing either the config or a function that returns it. The function is called with the invocation the config is read for — `command`, `platform`, `release`, `env` (the `--env.*` values) and `projectDir` — and must return synchronously. Use `mergeConfig` from `nativescript` to combine it with configs shipped by plugins:
 
 	```ts
