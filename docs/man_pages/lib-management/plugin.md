@@ -24,6 +24,7 @@ Manage plugins | `$ ns plugin <Command>`
 * `update` - Uninstalls and installs the specified plugin(s) and its dependencies.
 * `build` - Builds the Android parts of a NativeScript plugin.
 * `create` - Creates a project for building a new NativeScript plugin.
+* `scan` - Shows which installed packages have native code or a bundler config, and whether the app includes them.
 
 <% if(isHtml) { %>
 
@@ -36,4 +37,5 @@ Command | Description
 [plugin update](plugin-update.html) | Updates the specified plugin(s) and its dependencies.
 [plugin build](plugin-build.html) | Builds the Android project of a NativeScript plugin, and updates the `include.gradle`.
 [plugin create](plugin-create.html) | Creates a new project for NativeScript plugin development.
+[plugin scan](plugin-scan.html) | Shows which installed packages have native code or a bundler config, and whether the app includes them.
 <% } %>

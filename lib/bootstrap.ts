@@ -7,6 +7,7 @@ import type { fontsCommandDefinition } from "./commands/fonts";
 import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
 import { DroppedPluginsService } from "./contracts/internal/dropped-plugins-service";
 import { NativeFileHashesMemo } from "./contracts/internal/native-file-hashes-memo";
+import { PluginScanService } from "./contracts/internal/plugin-scan-service";
 
 require("./common/bootstrap");
 
@@ -452,6 +453,12 @@ registerBuiltInCommand<
 	() => require("./commands/plugin/list-plugins").listPluginsCommandDefinition,
 );
 registerBuiltInCommand<
+	typeof import("./commands/plugin/scan-plugins").scanPluginsCommandDefinition
+>(
+	"plugin|scan",
+	() => require("./commands/plugin/scan-plugins").scanPluginsCommandDefinition,
+);
+registerBuiltInCommand<
 	typeof import("./commands/plugin/add-plugin").addPluginCommandDefinition
 >(
 	"plugin|add",
@@ -684,6 +691,12 @@ injector.register(
 		DroppedPluginsService,
 		() =>
 			require("./services/dropped-plugins-service").DroppedPluginsServiceImpl,
+	),
+);
+injector.register(
+	provideLazy(
+		PluginScanService,
+		() => require("./services/plugin-scan-service").PluginScanServiceImpl,
 	),
 );
 injector.require("logParserService", "./services/log-parser-service");
