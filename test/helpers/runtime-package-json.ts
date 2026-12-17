@@ -103,11 +103,7 @@ describe("getRuntimePackageJson", () => {
 				suppressCallJSMethodExceptions: true,
 			},
 		});
-		assert.deepStrictEqual(legacyOptions, [
-			"security",
-			"android.v8Flags",
-			"android.markingMode",
-		]);
+		assert.deepStrictEqual(legacyOptions, ["security", "android.v8Flags"]);
 	});
 
 	it("lets the top-level profiling win over runtimeOptions.profiling", () => {
