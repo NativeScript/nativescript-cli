@@ -28,4 +28,5 @@ Command | Description
 ----------|----------
 [plugin](plugin.html) | Lets you manage the plugins for your project.
 [plugin add](plugin-add.html) | Installs the specified plugin and its dependencies.
+[plugin scan](plugin-scan.html) | Shows which installed packages have native code or a bundler config, and whether the app includes them.
 <% } %>
