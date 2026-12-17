@@ -24,6 +24,7 @@ import {
 	IosProjectConstants,
 } from "../constants";
 import { hook } from "../common/helpers";
+import { removePluginFromPbxProject } from "../helpers/pbxproj-removal";
 import {
 	IPlatformData,
 	IValidBuildOutputData,
@@ -1363,18 +1364,20 @@ export class IOSProjectService
 		pluginData: IPluginData,
 		projectData: IProjectData,
 	): Promise<void> {
-		const pluginPlatformsFolderPath = pluginData.pluginPlatformsFolderPath(
-			IOSProjectService.IOS_PLATFORM_NAME,
-		);
-
-		this.removeNativeSourceCode(
-			pluginPlatformsFolderPath,
-			pluginData,
-			projectData,
-		);
-		this.removeFrameworks(pluginPlatformsFolderPath, pluginData, projectData);
-		this.removeStaticLibs(pluginPlatformsFolderPath, pluginData, projectData);
 		const projectRoot = this.getPlatformData(projectData).projectRoot;
+		const project = this.createPbxProj(projectData);
+		removePluginFromPbxProject(project, {
+			pluginName: pluginData.name,
+			pluginPlatformsDir: pluginData.pluginPlatformsFolderPath(
+				IOSProjectService.IOS_PLATFORM_NAME,
+			),
+			projectRoot,
+			generatedModulemapsDir: path.join(
+				projectRoot,
+				IOSProjectService.GENERATED_PLUGINS_DIR_NAME,
+			),
+		});
+		this.savePbxProj(project, projectData);
 
 		this.$cocoapodsService.removePodfileFromProject(
 			pluginData.name,
@@ -1902,94 +1905,6 @@ export class IOSProjectService
 				projectData,
 			);
 		}
-	}
-
-	private async removeNativeSourceCode(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	) {
-		const project = this.createPbxProj(projectData);
-		const group = await this.getRootGroup(
-			pluginData.name,
-			pluginPlatformsFolderPath,
-			projectData.projectDir,
-		);
-		project.removePbxGroup(group.name, group.path);
-		project.removeFromHeaderSearchPaths(group.path);
-		this.savePbxProj(project, projectData);
-	}
-
-	private removeFrameworks(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	): void {
-		const project = this.createPbxProj(projectData);
-		_.each(
-			this.getAllLibsForPluginWithFileExtension(
-				pluginData,
-				FRAMEWORK_EXTENSIONS,
-			),
-			(fileName) => {
-				const relativeFrameworkPath = this.getLibSubpathRelativeToProjectPath(
-					fileName,
-					projectData,
-				);
-				project.removeFramework(relativeFrameworkPath, {
-					customFramework: true,
-					embed: true,
-				});
-			},
-		);
-
-		this.savePbxProj(project, projectData);
-	}
-
-	private removeStaticLibs(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	): void {
-		const project = this.createPbxProj(projectData);
-
-		_.each(
-			this.getAllLibsForPluginWithFileExtension(pluginData, ".a"),
-			(fileName) => {
-				const staticLibPath = path.join(pluginPlatformsFolderPath, fileName);
-				const relativeStaticLibPath = this.getLibSubpathRelativeToProjectPath(
-					path.basename(staticLibPath),
-					projectData,
-				);
-				project.removeFramework(relativeStaticLibPath);
-
-				const headersSubpath = path.join(
-					"include",
-					path.basename(staticLibPath, ".a"),
-				);
-				const relativeHeaderSearchPath = path.join(
-					this.getLibSubpathRelativeToProjectPath(headersSubpath, projectData),
-				);
-				project.removeFromHeaderSearchPaths({
-					relativePath: relativeHeaderSearchPath,
-				});
-
-				// Remove the generated modulemap dir search path (see addStaticLibrary)
-				const modulemapDir = path.join(
-					this.getPlatformData(projectData).projectRoot,
-					IOSProjectService.GENERATED_PLUGINS_DIR_NAME,
-					path.basename(staticLibPath, ".a"),
-				);
-				project.removeFromHeaderSearchPaths({
-					relativePath: this.getLibSubpathRelativeToProjectPath(
-						modulemapDir,
-						projectData,
-					),
-				});
-			},
-		);
-
-		this.savePbxProj(project, projectData);
 	}
 
 	private generateModulemap(

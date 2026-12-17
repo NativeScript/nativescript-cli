@@ -44,6 +44,7 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 } from "fs";
 import { tmpdir, userInfo } from "os";
 import * as plist from "plist";
@@ -560,18 +561,6 @@ describeOnMacOS("Cocoapods support", () => {
 			): Promise<void> => {
 				return Promise.resolve();
 			};
-			iOSProjectService.removeFrameworks = (
-				pluginPlatformsPath: string,
-				pluginData: IPluginData,
-			): Promise<void> => {
-				return Promise.resolve();
-			};
-			iOSProjectService.removeStaticLibs = (
-				pluginPlatformsPath: string,
-				pluginData: IPluginData,
-			): Promise<void> => {
-				return Promise.resolve();
-			};
 			iOSProjectService.createPbxProj = () => {
 				return {
 					updateBuildProperty: () => {
@@ -580,12 +569,7 @@ describeOnMacOS("Cocoapods support", () => {
 					pbxXCBuildConfigurationSection: () => {
 						return {};
 					},
-					removePbxGroup: () => {
-						return {};
-					},
-					removeFromHeaderSearchPaths: () => {
-						return {};
-					},
+					hash: { project: { objects: {} } },
 				};
 			};
 			iOSProjectService.savePbxProj = (): Promise<void> => Promise.resolve();
@@ -1459,6 +1443,65 @@ describeOnMacOS("Merge Project XCConfig files", () => {
 				);
 			},
 		);
+	});
+});
+
+describeOnMacOS("Removing a plugin's native code", () => {
+	it("restores the Xcode project to what it was without the plugin", async () => {
+		const projectName = "projectDirectory";
+		const projectPath = realpathSync(
+			mkdtempSync(path.join(tmpdir(), `${projectName}-`)),
+		);
+		const testInjector = createTestInjector(projectPath, projectName, xcode);
+		const fs: IFileSystem = testInjector.resolve("fs");
+		const pbxProjPath = join(
+			projectPath,
+			"platforms",
+			"ios",
+			`${projectName}.xcodeproj`,
+			"project.pbxproj",
+		);
+		fs.createDirectory(dirname(pbxProjPath));
+		fs.copyFile(join(__dirname, "files", "project.pbxproj"), pbxProjPath);
+
+		const createPlugin = (name: string, prefix: string): IPluginData => {
+			const pluginPath = join(projectPath, "node_modules", name);
+			const platformPath = join(pluginPath, "platforms", "ios");
+			for (const file of [
+				`src/${prefix}Source.swift`,
+				`src/nested/${prefix}Nested.m`,
+				"src/Shared.swift",
+				`Resources/${prefix}Image.png`,
+				"Resources/PrivacyInfo.xcprivacy",
+				"src/en.lproj/Localizable.strings",
+				`${prefix}Dynamic.framework/Info.plist`,
+				`lib${prefix}Static.a`,
+				`include/lib${prefix}Static/${prefix}Static.h`,
+			]) {
+				fs.writeFile(join(platformPath, file), "");
+			}
+			return <any>{
+				name,
+				fullPath: pluginPath,
+				pluginPlatformsFolderPath: () => platformPath,
+			};
+		};
+		const dropped = createPlugin("dropped-plugin", "Dropped");
+		const kept = createPlugin("kept-plugin", "Kept");
+
+		const iOSProjectService = testInjector.resolve("iOSProjectService");
+		iOSProjectService.validateFramework = () => {};
+		iOSProjectService.isDynamicFramework = async () => true;
+		const projectData: IProjectData = testInjector.resolve("projectData");
+
+		await iOSProjectService.preparePluginNativeCode(kept, projectData);
+		const keptOnly = fs.readText(pbxProjPath);
+		await iOSProjectService.preparePluginNativeCode(dropped, projectData);
+		assert.match(fs.readText(pbxProjPath), /DroppedSource/);
+
+		await iOSProjectService.removePluginNativeCode(dropped, projectData);
+
+		assert.strictEqual(fs.readText(pbxProjPath), keptOnly);
 	});
 });
 
