@@ -566,6 +566,15 @@ describe("BundlerCompilerService", () => {
 
 			assert.equal(await devServerStdin(), "inherit");
 		});
+
+		it("evaluates the dev server's config for the platform it serves", async () => {
+			useStdin(false);
+			await devServerStdin();
+
+			const configEnv = JSON.parse(spawned[0].env.NATIVESCRIPT_CONFIG_ENV);
+			assert.equal(configEnv.platform, "ios");
+			assert.isFalse(configEnv.release);
+		});
 	});
 
 	describe("compileWithWatch", () => {

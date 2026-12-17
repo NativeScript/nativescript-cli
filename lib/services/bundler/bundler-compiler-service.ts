@@ -844,7 +844,11 @@ export class BundlerCompilerService
 			...process.env,
 			NATIVESCRIPT_WEBPACK_ENV: JSON.stringify(envData),
 			NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
-			...this.getConfigEnvVariable(projectData),
+			...this.getConfigEnvVariable(
+				projectData,
+				platformData.platformNameLowerCase,
+				prepareData,
+			),
 			...(isVite
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
@@ -995,11 +999,17 @@ export class BundlerCompilerService
 	 * Hands the bundler the invocation it was started for, so a
 	 * `nativescript.config` callback evaluated in it sees the same command.
 	 */
-	private getConfigEnvVariable(projectData: IProjectData): IStringDictionary {
+	private getConfigEnvVariable(
+		projectData: IProjectData,
+		platform: string,
+		prepareData: IPrepareData,
+	): IStringDictionary {
 		return {
-			[CONFIG_ENV_VARIABLE]: JSON.stringify(
-				this.$projectConfigService.getConfigEnv(projectData.projectDir),
-			),
+			[CONFIG_ENV_VARIABLE]: JSON.stringify({
+				...this.$projectConfigService.getConfigEnv(projectData.projectDir),
+				platform,
+				release: !!prepareData.release,
+			}),
 		};
 	}
 
@@ -1142,7 +1152,7 @@ export class BundlerCompilerService
 			env: {
 				...process.env,
 				NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
-				...this.getConfigEnvVariable(projectData),
+				...this.getConfigEnvVariable(projectData, key, prepareData),
 				...viteEnv,
 				...(hooks.singleProcess ? { [VITE_SINGLE_PROCESS_ENV]: "1" } : {}),
 			},
