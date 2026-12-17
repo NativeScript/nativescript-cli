@@ -193,8 +193,6 @@ export interface RuntimeOptions {
 	 * (default) disables it.
 	 */
 	freeMemoryRatio?: number;
-	/** Android: only `"none"` is supported. */
-	markingMode?: "none";
 	/** Android: notify the app of time zone changes. Defaults to false. */
 	handleTimeZoneChanges?: boolean;
 	/** Android: maximum size of a single logged string. Defaults to 1024. */
@@ -338,7 +336,10 @@ export interface AndroidConfig extends PlatformConfig {
 	/** @deprecated Use `runtimeOptions.gcThrottleTime`. */
 	gcThrottleTime?: number;
 	profiling?: string;
-	/** @deprecated Use `runtimeOptions.markingMode`. */
+	/**
+	 * @deprecated Android runtime 9.1.2+ only supports `"none"`, the default
+	 * since 7.0.0-rc.5, and warns for any other value.
+	 */
 	markingMode?: string;
 	/** @deprecated Use `runtimeOptions.handleTimeZoneChanges`. */
 	handleTimeZoneChanges?: boolean;

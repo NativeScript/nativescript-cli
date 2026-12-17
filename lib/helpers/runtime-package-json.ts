@@ -61,7 +61,6 @@ const RUNTIME_OPTION_PLACES: Record<
 	gcThrottleTime: { android: "section" },
 	memoryCheckInterval: { android: "section" },
 	freeMemoryRatio: { android: "section" },
-	markingMode: { android: "section" },
 	handleTimeZoneChanges: { android: "section" },
 	maxLogcatObjectSize: { android: "section" },
 	forceLog: { android: "section" },

@@ -21,17 +21,15 @@ export class MarkingModeService implements IMarkingModeService {
 		private $logger: ILogger,
 		private $projectConfigService: IProjectConfigService,
 		private $projectHelper: IProjectHelper,
-		private $projectDataService: IProjectDataService,
+		private $projectDataService: IProjectDataService
 	) {}
 
 	public async handleMarkingModeFullDeprecation(
-		options: IMarkingModeFullDeprecationOptions,
+		options: IMarkingModeFullDeprecationOptions
 	): Promise<void> {
-		const config = this.$projectConfigService.readConfig(undefined, {
-			env: { platform: PlatformTypes.android },
-		});
-		const markingMode: string =
-			config?.runtimeOptions?.markingMode ?? config?.android?.markingMode;
+		const markingModeValue = this.$projectConfigService.getValue(
+			"android.markingMode"
+		);
 
 		const { skipWarnings, forceSwitch } = options;
 
@@ -40,12 +38,12 @@ export class MarkingModeService implements IMarkingModeService {
 			return;
 		}
 
-		if (!skipWarnings && markingMode?.toLowerCase() !== MarkingMode.None) {
+		if (!skipWarnings && markingModeValue?.toLowerCase() !== MarkingMode.None) {
 			// only warn if runtime is less than 7.0.0-rc.5 - where the default has been changed to None
 			// if version is null - we are about to add the latest runtime, so no need to warn
 			const { version } = this.$projectDataService.getRuntimePackage(
 				this.$projectHelper.projectDir,
-				PlatformTypes.android,
+				PlatformTypes.android
 			);
 			const isMarkingModeFullDefault =
 				version && semver.lt(semver.coerce(version), "7.0.0-rc.5");
@@ -57,10 +55,7 @@ export class MarkingModeService implements IMarkingModeService {
 	}
 
 	private async setMarkingMode(newMode: string) {
-		await this.$projectConfigService.setValue(
-			"runtimeOptions.markingMode",
-			newMode,
-		);
+		await this.$projectConfigService.setValue("android.markingMode", newMode);
 	}
 
 	private showMarkingModeFullWarning() {
