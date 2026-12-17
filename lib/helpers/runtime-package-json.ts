@@ -2,7 +2,6 @@ import { PlatformTypes } from "../constants";
 
 /** Config keys only the CLI and the bundlers read. */
 const CLI_ONLY_KEYS = new Set([
-	"id",
 	"main",
 	"appPath",
 	"appResourcesPath",
@@ -95,7 +94,7 @@ export interface RuntimePackageJson {
 
 /**
  * The app's package.json for `platform`: `runtimeOptions` placed where that
- * platform's runtime reads each option. Keys outside `runtimeOptions` are
+ * platform's runtime reads each option, and the platform's app id. Keys outside `runtimeOptions` are
  * still copied, except the ones only the CLI reads; `runtimeOptions` wins
  * over them, and the top-level `profiling` wins over both.
  */
@@ -108,11 +107,16 @@ export function getRuntimePackageJson(
 	const legacySection = config[runtime] ?? {};
 
 	const data: Record<string, any> = {};
+	// The Android runtime's build.gradle takes the app's namespace from here.
+	const id = config[platform]?.id ?? config.id;
+	if (id !== undefined) {
+		data.id = id;
+	}
 	const section: Record<string, any> = {};
 	const legacyOptions: string[] = [];
 
 	for (const [key, value] of Object.entries(config)) {
-		if (CLI_ONLY_KEYS.has(key) || PLATFORM_KEYS.has(key)) {
+		if (key === "id" || CLI_ONLY_KEYS.has(key) || PLATFORM_KEYS.has(key)) {
 			continue;
 		}
 		data[key] = value;

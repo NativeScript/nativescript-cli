@@ -43,8 +43,8 @@ describe("getRuntimePackageJson", () => {
 				{
 					runtimeOptions: { jit: false },
 					ios: { legacyFlag: true },
-					visionos: { id: "a" },
-					tvos: { id: "b" },
+					visionos: { runtimePackageName: "a" },
+					tvos: { runtimePackageName: "b" },
 				},
 				platform,
 			);
@@ -53,10 +53,20 @@ describe("getRuntimePackageJson", () => {
 		}
 	});
 
+	it("writes the app id of the platform", () => {
+		const config = { id: "org.example", android: { id: "org.example.droid" } };
+
+		assert.deepStrictEqual(getRuntimePackageJson(config, "android").data, {
+			id: "org.example.droid",
+		});
+		assert.deepStrictEqual(getRuntimePackageJson(config, "ios").data, {
+			id: "org.example",
+		});
+	});
+
 	it("leaves out the keys only the CLI reads", () => {
 		const { data } = getRuntimePackageJson(
 			{
-				id: "org.example",
 				appPath: "src",
 				bundler: "vite",
 				cli: { packageManager: "npm" },
@@ -64,7 +74,6 @@ describe("getRuntimePackageJson", () => {
 				embed: { hostProjectPath: "../host" },
 				ignoredNativeDependencies: ["a"],
 				ios: {
-					id: "org.example.ios",
 					runtimePackageName: "@nativescript/ios",
 					SPMPackages: [],
 					NativeSource: [],
