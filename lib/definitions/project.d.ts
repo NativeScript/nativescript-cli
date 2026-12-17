@@ -240,6 +240,11 @@ interface IProjectConfigService {
 	setValue(key: string, value: SupportedConfigValues): Promise<boolean>;
 
 	/**
+	 * Whether `wrapConfigInDefineConfig` would change the config.
+	 */
+	canWrapConfigInDefineConfig(projectDir?: string): boolean;
+
+	/**
 	 * Rewrites a config that exports a plain object to export
 	 * `defineConfig({...})` from the CLI.
 	 * @returns whether the file was changed.

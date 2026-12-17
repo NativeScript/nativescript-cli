@@ -542,6 +542,8 @@ export default defineConfig(() => ({ id: 'io.test.app' }));`,
 ${sampleTSConfig.replace("as any", "as NativeScriptConfig")}`,
 			);
 
+			assert.isTrue(projectConfigService.canWrapConfigInDefineConfig());
+			assert.notInclude(getContent(), "defineConfig");
 			assert.isTrue(await projectConfigService.wrapConfigInDefineConfig());
 			assert.include(
 				getContent(),
@@ -562,6 +564,7 @@ ${sampleTSConfig.replace("as any", "as NativeScriptConfig")}`,
 export default defineConfig(() => ({ id: 'io.test.app' }));`,
 			);
 
+			assert.isFalse(projectConfigService.canWrapConfigInDefineConfig());
 			assert.isFalse(await projectConfigService.wrapConfigInDefineConfig());
 		});
 	});

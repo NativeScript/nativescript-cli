@@ -17,6 +17,7 @@ import {
 	IPackageManager,
 } from "../declarations";
 import { IFileSystem, IErrors } from "../common/declarations";
+import { isInteractive } from "../common/helpers";
 import { injector } from "../common/yok";
 import { inject } from "../common/di";
 import {
@@ -89,6 +90,7 @@ export class UpdateController
 		"projectConfigService",
 	);
 	private $staticConfig = inject<Config.IStaticConfig>("staticConfig");
+	private $prompter = inject<IPrompter>("prompter");
 
 	constructor(
 		protected $fs: IFileSystem,
@@ -166,7 +168,12 @@ export class UpdateController
 
 		this.spinner.succeed("Project dependencies have been installed");
 
-		if (await this.updateConfig(projectData.projectDir)) {
+		if (
+			await this.updateConfig(
+				projectData.projectDir,
+				updateOptions.defineConfig,
+			)
+		) {
 			this.spinner.succeed(
 				`${constants.CONFIG_FILE_NAME_DISPLAY} now uses defineConfig from the CLI`,
 			);
@@ -181,10 +188,47 @@ export class UpdateController
 		);
 	}
 
-	public async updateConfig(projectDir: string): Promise<boolean> {
+	public async updateConfig(
+		projectDir: string,
+		defineConfig?: boolean,
+	): Promise<boolean> {
+		if (
+			defineConfig === false ||
+			!this.$projectConfigService.canWrapConfigInDefineConfig(projectDir)
+		) {
+			return false;
+		}
+
+		if (!this.installedCliSupportsDefineConfig(projectDir)) {
+			if (defineConfig) {
+				this.$logger.warn(
+					`${constants.CONFIG_FILE_NAME_DISPLAY} was not changed: the ${CLI_PACKAGE_NAME} version installed in the project is older than the one running.`,
+				);
+			}
+			return false;
+		}
+
 		return (
-			this.installedCliSupportsDefineConfig(projectDir) &&
+			(defineConfig ?? (await this.confirmDefineConfig())) &&
 			this.$projectConfigService.wrapConfigInDefineConfig(projectDir)
+		);
+	}
+
+	private async confirmDefineConfig(): Promise<boolean> {
+		const benefit = `${constants.CONFIG_FILE_NAME_DISPLAY} can use defineConfig, which lets it depend on the command, platform and build.`;
+		const requirement =
+			"NativeScript CLI versions before 9.2 cannot read it, so everyone working on the project, and its CI, needs 9.2 or later.";
+
+		if (!isInteractive()) {
+			this.$logger.info(
+				`${benefit} ${requirement} To switch, run 'ns update --define-config'.`,
+			);
+			return false;
+		}
+
+		return this.$prompter.confirm(
+			`${benefit} ${requirement} Switch now?`,
+			() => false,
 		);
 	}
 
