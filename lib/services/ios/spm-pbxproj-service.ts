@@ -5,7 +5,7 @@ import { IFileSystem } from "../../common/declarations";
 import { SPMPbxprojService } from "../../contracts/internal/spm-pbxproj-service";
 import { removePbxObjects } from "../../helpers/pbxproj-removal";
 
-/** Lists the package references `syncPackages` added to the Xcode project. */
+/** Lists the locations of the packages `syncPackages` added to the project. */
 const PACKAGES_RECORD_FILE_NAME = ".ns-swift-packages.json";
 
 const PACKAGE_REFERENCE_SECTIONS = [
@@ -25,6 +25,17 @@ const EMBEDDING_PRODUCT_TYPES = new Set([
 	"com.apple.product-type.application.on-demand-install-capable",
 	"com.apple.product-type.watchkit2-extension",
 ]);
+
+/**
+ * Where a package reference points: a path or a repository URL. This is what
+ * identifies it, because CocoaPods and Xcode change the comments when they save
+ * the project.
+ */
+function getPackageLocation(reference: any): string {
+	return String(
+		reference?.relativePath ?? reference?.repositoryURL ?? "",
+	).replace(/^"|"$/g, "");
+}
 
 function canEmbedFrameworks(target: any): boolean {
 	return EMBEDDING_PRODUCT_TYPES.has(
@@ -84,23 +95,26 @@ export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 		const recorded: string[] = this.$fs.exists(recordPath)
 			? this.$fs.readJson(recordPath)
 			: [];
-		const wanted = assignments.map(
-			({ package: pkg }) => this.getPackageReference(pkg, projectRoot).comment,
+		const wanted = assignments.map(({ package: pkg }) =>
+			getPackageLocation(this.getPackageReference(pkg, projectRoot).content),
 		);
-		const stale = recorded.filter((reference) => !wanted.includes(reference));
+		const stale = recorded.filter((location) => !wanted.includes(location));
 
 		const removed = this.removePackageReferences(pbxProjPath, stale);
-		const existing = this.getPackageReferences(this.parseProject(pbxProjPath));
+		const existing = this.getPackageLocations(this.parseProject(pbxProjPath));
 		const added = this.addPackages(projectRoot, assignments);
-		const ownReferences = [
-			...this.getPackageReferences(this.parseProject(pbxProjPath)).keys(),
+		const ownPackages = [
+			...new Set(
+				this.getPackageLocations(this.parseProject(pbxProjPath)).values(),
+			),
 		].filter(
-			(reference) =>
-				wanted.includes(reference) &&
-				(recorded.includes(reference) || !existing.has(reference)),
+			(location) =>
+				wanted.includes(location) &&
+				(recorded.includes(location) ||
+					![...existing.values()].includes(location)),
 		);
-		if (recorded.length || ownReferences.length) {
-			this.$fs.writeJson(recordPath, ownReferences);
+		if (recorded.length || ownPackages.length) {
+			this.$fs.writeJson(recordPath, ownPackages);
 		}
 
 		return removed || added;
@@ -112,39 +126,42 @@ export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 		return project;
 	}
 
-	/** The uuid of each package reference in the project, by its comment. */
-	private getPackageReferences(project: any): Map<string, string> {
-		const references = new Map<string, string>();
+	/** The location of each package the project refers to, by its uuid. */
+	private getPackageLocations(project: any): Map<string, string> {
+		const locations = new Map<string, string>();
 		for (const section of PACKAGE_REFERENCE_SECTIONS) {
 			const entries = project.hash.project.objects[section] ?? {};
 			for (const key of Object.keys(entries)) {
-				if (key.endsWith("_comment")) {
-					references.set(entries[key], key.replace(/_comment$/, ""));
+				if (!key.endsWith("_comment")) {
+					locations.set(key, getPackageLocation(entries[key]));
 				}
 			}
 		}
-		return references;
+		return locations;
 	}
 
 	private removePackageReferences(
 		pbxProjPath: string,
-		references: string[],
+		locations: string[],
 	): boolean {
-		if (!references.length) {
+		if (!locations.length) {
 			return false;
 		}
 
 		const project = this.parseProject(pbxProjPath);
-		const uuids = this.getPackageReferences(project);
-		const found = references.filter((reference) => uuids.has(reference));
+		const found = [...this.getPackageLocations(project)].filter(
+			([, location]) => locations.includes(location),
+		);
 		if (!found.length) {
 			return false;
 		}
 
-		this.$logger.trace(`SPM: removing ${found.join(", ")} from the project.`);
+		this.$logger.trace(
+			`SPM: removing ${found.map(([, location]) => location).join(", ")} from the project.`,
+		);
 		removePbxObjects(
 			project,
-			found.map((reference) => uuids.get(reference)),
+			found.map(([uuid]) => uuid),
 		);
 		this.$fs.writeFile(
 			pbxProjPath,
@@ -317,6 +334,11 @@ export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 			packageReferenceSection,
 			packageReferenceComment,
 			packageReferenceSectionContent,
+			undefined,
+			[...this.getPackageLocations(project)].find(
+				([, location]) =>
+					location === getPackageLocation(packageReferenceSectionContent),
+			)?.[0],
 		);
 
 		this.addOrUpdateArrayEntry(packageReferences, spmPackageReferenceUUID, {
@@ -573,7 +595,8 @@ export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 	 * with the same comment when one is already present. The comment is the
 	 * identity of an entry here — it's what keeps repeated applies idempotent.
 	 * When the comment alone is ambiguous (product names are not unique across
-	 * packages), `matches` narrows the lookup to the right entry.
+	 * packages), `matches` narrows the lookup to the right entry. When the
+	 * caller knows the entry by other means, it passes its uuid as `knownUuid`.
 	 */
 	private addOrUpdateEntry(
 		project: any,
@@ -581,9 +604,11 @@ export class SPMPbxprojServiceImpl implements SPMPbxprojService {
 		entryComment: string,
 		entry: any,
 		matches?: (existing: any) => boolean,
+		knownUuid?: string,
 	): { uuid: string; comment: string } {
 		const pbxSection = (project.hash.project.objects[section] ??= {});
 		const entryUuid =
+			knownUuid ??
 			this.findUuidByComment(project, section, entryComment, matches) ??
 			project.generateUuid();
 

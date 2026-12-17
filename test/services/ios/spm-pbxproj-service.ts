@@ -815,6 +815,34 @@ describe("SPMPbxprojService", () => {
 			assert.isFalse(sync());
 		});
 
+		it("recognizes its packages after CocoaPods saved the project", () => {
+			sync(remotePackage);
+			sync(remotePackage, localPackage);
+			// CocoaPods names a local package after its folder.
+			const pbxprojPath = path.join(
+				projectRoot,
+				`${TARGET_NAME}.xcodeproj`,
+				"project.pbxproj",
+			);
+			const saved = readPbxproj(projectRoot).replace(
+				/XCLocalSwiftPackageReference "[^"]*\/([^"/]+)"/g,
+				'XCLocalSwiftPackageReference "$1"',
+			);
+			assert.notStrictEqual(saved, readPbxproj(projectRoot));
+			writeFileSync(pbxprojPath, saved);
+
+			sync(remotePackage, localPackage);
+			assert.lengthOf(
+				readPbxproj(projectRoot).match(/isa = XCLocalSwiftPackageReference/g),
+				1,
+			);
+
+			writeFileSync(pbxprojPath, saved);
+			sync(remotePackage);
+			assert.notInclude(readPbxproj(projectRoot), "LocalPkg");
+			assert.include(readPbxproj(projectRoot), "swift-numerics");
+		});
+
 		it("keeps a package it did not add, even after it was listed", () => {
 			service.addPackages(projectRoot, [
 				{ targetName: TARGET_NAME, package: remotePackage },
