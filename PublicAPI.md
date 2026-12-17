@@ -95,7 +95,7 @@ const ns = require("nativescript");
 Types `nativescript.config.ts`. Takes the config, or a function that returns it for the current invocation. The function receives a `ConfigEnv`:
 
 * `command` — the `ns` command being run, words separated by spaces (`"run"`, `"config set"`); undefined outside a command.
-* `platform` — the target platform in lower case, when the command line names one. It is always set when the CLI prepares a platform.
+* `platform` — the target platform in lower case. Undefined when the invocation doesn't target a single platform (`ns run` with no platform, `ns clean`, `ns config` without `--platform`). It is always set when the CLI prepares a platform and in the bundler process, which is where `runtimeOptions` is read; other keys should not depend on it.
 * `release` — true for `--release`.
 * `env` — the `--env.*` values.
 * `projectDir` — absolute path of the project.

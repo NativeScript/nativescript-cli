@@ -15,7 +15,14 @@ export interface ConfigEnv {
 	 * command, such as by a tool calling `loadConfig()` on its own.
 	 */
 	command?: string;
-	/** The target platform in lower case, when the command has one. */
+	/**
+	 * The target platform in lower case. Undefined when the invocation doesn't
+	 * target a single platform, such as `ns run` with no platform, `ns clean`
+	 * or `ns config get` without `--platform`. Only `runtimeOptions` is always
+	 * evaluated for a platform: when the CLI prepares one, and in the bundler
+	 * process. Other keys can be read with no platform, so they should not
+	 * depend on it; the per-platform ones belong under `ios`, `android`, ....
+	 */
 	platform?: string;
 	/** True for release builds (`--release`). */
 	release: boolean;

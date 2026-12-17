@@ -34,7 +34,8 @@ import {
 	resolveConfigExport,
 } from "../nativescript-config";
 
-const CONFIG_ENV_PLATFORMS: string[] = [
+/** The platforms a config function can be evaluated for. */
+export const CONFIG_ENV_PLATFORMS: string[] = [
 	constants.PlatformTypes.android,
 	constants.PlatformTypes.ios,
 	constants.PlatformTypes.visionos,
