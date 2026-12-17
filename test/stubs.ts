@@ -630,7 +630,7 @@ export class ProjectConfigServiceStub implements IProjectConfigService {
 	}
 
 	getConfigEnv(projectDir?: string) {
-		return { release: false, env: {}, projectDir: projectDir ?? "" };
+		return { release: false, test: false, env: {}, projectDir: projectDir ?? "" };
 	}
 
 	detectProjectConfigs(projectDir?: string): IProjectConfigInformation {

@@ -365,6 +365,7 @@ export class PluginsService implements IPluginsService {
 			this.$nodeModulesDependenciesBuilder.getProductionDependencies(
 				projectData.projectDir,
 				projectData.ignoredDependencies,
+				projectData.nsConfig?.nativeDependencies,
 			);
 
 		if (_.isEmpty(dependencies)) {

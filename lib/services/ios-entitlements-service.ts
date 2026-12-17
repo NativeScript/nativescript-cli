@@ -97,9 +97,16 @@ export class IOSEntitlementsService {
 		}
 	}
 
-	private getAllInstalledPlugins(
+	private async getAllInstalledPlugins(
 		projectData: IProjectData,
 	): Promise<IPluginData[]> {
+		if (projectData.nsConfig?.nativeDependencies !== undefined) {
+			return this.$pluginsService.getAllProductionPlugins(
+				projectData,
+				this.$devicePlatformsConstants.iOS.toLowerCase(),
+			);
+		}
+
 		return this.$pluginsService.getAllInstalledPlugins(projectData);
 	}
 }

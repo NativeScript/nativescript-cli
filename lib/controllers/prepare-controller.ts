@@ -430,6 +430,7 @@ export class PrepareController
 			.getProductionDependencies(
 				projectData.projectDir,
 				projectData.ignoredDependencies,
+				projectData.nsConfig?.nativeDependencies,
 			)
 			.filter((dep) => dep.nativescript);
 		const pluginsNativeDirectories = dependencies.map((dep) =>

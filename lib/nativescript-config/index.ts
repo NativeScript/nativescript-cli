@@ -1,6 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
-import type { NativeScriptConfig } from "./types";
+import type { NativeDependencies, NativeScriptConfig } from "./types";
 
 export type * from "./types";
 
@@ -26,6 +26,11 @@ export interface ConfigEnv {
 	platform?: string;
 	/** True for release builds (`--release`). */
 	release: boolean;
+	/**
+	 * True when the app is built to run its unit tests: `ns test`, or any
+	 * command with `--env.unitTesting`.
+	 */
+	test: boolean;
 	/** The `--env.*` values. */
 	env: Record<string, any>;
 	/** Absolute path of the project directory. */
@@ -78,9 +83,58 @@ function isPlainObject(value: unknown): value is Record<string, any> {
 }
 
 /**
+ * The packages a `nativeDependencies` setting selects, given the names in the
+ * project's `package.json` `dependencies`.
+ */
+export function resolveNativeDependencies(
+	setting: NativeDependencies | undefined,
+	packageJsonDependencies: string[],
+): string[] {
+	const selected =
+		typeof setting === "function"
+			? setting([...packageJsonDependencies])
+			: (setting ?? packageJsonDependencies);
+
+	if (
+		!Array.isArray(selected) ||
+		selected.some((entry) => typeof entry !== "string" || !entry)
+	) {
+		throw new Error(
+			"nativeDependencies in the nativescript.config must be a list of package names or paths, or a function returning one.",
+		);
+	}
+
+	return [...new Set(selected)];
+}
+
+function mergeNativeDependencies(
+	defaults: NativeDependencies,
+	overrides: NativeDependencies,
+): NativeDependencies {
+	if (Array.isArray(defaults) && Array.isArray(overrides)) {
+		return [...defaults, ...overrides];
+	}
+
+	return (packageJsonDependencies) => {
+		const selected = resolveNativeDependencies(
+			defaults,
+			packageJsonDependencies,
+		);
+		return typeof overrides === "function"
+			? overrides(selected)
+			: [...selected, ...overrides];
+	};
+}
+
+/**
  * Deep-merges two configs into a new object. Objects merge key by key, arrays
  * are concatenated, any other value in `overrides` replaces the one in
  * `defaults`, and `null` or `undefined` in `overrides` is ignored.
+ *
+ * A `nativeDependencies` function in `overrides` receives the packages
+ * `defaults` selects. A config made to be merged into others should use that
+ * form: a list would replace the project's `package.json` `dependencies` when
+ * `defaults` doesn't set the key.
  */
 export function mergeConfig<
 	A extends Record<string, any> = NativeScriptConfig,
@@ -100,7 +154,9 @@ export function mergeConfig<
 		}
 
 		const existing = merged[key];
-		if (Array.isArray(existing) || Array.isArray(value)) {
+		if (key === "nativeDependencies" && existing != null) {
+			merged[key] = mergeNativeDependencies(existing, value);
+		} else if (Array.isArray(existing) || Array.isArray(value)) {
 			merged[key] = [
 				...(Array.isArray(existing)
 					? existing
@@ -157,6 +213,14 @@ export function getInheritedConfigEnv(): Partial<ConfigEnv> | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** See {@link ConfigEnv.test}. */
+export function isTestRun({
+	command,
+	env,
+}: Pick<Partial<ConfigEnv>, "command" | "env">): boolean {
+	return command === "test" || !!env?.unitTesting;
 }
 
 /**
@@ -274,7 +338,7 @@ export function loadConfig(
 		return undefined;
 	}
 
-	const env: ConfigEnv = {
+	const env = {
 		release: false,
 		env: {},
 		...getInheritedConfigEnv(),
@@ -282,5 +346,8 @@ export function loadConfig(
 		projectDir,
 	};
 
-	return resolveConfigExport(evaluateConfigFile(configFile), env);
+	return resolveConfigExport(evaluateConfigFile(configFile), {
+		...env,
+		test: options.env?.test ?? isTestRun(env),
+	});
 }

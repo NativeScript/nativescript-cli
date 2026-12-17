@@ -5,6 +5,7 @@ import {
 	INativePrepare,
 } from "./project";
 import { IHasAndroidBundle, IDependencyData, IOptions } from "../declarations";
+import type { NodeModulesDependenciesBuilder } from "../contracts/internal/node-modules-dependencies-builder";
 import { IControllerDataBase } from "./data";
 import { IRelease } from "../common/declarations";
 import { INotConfiguredEnvOptions } from "../common/definitions/commands";
@@ -77,12 +78,8 @@ interface IPrepareNodeModulesData {
 	projectData: IProjectData;
 }
 
-interface INodeModulesDependenciesBuilder {
-	getProductionDependencies(
-		projectPath: string,
-		ignore?: string[]
-	): IDependencyData[];
-}
+/** @deprecated Kept so existing annotations compile; use the {@link NodeModulesDependenciesBuilder} contract. */
+interface INodeModulesDependenciesBuilder extends NodeModulesDependenciesBuilder {}
 
 interface IBuildInfo {
 	prepareTime: string;

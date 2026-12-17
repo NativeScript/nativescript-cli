@@ -73,6 +73,7 @@ describe("getRuntimePackageJson", () => {
 				hooks: [{ type: "before-prepare", script: "a.js" }],
 				embed: { hostProjectPath: "../host" },
 				ignoredNativeDependencies: ["a"],
+				nativeDependencies: ["b"],
 				ios: {
 					runtimePackageName: "@nativescript/ios",
 					SPMPackages: [],

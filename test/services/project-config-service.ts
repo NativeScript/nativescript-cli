@@ -200,6 +200,7 @@ export default defineConfig((env) =>
 					command: "run",
 					platform: "android",
 					release: true,
+					test: false,
 					env: { foo: "bar" },
 					projectDir: "/my/project",
 				});
@@ -215,6 +216,20 @@ export default defineConfig((env) =>
 
 				assert.strictEqual(service.getValue("android.env.command"), "prepare");
 				assert.strictEqual(service.getValue("android.env.platform"), "ios");
+			});
+
+			it("sets test for the test command and for --env.unitTesting", () => {
+				const testFor = (commandName: string, argv?: any) =>
+					resolveService(
+						callbackConfig,
+						{ commandName, commandArguments: [] },
+						argv,
+					).getConfigEnv().test;
+
+				assert.isTrue(testFor("test|ios"));
+				assert.isTrue(testFor("run|ios", { env: { unitTesting: true } }));
+				assert.isFalse(testFor("run|ios"));
+				assert.isFalse(testFor("test|init"));
 			});
 
 			it("uses the invocation handed down when no command runs in the process", () => {

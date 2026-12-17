@@ -84,6 +84,25 @@ export interface NativeScriptConfig {
 	/** The CSS parser to use. Defaults to `css-tree`. */
 	cssParser?: "rework" | "nativescript" | "css-tree";
 	/**
+	 * The packages whose native code goes into the app, in place of the
+	 * `dependencies` in the project's `package.json`. A list, or a function
+	 * that receives the names in `dependencies` and returns the list.
+	 *
+	 * An entry is a package name, resolved from the project directory upwards,
+	 * or the path of a package relative to it, such as `../../libs/my-plugin`.
+	 * The dependencies of each package are still included, and a package that
+	 * can't be found is an error. Nothing is installed, and what the bundler
+	 * puts in the app doesn't change.
+	 *
+	 * The list must include the plugins the app needs at runtime, with
+	 * `@nativescript/core` among them.
+	 *
+	 * ```ts
+	 * nativeDependencies: (dependencies) => [...dependencies, '@scope/plugin'],
+	 * ```
+	 */
+	nativeDependencies?: NativeDependencies;
+	/**
 	 * npm packages whose native dependencies the CLI leaves out of the
 	 * build.
 	 */
@@ -95,6 +114,10 @@ export interface NativeScriptConfig {
 	/** @deprecated Use `runtimeOptions.security`. */
 	security?: SecurityConfig;
 }
+
+export type NativeDependencies =
+	| string[]
+	| ((packageJsonDependencies: string[]) => string[]);
 
 export type BundlerType = "webpack" | "rspack" | "vite";
 

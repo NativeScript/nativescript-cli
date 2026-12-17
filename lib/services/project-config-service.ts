@@ -31,6 +31,7 @@ import {
 	ConfigEnv,
 	evaluateConfigFile,
 	getInheritedConfigEnv,
+	isTestRun,
 	resolveConfigExport,
 } from "../nativescript-config";
 
@@ -228,10 +229,10 @@ export default defineConfig({
 		const commandData = this.getCurrentCommandData();
 
 		if (!commandData) {
+			const inherited = { release: false, env: {}, ...getInheritedConfigEnv() };
 			return {
-				release: false,
-				env: {},
-				...getInheritedConfigEnv(),
+				...inherited,
+				test: isTestRun(inherited),
 				projectDir: dir,
 			};
 		}
@@ -244,13 +245,17 @@ export default defineConfig({
 			.find((word) => CONFIG_ENV_PLATFORMS.includes(word));
 		const argv: any = this.$options.argv ?? {};
 
+		const command = commandWords
+			.filter((word) => word.toLowerCase() !== platform)
+			.join(" ");
+		const env = { ...(argv.env ?? {}) };
+
 		return {
-			command: commandWords
-				.filter((word) => word.toLowerCase() !== platform)
-				.join(" "),
+			command,
 			platform,
 			release: !!argv.release,
-			env: { ...(argv.env ?? {}) },
+			test: isTestRun({ command, env }),
+			env,
 			projectDir: dir,
 		};
 	}

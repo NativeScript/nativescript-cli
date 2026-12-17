@@ -15,6 +15,7 @@ const CLI_ONLY_KEYS = new Set([
 	"webpackPackageName",
 	"bundlerConfigPath",
 	"bundler",
+	"nativeDependencies",
 	"ignoredNativeDependencies",
 	"cli",
 	"hooks",

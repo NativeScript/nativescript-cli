@@ -1,11 +1,11 @@
 import { Yok } from "../../../lib/common/yok";
 import { assert } from "chai";
-import { NodeModulesDependenciesBuilder } from "../../../lib/tools/node-modules/node-modules-dependencies-builder";
+import { NodeModulesDependenciesBuilderImpl } from "../../../lib/tools/node-modules/node-modules-dependencies-builder";
 import * as path from "path";
 import * as _ from "lodash";
 import * as constants from "../../../lib/constants";
 import { IDependencyData } from "../../../lib/declarations";
-import { INodeModulesDependenciesBuilder } from "../../../lib/definitions/platform";
+import { NodeModulesDependenciesBuilder } from "../../../lib/contracts/internal/node-modules-dependencies-builder";
 import { IInjector } from "../../../lib/common/definitions/yok";
 import {
 	IFileSystem,
@@ -14,6 +14,8 @@ import {
 import * as os from "os";
 import * as fs from "fs";
 import { FileSystem } from "../../../lib/common/file-system";
+import { ErrorsStub } from "../../stubs";
+import type { NativeDependencies } from "../../../lib/nativescript-config/types";
 
 interface IDependencyInfo {
 	name: string;
@@ -39,6 +41,7 @@ describe("nodeModulesDependenciesBuilder", () => {
 	const getTestInjector = (): IInjector => {
 		const testInjector = new Yok();
 		testInjector.register("fs", FileSystem);
+		testInjector.register("errors", ErrorsStub);
 
 		return testInjector;
 	};
@@ -53,8 +56,8 @@ describe("nodeModulesDependenciesBuilder", () => {
 				};
 
 				const nodeModulesDependenciesBuilder =
-					testInjector.resolve<INodeModulesDependenciesBuilder>(
-						NodeModulesDependenciesBuilder,
+					testInjector.resolve<NodeModulesDependenciesBuilder>(
+						NodeModulesDependenciesBuilderImpl,
 					);
 				const result =
 					await nodeModulesDependenciesBuilder.getProductionDependencies(
@@ -265,11 +268,11 @@ describe("nodeModulesDependenciesBuilder", () => {
 
 			const generateTest = (
 				rootDeps: IDependencyInfo[],
-			): INodeModulesDependenciesBuilder => {
+			): NodeModulesDependenciesBuilder => {
 				const testInjector = getTestInjector();
 				const nodeModulesDependenciesBuilder =
-					testInjector.resolve<INodeModulesDependenciesBuilder>(
-						NodeModulesDependenciesBuilder,
+					testInjector.resolve<NodeModulesDependenciesBuilder>(
+						NodeModulesDependenciesBuilderImpl,
 					);
 
 				generateNodeModules(
@@ -814,6 +817,133 @@ describe("nodeModulesDependenciesBuilder", () => {
 
 				assert.deepStrictEqual(actualResult, expectedResult);
 			});
+		});
+	});
+});
+
+describe("nodeModulesDependenciesBuilder nativeDependencies", () => {
+	let workspaceDir: string;
+	let projectDir: string;
+	let builder: NodeModulesDependenciesBuilder;
+
+	const writePackage = (dir: string, contents: any) => {
+		fs.mkdirSync(path.join(workspaceDir, dir), { recursive: true });
+		fs.writeFileSync(
+			path.join(workspaceDir, dir, "package.json"),
+			JSON.stringify(contents),
+		);
+	};
+	const getDirectories = (
+		setting?: NativeDependencies,
+		ignore?: string[],
+	): Record<string, string> =>
+		_.fromPairs(
+			builder
+				.getProductionDependencies(projectDir, ignore, setting)
+				.map((d) => [d.name, path.relative(workspaceDir, d.directory)]),
+		);
+
+	beforeEach(() => {
+		workspaceDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "ns-workspace-")),
+		);
+		projectDir = path.join(workspaceDir, "apps", "mobile");
+		writePackage("apps/mobile", { dependencies: { core: "1", declared: "1" } });
+		writePackage("apps/mobile/node_modules/declared", { name: "declared" });
+		writePackage("node_modules/core", { name: "core" });
+		writePackage("node_modules/root-plugin", {
+			name: "root-plugin",
+			nativescript: {},
+			dependencies: { transitive: "1" },
+		});
+		writePackage("node_modules/transitive", { name: "transitive" });
+		writePackage("libs/local", {
+			name: "@scope/local",
+			version: "2.0.0",
+			nativescript: {},
+			dependencies: { transitive: "1" },
+		});
+
+		const testInjector = new Yok();
+		testInjector.register("fs", FileSystem);
+		testInjector.register("errors", ErrorsStub);
+		builder = testInjector.resolve(NodeModulesDependenciesBuilderImpl);
+	});
+
+	afterEach(() => {
+		fs.rmSync(workspaceDir, { recursive: true, force: true });
+	});
+
+	it("uses a list in place of the package.json dependencies", () => {
+		assert.deepStrictEqual(getDirectories(), {
+			core: "node_modules/core",
+			declared: "apps/mobile/node_modules/declared",
+		});
+		assert.deepStrictEqual(getDirectories(["core", "root-plugin"]), {
+			core: "node_modules/core",
+			"root-plugin": "node_modules/root-plugin",
+			transitive: "node_modules/transitive",
+		});
+		assert.deepStrictEqual(getDirectories([]), {});
+	});
+
+	it("gives a function the package.json dependencies", () => {
+		assert.deepStrictEqual(
+			Object.keys(
+				getDirectories((names) => [
+					...names.filter((name) => name !== "declared"),
+					"root-plugin",
+				]),
+			),
+			["core", "root-plugin", "transitive"],
+		);
+	});
+
+	it("takes paths relative to the project", () => {
+		const [local, transitive] = builder.getProductionDependencies(
+			projectDir,
+			undefined,
+			["../../libs/local"],
+		);
+
+		assert.deepStrictEqual(local, {
+			name: "@scope/local",
+			directory: path.join(workspaceDir, "libs/local"),
+			depth: 0,
+			version: "2.0.0",
+			nativescript: {},
+			dependencies: ["transitive"],
+		});
+		assert.equal(transitive.name, "transitive");
+	});
+
+	it("takes a package and a link to it as one", () => {
+		fs.mkdirSync(path.join(workspaceDir, "node_modules/@scope"));
+		fs.symlinkSync(
+			path.join(workspaceDir, "libs/local"),
+			path.join(workspaceDir, "node_modules/@scope/local"),
+		);
+
+		assert.lengthOf(
+			builder.getProductionDependencies(projectDir, undefined, [
+				"@scope/local",
+				"../../node_modules/@scope/local",
+				"../../libs/local",
+			]),
+			2,
+		);
+	});
+
+	it("fails naming every listed package that can't be found", () => {
+		assert.throws(
+			() => getDirectories(["core", "missing", "../../libs/missing"]),
+			/missing, \.\.\/\.\.\/libs\/missing/,
+		);
+	});
+
+	it("doesn't need an ignored package to be there", () => {
+		assert.deepStrictEqual(getDirectories(["core", "missing"], ["missing"]), {
+			core: "node_modules/core",
 		});
 	});
 });
