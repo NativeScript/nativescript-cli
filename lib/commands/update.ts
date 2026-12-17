@@ -17,6 +17,7 @@ export const PROJECT_UP_TO_DATE_MESSAGE = "This project is up to date.";
 const updateCommandOptions = {
 	markingMode: booleanOption(),
 	frameworkPath: stringOption(),
+	defineConfig: booleanOption(),
 } satisfies CommandOptionsSchema;
 
 export class UpdateCommand extends Command({
@@ -71,7 +72,10 @@ export class UpdateCommand extends Command({
 			}))
 		) {
 			if (
-				await this.$updateController.updateConfig(this.$projectData.projectDir)
+				await this.$updateController.updateConfig(
+					this.$projectData.projectDir,
+					this.options.defineConfig,
+				)
 			) {
 				this.$logger.info(
 					`${CONFIG_FILE_NAME_DISPLAY} now uses defineConfig from the CLI.`,
@@ -85,6 +89,7 @@ export class UpdateCommand extends Command({
 			projectDir: this.$projectData.projectDir,
 			version: this.args[0],
 			frameworkPath: this.options.frameworkPath,
+			defineConfig: this.options.defineConfig,
 		});
 	}
 }

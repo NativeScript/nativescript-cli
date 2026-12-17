@@ -6,6 +6,7 @@ import * as sinon from "sinon";
 import * as path from "path";
 import { IInjector } from "../../lib/common/definitions/yok";
 import { IPluginsService } from "../../lib/definitions/plugins";
+import { setIsInteractive } from "../../lib/common/helpers";
 const projectFolder = "test";
 
 function createTestInjector(projectDir: string = projectFolder): IInjector {
@@ -98,6 +99,7 @@ function createTestInjector(projectDir: string = projectFolder): IInjector {
 			return testInjector.resolve("projectData");
 		},
 	});
+	testInjector.register("prompter", { confirm: async () => false });
 	testInjector.register("updateController", UpdateController);
 	testInjector.register("projectBackupService", stubs.ProjectBackupServiceStub);
 	testInjector.register("projectCleanupService", {
@@ -379,7 +381,15 @@ describe("update controller method tests", () => {
 		});
 	});
 
-	const updateWithInstalledCli = async (installedCliVersion: string) => {
+	const updateWithInstalledCli = async (
+		installedCliVersion: string,
+		options: {
+			defineConfig?: boolean;
+			interactive?: boolean;
+			answer?: boolean;
+			usesDefineConfig?: boolean;
+		} = {},
+	) => {
 		const testInjector = createTestInjector();
 		testInjector.resolve("fs").readJson = (filePath: string) =>
 			filePath.endsWith(path.join("nativescript", "package.json"))
@@ -393,16 +403,37 @@ describe("update controller method tests", () => {
 			testInjector.resolve("projectConfigService"),
 			"wrapConfigInDefineConfig",
 		);
+		testInjector.resolve("projectConfigService").canWrapConfigInDefineConfig =
+			() => !options.usesDefineConfig;
+		const confirm = sinon
+			.stub(testInjector.resolve("prompter"), "confirm")
+			.resolves(!!options.answer);
 
-		await testInjector
-			.resolve("updateController")
-			.update({ projectDir: projectFolder, version: "latest" });
+		setIsInteractive(() => !!options.interactive);
+		try {
+			await testInjector.resolve("updateController").update({
+				projectDir: projectFolder,
+				version: "latest",
+				defineConfig: options.defineConfig,
+			});
+		} finally {
+			setIsInteractive();
+		}
 
-		return { install, wrap };
+		return {
+			install,
+			wrap,
+			confirm,
+			output: testInjector.resolve("logger").output,
+			warnings: testInjector.resolve("logger").warnOutput,
+		};
 	};
 
-	it("installs the dependencies and switches the config to defineConfig", async () => {
-		const { install, wrap } = await updateWithInstalledCli("8.0.4567");
+	it("installs the dependencies, then switches the config to defineConfig when asked to", async () => {
+		const { install, wrap, confirm } = await updateWithInstalledCli(
+			"8.0.4567",
+			{ defineConfig: true, interactive: true },
+		);
 
 		assertCalled(install, projectFolder, projectFolder);
 		assert(
@@ -410,12 +441,62 @@ describe("update controller method tests", () => {
 			"expected the config rewrite after the install",
 		);
 		assertCalled(wrap, projectFolder);
+		assert(confirm.notCalled);
+	});
+
+	it("asks before switching the config in a terminal", async () => {
+		const accepted = await updateWithInstalledCli("8.0.4567", {
+			interactive: true,
+			answer: true,
+		});
+		assert(accepted.confirm.calledOnce);
+		assert.isFalse((<any>accepted.confirm.firstCall.args)[1]());
+		assertCalled(accepted.wrap, projectFolder);
+
+		const declined = await updateWithInstalledCli("8.0.4567", {
+			interactive: true,
+			answer: false,
+		});
+		assert(declined.confirm.calledOnce);
+		assert(declined.wrap.notCalled);
+	});
+
+	it("only mentions the option when there is no terminal", async () => {
+		const { wrap, confirm, output } = await updateWithInstalledCli("8.0.4567");
+
+		assert(confirm.notCalled);
+		assert(wrap.notCalled);
+		assert.include(output, "ns update --define-config");
+	});
+
+	it("neither asks nor mentions the option when the config uses defineConfig or the option is off", async () => {
+		for (const options of [
+			{ usesDefineConfig: true },
+			{ defineConfig: false },
+		]) {
+			for (const interactive of [true, false]) {
+				const { wrap, confirm, output } = await updateWithInstalledCli(
+					"8.0.4567",
+					{ ...options, interactive },
+				);
+
+				assert(confirm.notCalled);
+				assert(wrap.notCalled);
+				assert.notInclude(output, "--define-config");
+			}
+		}
 	});
 
 	it("leaves the config alone when the installed CLI is older than the running one", async () => {
-		const { wrap } = await updateWithInstalledCli("7.9.0");
+		const asked = await updateWithInstalledCli("7.9.0", { interactive: true });
+		assert(asked.confirm.notCalled);
+		assert(asked.wrap.notCalled);
 
-		assert(wrap.notCalled);
+		const forced = await updateWithInstalledCli("7.9.0", {
+			defineConfig: true,
+		});
+		assert(forced.wrap.notCalled);
+		assert.include(forced.warnings, "was not changed");
 	});
 
 	it("fails pointing at the backup when the install fails", async () => {

@@ -374,33 +374,45 @@ export default defineConfig({
 	 * `defineConfig({...})` from the CLI.
 	 * @returns whether the file was changed.
 	 */
+	public canWrapConfigInDefineConfig(projectDir?: string): boolean {
+		return !!this.getDefineConfigRewrite(projectDir);
+	}
+
 	public async wrapConfigInDefineConfig(projectDir?: string): Promise<boolean> {
+		const rewrite = this.getDefineConfigRewrite(projectDir);
+		if (!rewrite) {
+			return false;
+		}
+
+		this.$fs.writeFile(
+			rewrite.filePath,
+			await this.formatConfig(rewrite.content),
+		);
+		return true;
+	}
+
+	private getDefineConfigRewrite(
+		projectDir?: string,
+	): { filePath: string; content: string } | undefined {
 		const { usingNSConfig, TSConfigPath, JSConfigPath } =
 			this.detectProjectConfigs(projectDir);
-		const configFilePath = TSConfigPath || JSConfigPath;
-		if (usingNSConfig || !configFilePath || !this.$fs.exists(configFilePath)) {
-			return false;
+		const filePath = TSConfigPath || JSConfigPath;
+		if (usingNSConfig || !filePath || !this.$fs.exists(filePath)) {
+			return undefined;
 		}
 
-		let newContent: string;
 		try {
-			newContent = new ConfigTransformer(
-				this.$fs.readText(configFilePath),
+			const content = new ConfigTransformer(
+				this.$fs.readText(filePath),
 			).wrapInDefineConfig();
+			return content === undefined ? undefined : { filePath, content };
 		} catch (error) {
 			this.$logger.trace(
-				`Could not rewrite ${configFilePath} to use defineConfig.`,
+				`Could not rewrite ${filePath} to use defineConfig.`,
 				error,
 			);
-			return false;
+			return undefined;
 		}
-
-		if (newContent === undefined) {
-			return false;
-		}
-
-		this.$fs.writeFile(configFilePath, await this.formatConfig(newContent));
-		return true;
 	}
 
 	/**

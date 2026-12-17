@@ -621,6 +621,10 @@ export class ProjectConfigServiceStub implements IProjectConfigService {
 		return this.config;
 	}
 
+	canWrapConfigInDefineConfig(projectDir?: string): boolean {
+		return false;
+	}
+
 	async wrapConfigInDefineConfig(projectDir?: string): Promise<boolean> {
 		return false;
 	}
