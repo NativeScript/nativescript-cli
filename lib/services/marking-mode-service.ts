@@ -27,9 +27,11 @@ export class MarkingModeService implements IMarkingModeService {
 	public async handleMarkingModeFullDeprecation(
 		options: IMarkingModeFullDeprecationOptions,
 	): Promise<void> {
-		const markingModeValue =
-			this.$projectConfigService.getValue("runtimeOptions.markingMode") ??
-			this.$projectConfigService.getValue("android.markingMode");
+		const config = this.$projectConfigService.readConfig(undefined, {
+			env: { platform: PlatformTypes.android },
+		});
+		const markingMode: string =
+			config?.runtimeOptions?.markingMode ?? config?.android?.markingMode;
 
 		const { skipWarnings, forceSwitch } = options;
 
@@ -38,7 +40,7 @@ export class MarkingModeService implements IMarkingModeService {
 			return;
 		}
 
-		if (!skipWarnings && markingModeValue?.toLowerCase() !== MarkingMode.None) {
+		if (!skipWarnings && markingMode?.toLowerCase() !== MarkingMode.None) {
 			// only warn if runtime is less than 7.0.0-rc.5 - where the default has been changed to None
 			// if version is null - we are about to add the latest runtime, so no need to warn
 			const { version } = this.$projectDataService.getRuntimePackage(

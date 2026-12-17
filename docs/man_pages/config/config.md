@@ -13,13 +13,14 @@ View and manage your project's NativeScript configuration stored in `nativescrip
 
 Usage | Synopsis
 ------|---------
-List all config | `$ ns config`
-Get a value | `$ ns config get <key>`
+List all config | `$ ns config [--platform <platform>]`
+Get a value | `$ ns config get <key> [--platform <platform>]`
 Set a value | `$ ns config set <key> <value>`
 
 ### Examples
 
 * `$ ns config` — prints all configuration values.
+* `$ ns config --platform android` — prints the configuration a `defineConfig` function returns for Android.
 * `$ ns config get ios.id` — prints the iOS bundle identifier.
 * `$ ns config set runtimeOptions.codeCache true` — enables Android V8 code cache.
 
@@ -45,6 +46,7 @@ Set a value | `$ ns config set <key> <value>`
 	  mergeConfig({ id: 'org.nativescript.app', appPath: 'src' }, pluginConfig(env)),
 	);
 	```
+* `platform` is undefined when the invocation doesn't target a single platform: `ns run` with no platform, `ns clean`, `ns config` without `--platform`, and so on. Only `runtimeOptions` is always evaluated for a platform (when the CLI prepares one, and in the bundler). Don't make other keys depend on `platform`; per-platform settings belong under `ios`, `android`, `visionos` or `tvos`.
 * Tools that read the config call `loadConfig({ projectDir, env })` from `nativescript` instead of evaluating the file. In a process started by the CLI, such as the bundler, `env` defaults to the running command.
 * Values are parsed as JSON when possible. Use quotes for strings with spaces.
 
