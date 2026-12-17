@@ -128,7 +128,7 @@ describe("projectData", () => {
 		projectData.initializeProjectData();
 		assert.equal(projectData.projectIdentifiers.ios, "io.test.none");
 
-		commandsService.currentCommandData = {
+		commandsService.invokedCommandData = {
 			commandName: "run|ios",
 			commandArguments: [],
 		};

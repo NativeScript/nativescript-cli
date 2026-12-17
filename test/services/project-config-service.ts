@@ -170,7 +170,7 @@ export default defineConfig((env) =>
 					(filePath) => basename(filePath) === CONFIG_FILE_NAME_TS,
 				);
 				testInjector.register("commandsService", {
-					currentCommandData: commandData,
+					invokedCommandData: commandData,
 				});
 				testInjector.register("options", { argv });
 				return testInjector.resolve<IProjectConfigService>(
