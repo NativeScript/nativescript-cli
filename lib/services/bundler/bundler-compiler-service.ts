@@ -1076,16 +1076,6 @@ export class BundlerCompilerService
 	}
 
 	/**
-	 * Environment both Vite children (the build watcher and the dev server)
-	 * must share for a platform: the staging directory, and — for HMR
-	 * sessions — the dev-server port. The port is resolved here, once, and
-	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the server's bind,
-	 * the device origins and the `adb reverse` tunnel all match. When the
-	 * devices read their origin from `dev-server.json`, the server also gets
-	 * the token the CLI writes into that file; otherwise the package bakes
-	 * the origin into `bundle.mjs`.
-	 */
-	/**
 	 * Hands the bundler the invocation it was started for, so a
 	 * `nativescript.config` callback evaluated in it sees the same command.
 	 */
@@ -1103,6 +1093,16 @@ export class BundlerCompilerService
 		};
 	}
 
+	/**
+	 * Environment both Vite children (the build watcher and the dev server)
+	 * must share for a platform: the staging directory, and — for HMR
+	 * sessions — the dev-server port. The port is resolved here, once, and
+	 * handed to `@nativescript/vite` as `NS_HMR_PORT`, so the server's bind,
+	 * the device origins and the `adb reverse` tunnel all match. When the
+	 * devices read their origin from `dev-server.json`, the server also gets
+	 * the token the CLI writes into that file; otherwise the package bakes
+	 * the origin into `bundle.mjs`.
+	 */
 	private async getViteChildEnv(
 		platform: string,
 		prepareData: IPrepareData,

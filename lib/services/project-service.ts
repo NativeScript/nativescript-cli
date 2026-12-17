@@ -251,7 +251,6 @@ export class ProjectService implements IProjectService {
 		}
 	}
 
-	@performanceLog()
 	private async addCliDependency(projectDir: string): Promise<void> {
 		const projectFilePath = path.join(
 			projectDir,
@@ -270,6 +269,7 @@ export class ProjectService implements IProjectService {
 		}
 	}
 
+	@performanceLog()
 	private alterPackageJsonData(
 		projectCreationSettings: IProjectCreationSettings,
 	): void {
