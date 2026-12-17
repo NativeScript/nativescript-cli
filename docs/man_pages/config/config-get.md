@@ -17,12 +17,12 @@ General | `$ ns config get <key>`
 
 ### Arguments
 
-* `<key>` — The configuration key in dot-notation. Examples: `ios.id`, `android.codeCache`, `bundler`.
+* `<key>` — The configuration key in dot-notation. Examples: `ios.id`, `runtimeOptions.codeCache`, `bundler`.
 
 ### Examples
 
 * `$ ns config get ios.id`
-* `$ ns config get android.codeCache`
+* `$ ns config get runtimeOptions.codeCache`
 * `$ ns config get bundler`
 
 <% if(isHtml) { %>

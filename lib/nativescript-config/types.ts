@@ -164,7 +164,10 @@ export interface RuntimeOptions {
 	 * needs the `com.apple.security.cs.allow-jit` entitlement.
 	 */
 	jit?: boolean;
-	/** iOS: let the V8 heap grow with the device's memory. Enabled by default. */
+	/**
+	 * iOS: raise the V8 heap limit as the app nears it, while the process has
+	 * memory to spare. Enabled by default.
+	 */
 	heapGrowth?: boolean | HeapGrowthConfig;
 
 	/**
@@ -256,9 +259,12 @@ export interface WrapperLifetimeConfig {
 }
 
 export interface HeapGrowthConfig {
-	/** Fraction of the heap limit kept in reserve, at least 0 and below 1. */
+	/**
+	 * Share of the process's memory budget kept free for native memory when
+	 * raising the heap limit, at least 0 and below 1. Defaults to 0.25.
+	 */
 	reserveFraction?: number;
-	/** Ceiling of the old generation in MB. `0` means no ceiling. */
+	/** Upper bound in MB for a raised old generation limit. `0`: none. */
 	maxOldGenerationSizeMb?: number;
 }
 
