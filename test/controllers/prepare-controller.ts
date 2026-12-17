@@ -201,16 +201,27 @@ describe("prepareController", () => {
 		const writePackageJson = async (
 			platform: string,
 			release: boolean,
-			overrides: { emitted?: any; uniqueBundle?: number } = {},
+			overrides: {
+				emitted?: any;
+				uniqueBundle?: number;
+				readConfig?: (projectDir: string, options: any) => any;
+				warnings?: string[];
+				prepareController?: PrepareController;
+			} = {},
 		) => {
 			const injector = createTestInjector({ hasNativeChanges: false });
 			let written: any;
 			const prepareController: PrepareController =
-				injector.resolve("prepareController");
+				overrides.prepareController ?? injector.resolve("prepareController");
 			_.assign(prepareController, {
 				$projectConfigService: {
 					detectProjectConfigs: () => ({ usingNSConfig: false }),
-					readConfig: () => ({}),
+					readConfig: overrides.readConfig ?? (() => ({})),
+				},
+				$logger: {
+					info: (): void => undefined,
+					trace: (): void => undefined,
+					warn: (message: string) => overrides.warnings?.push(message),
 				},
 				$fs: {
 					readJson: () => overrides.emitted ?? {},
@@ -255,6 +266,44 @@ describe("prepareController", () => {
 			assert.isTrue((await writePackageJson("visionos", false)).forwardStdio);
 			assert.isUndefined((await writePackageJson("ios", true)).forwardStdio);
 			assert.isUndefined((await writePackageJson("android", false)).logFormat);
+		});
+
+		it("evaluates the config for the platform and build being prepared", async () => {
+			const written = await writePackageJson("android", true, {
+				readConfig: (_projectDir: string, options: any) => ({
+					id: "org.example",
+					runtimeOptions: {
+						v8Flags: `--${options.env.platform}-${options.env.release}`,
+					},
+				}),
+			});
+
+			assert.isUndefined(written.id);
+			assert.deepStrictEqual(written.android, {
+				v8Flags: "--android-true",
+			});
+		});
+
+		it("warns once about each runtime option set outside runtimeOptions", async () => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			const prepareController: PrepareController =
+				injector.resolve("prepareController");
+			const warnings: string[] = [];
+			const readConfig = () => ({ android: { v8Flags: "--expose_gc" } });
+
+			await writePackageJson("android", false, {
+				prepareController,
+				readConfig,
+				warnings,
+			});
+			await writePackageJson("android", false, {
+				prepareController,
+				readConfig,
+				warnings,
+			});
+
+			assert.lengthOf(warnings, 1);
+			assert.include(warnings[0], "android.v8Flags -> runtimeOptions.v8Flags");
 		});
 	});
 

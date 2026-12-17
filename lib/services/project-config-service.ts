@@ -77,7 +77,7 @@ export default defineConfig({
   id: '${appId}',
   appPath: '${appPath}',
   appResourcesPath: 'App_Resources',
-  android: {
+  runtimeOptions: {
     v8Flags: '--expose_gc',
     markingMode: 'none'
   }

@@ -9,7 +9,7 @@
  *   interface NativeScriptConfig {
  *     myPlugin?: { apiKey?: string };
  *   }
- *   interface AndroidConfig {
+ *   interface RuntimeOptions {
  *     myRuntimeFlag?: boolean;
  *   }
  * }
@@ -54,28 +54,32 @@ export interface NativeScriptConfig {
 	bundler?: BundlerType;
 	/** Log script loading at runtime. */
 	logScriptLoading?: boolean;
-	/** Show a visual error display when an uncaught JS exception occurs. */
+	/** @deprecated Use `runtimeOptions.showErrorDisplay`. */
 	showErrorDisplay?: boolean;
-	/**
-	 * What the runtime does with uncaught JS errors and unhandled promise
-	 * rejections no listener handled. Defaults to `'report'`: the app keeps
-	 * running. Requires runtime 9.1+, and is read from the top level only.
-	 */
+	/** @deprecated Use `runtimeOptions.uncaughtErrorPolicy`. */
 	uncaughtErrorPolicy?: UncaughtErrorPolicy;
 	/**
 	 * @deprecated Since runtime 9.1 uncaught errors no longer crash the app
 	 * by default. Remove it, or use `uncaughtErrorPolicy`.
 	 */
 	discardUncaughtJsExceptions?: boolean;
-	/** iOS specific configuration, including iOS runtime flags. */
+	/**
+	 * Options the runtimes read at launch. Use a `defineConfig` callback to
+	 * vary them by `platform`.
+	 */
+	runtimeOptions?: RuntimeOptions;
+	/** iOS specific configuration. */
 	ios?: IOSConfig;
 	/** visionOS specific configuration. */
 	visionos?: VisionOSConfig;
 	/** tvOS specific configuration. */
 	tvos?: TvOSConfig;
-	/** Android specific configuration, including Android runtime flags. */
+	/** Android specific configuration. */
 	android?: AndroidConfig;
-	/** Enable profiling. Usually `timeline` when profiling. */
+	/**
+	 * Enable profiling. Usually `timeline` when profiling. Overrides
+	 * `runtimeOptions.profiling`.
+	 */
 	profiling?: ProfilingMode;
 	/** The CSS parser to use. Defaults to `css-tree`. */
 	cssParser?: "rework" | "nativescript" | "css-tree";
@@ -88,7 +92,7 @@ export interface NativeScriptConfig {
 	cli?: CLIConfig;
 	/** Hooks to run for this project. */
 	hooks?: HookConfig[];
-	/** Security settings. */
+	/** @deprecated Use `runtimeOptions.security`. */
 	security?: SecurityConfig;
 }
 
@@ -114,6 +118,155 @@ export interface PlatformConfig {
 	 * `@nativescript/ios-hermes`.
 	 */
 	runtimePackageName?: string;
+}
+
+/**
+ * Options the runtimes read at launch. The CLI writes them into the app's
+ * `package.json` for the platform being built, where that platform's runtime
+ * reads each of them, and leaves out the ones only the other runtime reads.
+ * Keys the CLI doesn't know go to the top level of that file. The other keys
+ * of the config are not written there.
+ */
+export interface RuntimeOptions {
+	/**
+	 * Enable profiling. Usually `timeline` when profiling. The top-level
+	 * `profiling` overrides it.
+	 */
+	profiling?: ProfilingMode;
+	/**
+	 * What the runtime does with uncaught JS errors and unhandled promise
+	 * rejections no listener handled. Defaults to `'report'`: the app keeps
+	 * running. Requires runtime 9.1+.
+	 */
+	uncaughtErrorPolicy?: UncaughtErrorPolicy;
+	/** Remote module loading. */
+	security?: SecurityConfig;
+	/** How long JS wrappers of native objects live. */
+	wrapperLifetime?: WrapperLifetimeConfig;
+	/** Start with the HTTP module cache enabled. Defaults to true. */
+	moduleHttpCache?: boolean;
+	/**
+	 * Give modules `app:///<path>` origins, and set `import.meta.url`,
+	 * `import.meta.filename` and `import.meta.dirname` from the module's real
+	 * path. Defaults to false: modules keep `file://` origins.
+	 */
+	appSchemeOrigins?: boolean;
+	/**
+	 * Leave `sourceMappingURL` comments as they are instead of rewriting them
+	 * for DevTools.
+	 */
+	disableSourceMapURLRewrite?: boolean;
+
+	/** iOS: show a visual error display when an uncaught JS exception occurs. */
+	showErrorDisplay?: boolean;
+	/**
+	 * iOS: set to false to force the V8 interpreter (Mac Catalyst). The JIT
+	 * needs the `com.apple.security.cs.allow-jit` entitlement.
+	 */
+	jit?: boolean;
+	/** iOS: let the V8 heap grow with the device's memory. Enabled by default. */
+	heapGrowth?: boolean | HeapGrowthConfig;
+
+	/**
+	 * Android: reject imports whose attributes don't match the module instead
+	 * of warning. Defaults to false.
+	 */
+	enforceImportAttributes?: boolean;
+	/** Android: V8 flags. Must include `--expose_gc`, which the runtime uses. */
+	v8Flags?: string;
+	/** Android: enable the V8 code cache. */
+	codeCache?: boolean;
+	/** Android: directory for profiler output files. */
+	profilerOutputDir?: string;
+	/**
+	 * Android: interval in ms at which to trigger a GC. `0` (default) disables
+	 * it.
+	 */
+	gcThrottleTime?: number;
+	/** Android: interval in ms of the `freeMemoryRatio` check. */
+	memoryCheckInterval?: number;
+	/**
+	 * Android: fraction of memory (0.0 to 1.0) in use that forces a GC. `0`
+	 * (default) disables it.
+	 */
+	freeMemoryRatio?: number;
+	/** Android: only `"none"` is supported. */
+	markingMode?: "none";
+	/** Android: notify the app of time zone changes. Defaults to false. */
+	handleTimeZoneChanges?: boolean;
+	/** Android: maximum size of a single logged string. Defaults to 1024. */
+	maxLogcatObjectSize?: number;
+	/** Android: log in release builds. Defaults to false. */
+	forceLog?: boolean;
+	/** Android: for advanced debugging. */
+	enableLineBreakpoints?: boolean;
+	/** Android: enable the multithreaded JavaScript engine. Defaults to false. */
+	enableMultithreadedJavascript?: boolean;
+	/**
+	 * Android: implement an interface with no class in the APK through a
+	 * `java.lang.reflect.Proxy` instead of generating a dex for it. Defaults
+	 * to false.
+	 */
+	interfaceProxies?: boolean;
+	/**
+	 * Android: in debuggable apps, warn for each class the runtime generates
+	 * because the APK has no usable prebuilt one. Defaults to false.
+	 */
+	warnRuntimeGeneratedClasses?: boolean;
+	/** Android: limits on concurrent HTTP module fetches. */
+	moduleFetchConcurrency?: ModuleFetchConcurrency;
+}
+
+/**
+ * - `'resurrecting'` (default): a wrapper whose object native code still
+ *   retains is resurrected when JS drops it, keeping its JS properties.
+ * - `'canary'`: no resurrection. A wrapper dies with its JS references; the
+ *   JS properties of wrappers in `scope` live on until the native object is
+ *   deallocated and come back on the next wrapper for it.
+ * - `'rooted'` (iOS only; Android falls back to `'resurrecting'`): no
+ *   resurrection. A wrapper in `scope` is a strong root while native code
+ *   retains its object, and weak otherwise.
+ */
+export type WrapperLifetimeMode = "resurrecting" | "canary" | "rooted";
+
+/**
+ * Which wrappers a mode other than `'resurrecting'` applies to:
+ * `'extended'` (default) for instances of JS-extended native classes,
+ * `'all'` for every wrapper.
+ */
+export type WrapperLifetimeScope = "extended" | "all";
+
+export interface WrapperLifetimeConfig {
+	mode?: WrapperLifetimeMode;
+	scope?: WrapperLifetimeScope;
+	/**
+	 * iOS: warn when a resurrected wrapper lost JS state. Defaults to true in
+	 * debug builds.
+	 */
+	warnings?: boolean;
+	/**
+	 * iOS: in debug builds, when `mode` isn't `'resurrecting'`, assigning a
+	 * native instance method's name on a native object throws instead of
+	 * creating an own property native code never calls. Set to true to allow
+	 * it.
+	 */
+	allowShadowingNativeMembers?: boolean;
+	/** iOS: enable the LeakProbe triggers. Defaults to true in debug builds. */
+	leakProbe?: boolean;
+}
+
+export interface HeapGrowthConfig {
+	/** Fraction of the heap limit kept in reserve, at least 0 and below 1. */
+	reserveFraction?: number;
+	/** Ceiling of the old generation in MB. `0` means no ceiling. */
+	maxOldGenerationSizeMb?: number;
+}
+
+export interface ModuleFetchConcurrency {
+	/** Concurrent fetches from the dev server on loopback. Up to 64. */
+	loopback?: number;
+	/** Concurrent fetches from remote hosts. Up to 64. */
+	remote?: number;
 }
 
 export interface IOSSPMPackageBase {
@@ -166,38 +319,35 @@ export interface TvOSConfig extends IOSConfig {}
 export type AndroidPluginBuildLocation = "node_modules" | "platforms";
 
 export interface AndroidConfig extends PlatformConfig {
-	/** V8 flags. Must include `--expose_gc`, which the runtime uses. */
+	/** @deprecated Use `runtimeOptions.v8Flags`. */
 	v8Flags?: string;
-	/** Enable the V8 code cache. */
+	/** @deprecated Use `runtimeOptions.codeCache`. */
 	codeCache?: boolean;
 	/** @deprecated */
 	heapSnapshotScript?: string;
 	/** @deprecated */
 	"snapshot.blob"?: string;
-	/** Directory for profiler output files. */
+	/** @deprecated Use `runtimeOptions.profilerOutputDir`. */
 	profilerOutputDir?: string;
-	/** Interval in ms at which to trigger a GC. `0` (default) disables it. */
+	/** @deprecated Use `runtimeOptions.gcThrottleTime`. */
 	gcThrottleTime?: number;
 	profiling?: string;
-	/** `"none"` (default) or `"full"` (deprecated). */
+	/** @deprecated Use `runtimeOptions.markingMode`. */
 	markingMode?: string;
-	/** Notify the app of time zone changes. Defaults to false. */
+	/** @deprecated Use `runtimeOptions.handleTimeZoneChanges`. */
 	handleTimeZoneChanges?: boolean;
-	/** Maximum size of a single logged string. Defaults to 1024. */
+	/** @deprecated Use `runtimeOptions.maxLogcatObjectSize`. */
 	maxLogcatObjectSize?: number;
-	/** Log in release builds. Defaults to false. */
+	/** @deprecated Use `runtimeOptions.forceLog`. */
 	forceLog?: boolean;
-	/** Interval in ms of the `freeMemoryRatio` check. */
+	/** @deprecated Use `runtimeOptions.memoryCheckInterval`. */
 	memoryCheckInterval?: number;
-	/**
-	 * Fraction of memory (0.0 to 1.0) in use that forces a GC. `0` (default)
-	 * disables it.
-	 */
+	/** @deprecated Use `runtimeOptions.freeMemoryRatio`. */
 	freeMemoryRatio?: number;
 	suppressCallJSMethodExceptions?: boolean;
-	/** For advanced debugging. */
+	/** @deprecated Use `runtimeOptions.enableLineBreakpoints`. */
 	enableLineBreakpoints?: boolean;
-	/** Enable the multithreaded JavaScript engine. Defaults to false. */
+	/** @deprecated Use `runtimeOptions.enableMultithreadedJavascript`. */
 	enableMultithreadedJavascript?: boolean;
 	/**
 	 * Where the CLI builds plugins' native Android code.

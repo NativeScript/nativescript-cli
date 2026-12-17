@@ -95,21 +95,21 @@ const ns = require("nativescript");
 Types `nativescript.config.ts`. Takes the config, or a function that returns it for the current invocation. The function receives a `ConfigEnv`:
 
 * `command` — the `ns` command being run, words separated by spaces (`"run"`, `"config set"`); undefined outside a command.
-* `platform` — the target platform in lower case, when the command line names one.
+* `platform` — the target platform in lower case, when the command line names one. It is always set when the CLI prepares a platform.
 * `release` — true for `--release`.
 * `env` — the `--env.*` values.
 * `projectDir` — absolute path of the project.
 
 The function must return synchronously.
 
-The config is typed with the CLI's `NativeScriptConfig`. It and its parts (`IOSConfig`, `AndroidConfig`, `CLIConfig`, ...) are interfaces, so a plugin or runtime declares the keys it reads:
+The config is typed with the CLI's `NativeScriptConfig`. It and its parts (`RuntimeOptions`, `IOSConfig`, `AndroidConfig`, `CLIConfig`, ...) are interfaces, so a plugin or runtime declares the keys it reads:
 
 ```TypeScript
 declare module 'nativescript' {
 	interface NativeScriptConfig {
 		myPlugin?: { apiKey?: string };
 	}
-	interface AndroidConfig {
+	interface RuntimeOptions {
 		myRuntimeFlag?: boolean;
 	}
 }
