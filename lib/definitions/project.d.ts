@@ -192,6 +192,11 @@ interface INsConfigWindows extends INsConfigPlaform {
 	 * --source-protect / --no-source-protect.
 	 */
 	sourceProtect?: boolean;
+	/**
+	 * The MSI UpgradeCode for --msi builds, a GUID. Derived from the app id when unset; set it to
+	 * keep upgrades working if the app id ever changes.
+	 */
+	upgradeCode?: string;
 }
 
 interface INsConfigAndroid extends INsConfigPlaform {
