@@ -249,6 +249,12 @@ export const ANDROID_APP_BUNDLE_SIGNING_ERROR_MESSAGE = `When producing Android 
 export const WINDOWS_RELEASE_UNSIGNED_MESSAGE =
 	"Producing an unsigned Windows release package. The resulting .msix cannot be installed directly until it is signed. Pass --certificate (and --certificate-password) or --certificate-thumbprint to produce a signed, sideloadable package, or use --store-upload to produce a package for submission to the Microsoft Store.";
 export class WindowsAppPackageMessages {
+	public static INSTALLER_NEEDS_RELEASE =
+		"--msi and --nsis build release installers. Pass --release as well.";
+	public static INSTALLER_NOT_MSIX =
+		"--msi and --nsis build installers instead of an MSIX package, so they can't be combined with --store-upload or --msix-bundle.";
+	public static INSTALLER_UNSIGNED =
+		"Producing an unsigned installer. It installs, but Windows warns that the publisher is unknown. Pass --certificate (and --certificate-password) or --certificate-thumbprint to sign the app and its installer.";
 	public static STORE_UPLOAD_DOCS_MESSAGE =
 		"Built a Microsoft Store upload package (.msixupload). Submit it to your app via Partner Center: https://partner.microsoft.com/dashboard";
 }

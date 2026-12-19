@@ -21,12 +21,36 @@ import {
 	IFileSystem,
 	IChildProcess,
 	IRelease,
+	ISettingsService,
 	ISpawnResult,
 } from "../common/declarations";
 import { injector } from "../common/yok";
 import { INotConfiguredEnvOptions } from "../common/definitions/commands";
 import { IProjectChangesInfo } from "../definitions/project-changes";
 import { getWindowsExecutableName } from "../common/mobile/windows/windows-executable";
+import {
+	IInstalledFile,
+	ISigningOptions,
+	NSIS_SHA256,
+	NSIS_URL,
+	NSIS_VERSION,
+	UNPACKAGED_TARGETS,
+	WIX_VERSION,
+	encodePowerShell,
+	installerMetadata,
+	makensisPath,
+	msiFileName,
+	nsisInstallScript,
+	nsisToolDir,
+	renderNsis,
+	renderWxs,
+	setupFileName,
+	signCommandFile,
+	signEnv,
+	signScript,
+	unpackagedBuildArgs,
+	wixToolDir,
+} from "./windows-installer";
 
 function isGuid(s: string): boolean {
 	return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
@@ -164,8 +188,16 @@ export class WindowsProjectService
 				platformProjectService: <any>this,
 				projectRoot: projectRoot,
 				getBuildOutputPath: (options?: any): string => {
-					// Release builds are packaged into AppPackages/ (.msix/.msixupload),
-					// while debug builds run from the plain `dotnet build` output in bin/.
+					// Release builds are packaged into AppPackages/ (.msix/.msixupload) or
+					// Installers/ (--msi, --nsis), while debug builds run from the plain `dotnet build`
+					// output in bin/.
+					if (options?.release && (options?.msi || options?.nsis)) {
+						return path.join(
+							projectRoot,
+							projectData.projectName,
+							"Installers",
+						);
+					}
 					if (options?.release) {
 						return path.join(
 							projectRoot,
@@ -176,6 +208,17 @@ export class WindowsProjectService
 					return path.join(projectRoot, projectData.projectName, "bin");
 				},
 				getValidBuildOutputData: (options?: any): IValidBuildOutputData => {
+					if (options?.release && (options?.msi || options?.nsis)) {
+						return {
+							packageNames: [
+								`${getWindowsExecutableName(projectData.projectName)}.msi`,
+							],
+							regexes: [
+								...(options.msi ? [/\.msi$/i] : []),
+								...(options.nsis ? [/-setup\.exe$/i] : []),
+							],
+						};
+					}
 					if (options?.release) {
 						// Packaged artifacts live in versioned subfolders of AppPackages/
 						// (e.g. App_1.0.0.0_x64_Test/App_1.0.0.0_x64.msix), so match by
@@ -475,6 +518,18 @@ export class WindowsProjectService
 			}
 		}
 
+		if (isRelease && (buildConfig?.msi || buildConfig?.nsis)) {
+			await this.buildInstallers(
+				csproj,
+				projectRoot,
+				projectData,
+				buildConfig,
+				arch,
+				appResourcesManifestArg,
+			);
+			return;
+		}
+
 		const dotnetArgs = ["build", csproj, "-c", config, `-p:Platform=${arch}`];
 		// The password goes in the environment, not -p, to keep it out of process lists and logs.
 		const dotnetEnv: NodeJS.ProcessEnv = { ...process.env };
@@ -574,6 +629,249 @@ export class WindowsProjectService
 				.split("$targetnametoken$")
 				.join(getWindowsExecutableName(projectData.projectName));
 			fs.writeFileSync(manifestDest, expanded, "utf8");
+		}
+	}
+
+	// An unpackaged, self-contained build (its own copy of .NET and the Windows App SDK) wrapped
+	// in an installer, for distribution outside the Store without sideloading certificates: an
+	// .msi (WiX), a -setup.exe (NSIS) or both from the same build.
+	private async buildInstallers(
+		csproj: string,
+		projectRoot: string,
+		projectData: IProjectData,
+		buildConfig: any,
+		arch: string,
+		appResourcesManifestArg: string | null,
+	): Promise<void> {
+		const appProjectDir = path.join(projectRoot, projectData.projectName);
+		const workDir = path.join(appProjectDir, "obj", "installer");
+		const stagingDir = path.join(workDir, arch);
+		const outDir = path.join(appProjectDir, "Installers");
+		const targetsPath = path.join(workDir, "NativeScript.Unpackaged.targets");
+		const exeName = getWindowsExecutableName(projectData.projectName);
+
+		// Anything left from an earlier build would be installed too.
+		await this.stopAppRunningFrom(path.join(stagingDir, `${exeName}.exe`));
+		this.$fs.deleteDirectory(stagingDir);
+		this.$fs.writeFile(targetsPath, UNPACKAGED_TARGETS);
+
+		const dotnetArgs = [
+			"build",
+			csproj,
+			"-c",
+			Configurations.Release,
+			`-p:Platform=${arch}`,
+			...unpackagedBuildArgs(stagingDir, targetsPath),
+		];
+		if (appResourcesManifestArg) {
+			dotnetArgs.push(appResourcesManifestArg);
+		}
+		await this.runTool("dotnet build", "dotnet", dotnetArgs, appProjectDir);
+
+		const windowsCfg: any = projectData?.nsConfig?.windows ?? {};
+		const configuredUpgradeCode = windowsCfg.upgradeCode
+			? String(windowsCfg.upgradeCode)
+			: null;
+		if (configuredUpgradeCode && !isGuid(configuredUpgradeCode)) {
+			throw new Error(
+				`windows.upgradeCode in nativescript.config must be a GUID, but was "${configuredUpgradeCode}".`,
+			);
+		}
+		const meta = installerMetadata(
+			fs.readFileSync(path.join(appProjectDir, "Package.appxmanifest"), "utf8"),
+			{
+				appId:
+					projectData.projectIdentifiers?.["windows"] ?? projectData.projectId,
+				projectName: projectData.projectName,
+				exeName,
+				upgradeCode: configuredUpgradeCode,
+			},
+		);
+
+		const signing: ISigningOptions = {
+			certificate: buildConfig?.certificate,
+			certificatePassword: buildConfig?.certificatePassword,
+			certificateThumbprint: buildConfig?.certificateThumbprint,
+		};
+		const sign = !!(signing.certificate || signing.certificateThumbprint);
+		if (sign) {
+			await this.signFiles(
+				[path.join(stagingDir, `${exeName}.exe`)],
+				signing,
+				projectData,
+			);
+		}
+		this.$fs.ensureDirectoryExists(outDir);
+
+		if (buildConfig?.msi) {
+			const wix = await this.ensureWix();
+			const wxsPath = path.join(workDir, `${exeName}.wxs`);
+			this.$fs.writeFile(wxsPath, renderWxs(meta, stagingDir));
+			const msiPath = path.join(outDir, msiFileName(meta, arch));
+			await this.runTool(
+				"wix build",
+				wix,
+				["build", wxsPath, "-arch", arch, "-pdbtype", "none", "-o", msiPath],
+				workDir,
+			);
+			if (sign) {
+				await this.signFiles([msiPath], signing, projectData);
+			}
+			this.$logger.info(`Built ${msiPath}`);
+		}
+
+		if (buildConfig?.nsis) {
+			const makensis = await this.ensureNsis();
+			const setupPath = path.join(outDir, setupFileName(meta, arch));
+			let signUninstaller: string | undefined;
+			if (sign) {
+				const signCmd = path.join(workDir, "sign-uninstaller.cmd");
+				this.$fs.writeFile(signCmd, signCommandFile());
+				signUninstaller = `"${signCmd}" "%1"`;
+			}
+			const nsiPath = path.join(workDir, `${exeName}.nsi`);
+			this.$fs.writeFile(
+				nsiPath,
+				renderNsis(meta, {
+					sourceDir: stagingDir,
+					files: this.installedFiles(stagingDir),
+					outFile: setupPath,
+					signUninstaller,
+				}),
+			);
+			await this.runTool(
+				"makensis",
+				makensis,
+				["-V2", "-INPUTCHARSET", "UTF8", nsiPath],
+				workDir,
+				sign ? signEnv([], signing, projectData.projectDir) : process.env,
+			);
+			if (sign) {
+				await this.signFiles([setupPath], signing, projectData);
+			}
+			this.$logger.info(`Built ${setupPath}`);
+		}
+	}
+
+	private installedFiles(root: string): IInstalledFile[] {
+		const files: IInstalledFile[] = [];
+		const walk = (dir: string) => {
+			for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+				const full = path.join(dir, entry.name);
+				if (entry.isDirectory()) {
+					walk(full);
+				} else {
+					files.push({
+						path: path.relative(root, full).split(path.sep).join("\\"),
+						size: fs.statSync(full).size,
+					});
+				}
+			}
+		};
+		walk(root);
+		return files;
+	}
+
+	private async ensureNsis(): Promise<string> {
+		const settingsService =
+			injector.resolve<ISettingsService>("settingsService");
+		const profileDir = settingsService.getProfileDir();
+		const makensis = makensisPath(profileDir);
+		if (!this.$fs.exists(makensis)) {
+			const toolDir = nsisToolDir(profileDir);
+			this.$logger.info(`Installing NSIS ${NSIS_VERSION} into ${toolDir}`);
+			await this.runTool(
+				"NSIS download",
+				"powershell.exe",
+				[
+					"-NoProfile",
+					"-NonInteractive",
+					"-OutputFormat",
+					"Text",
+					"-EncodedCommand",
+					encodePowerShell(nsisInstallScript()),
+				],
+				process.cwd(),
+				{
+					...process.env,
+					NS_NSIS_DIR: toolDir,
+					NS_NSIS_URL: NSIS_URL,
+					NS_NSIS_SHA256: NSIS_SHA256,
+				},
+			);
+		}
+		return makensis;
+	}
+
+	private async ensureWix(): Promise<string> {
+		const settingsService =
+			injector.resolve<ISettingsService>("settingsService");
+		const toolDir = wixToolDir(settingsService.getProfileDir());
+		const wix = path.join(toolDir, "wix.exe");
+		if (!this.$fs.exists(wix)) {
+			this.$logger.info(
+				`Installing WiX Toolset ${WIX_VERSION} into ${toolDir}`,
+			);
+			await this.runTool(
+				"dotnet tool install wix",
+				"dotnet",
+				[
+					"tool",
+					"install",
+					"wix",
+					"--version",
+					WIX_VERSION,
+					"--tool-path",
+					toolDir,
+				],
+				process.cwd(),
+			);
+		}
+		return wix;
+	}
+
+	private async signFiles(
+		files: string[],
+		signing: ISigningOptions,
+		projectData: IProjectData,
+	): Promise<void> {
+		await this.runTool(
+			"signing",
+			"powershell.exe",
+			[
+				"-NoProfile",
+				"-NonInteractive",
+				"-OutputFormat",
+				"Text",
+				"-EncodedCommand",
+				encodePowerShell(signScript()),
+			],
+			projectData.projectDir,
+			signEnv(files, signing, projectData.projectDir),
+		);
+	}
+
+	private async runTool(
+		what: string,
+		command: string,
+		args: string[],
+		cwd: string,
+		env: NodeJS.ProcessEnv = process.env,
+	): Promise<void> {
+		const result = await this.$childProcess.spawnFromEvent(
+			command,
+			args,
+			"close",
+			{ cwd, env },
+			{ throwError: false },
+		);
+		if (result.stdout) {
+			this.$logger.info(result.stdout);
+		}
+		if (result.exitCode !== 0) {
+			throw new Error(
+				`${what} failed (exit ${result.exitCode}):\n${result.stdout || result.stderr}`,
+			);
 		}
 	}
 

@@ -53,6 +53,8 @@ export class WindowsBuildData extends BuildData {
 	public certificateThumbprint: string;
 	public storeUpload: boolean;
 	public msixBundle: boolean;
+	public msi: boolean;
+	public nsis: boolean;
 	public architectures: string[];
 	public sourceProtect: boolean;
 	public sourceProtectKeyHex: string;
@@ -65,6 +67,8 @@ export class WindowsBuildData extends BuildData {
 		this.certificateThumbprint = data.certificateThumbprint;
 		this.storeUpload = data.storeUpload;
 		this.msixBundle = data.msixBundle || data.msixbundle;
+		this.msi = data.msi;
+		this.nsis = data.nsis;
 		this.architectures = data.arch
 			? [data.arch]
 			: data.architectures ?? ["x64"];

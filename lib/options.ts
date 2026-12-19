@@ -215,6 +215,8 @@ export class Options implements OptionValueReader {
 				alias: "msixbundle",
 				hasSensitiveValue: false,
 			},
+			msi: { type: OptionType.Boolean, hasSensitiveValue: false },
+			nsis: { type: OptionType.Boolean, hasSensitiveValue: false },
 			sourceProtect: { type: OptionType.Boolean, hasSensitiveValue: false },
 			sourceProtectKeyHex: { type: OptionType.String, hasSensitiveValue: true },
 			arch: { type: OptionType.String, hasSensitiveValue: false },

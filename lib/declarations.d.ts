@@ -671,6 +671,8 @@ interface IOptions
 	certificateThumbprint: string;
 	storeUpload: boolean;
 	msixBundle: boolean;
+	msi: boolean;
+	nsis: boolean;
 	arch: string;
 	var: Object;
 	default: Boolean;
