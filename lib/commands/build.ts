@@ -110,9 +110,18 @@ const defineBuildCommand = <const TName extends CommandName>(
 				context.fail(ANDROID_RELEASE_BUILD_ERROR_MESSAGE);
 			}
 
-			// An unsigned sideload package still builds, but cannot be installed
-			// until it is signed, so this warns rather than fails.
 			const $options = context.injector.get<IOptions>("options");
+			const installer = $options.msi || $options.nsis;
+			if ($devicePlatformsConstants.isWindows(platform) && installer) {
+				if (!context.options.release) {
+					context.fail(WindowsAppPackageMessages.INSTALLER_NEEDS_RELEASE);
+				}
+				if ($options.storeUpload || $options.msixBundle) {
+					context.fail(WindowsAppPackageMessages.INSTALLER_NOT_MSIX);
+				}
+			}
+
+			// An unsigned package still builds, so this warns rather than fails.
 			if (
 				$devicePlatformsConstants.isWindows(platform) &&
 				context.options.release &&
@@ -122,7 +131,11 @@ const defineBuildCommand = <const TName extends CommandName>(
 			) {
 				context.injector
 					.get<ILogger>("logger")
-					.warn(WINDOWS_RELEASE_UNSIGNED_MESSAGE);
+					.warn(
+						installer
+							? WindowsAppPackageMessages.INSTALLER_UNSIGNED
+							: WINDOWS_RELEASE_UNSIGNED_MESSAGE,
+					);
 			}
 
 			return validatePlatformOptions(context, platform);
