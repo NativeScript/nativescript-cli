@@ -320,6 +320,39 @@ describe("DevServerOriginService", () => {
 		});
 	}
 
+	it("gives a device with a network address this machine's address on the route to it", async () => {
+		const asked: string[] = [];
+		(<any>service).getLocalAddressTowards = async (host: string) => {
+			asked.push(host);
+			return host ? "192.168.0.20" : undefined;
+		};
+		interfaces = {
+			vEthernet: [{ address: "172.20.0.1", family: "IPv4", internal: false }],
+			en0: [{ address: lan, family: "IPv4", internal: false }],
+		};
+
+		assert.equal(
+			await service.chooseOrigin(<any>{
+				...device("console", "Xbox"),
+				networkAddress: "192.168.0.134",
+			}),
+			"http://192.168.0.20:5173",
+		);
+		assert.deepEqual(asked, ["192.168.0.134"]);
+		assert.equal(
+			await service.chooseOrigin(device("phone", "iOS")),
+			"http://172.20.0.1:5173",
+		);
+	});
+
+	it("finds the local address on the route to a host", async () => {
+		assert.equal(
+			await (<any>service).getLocalAddressTowards("127.0.0.1"),
+			"127.0.0.1",
+		);
+		assert.isUndefined(await (<any>service).getLocalAddressTowards(undefined));
+	});
+
 	it("reads NS_HMR_PREFER_LAN_HOST from the environment", async () => {
 		process.env.NS_HMR_PREFER_LAN_HOST = "1";
 

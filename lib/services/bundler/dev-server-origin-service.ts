@@ -1,4 +1,5 @@
 import * as crypto from "crypto";
+import * as dgram from "dgram";
 import * as net from "net";
 import * as os from "os";
 import { IDictionary } from "../../common/declarations";
@@ -185,7 +186,10 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 				isAndroid || runsOnHost
 					? undefined
 					: this.iOSDeviceTunnelService.getHostAddress(identifier),
-			lanAddress: guessLanAddress(this.getNetworkInterfaces()),
+			lanAddress:
+				(await this.getLocalAddressTowards(
+					(device as { networkAddress?: string }).networkAddress,
+				)) ?? guessLanAddress(this.getNetworkInterfaces()),
 		};
 		const origin = chooseDevServerOrigin(inputs);
 		this.devices[identifier] = { platform, origin };
@@ -229,5 +233,27 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 
 	protected getNetworkInterfaces(): NodeJS.Dict<os.NetworkInterfaceInfo[]> {
 		return os.networkInterfaces();
+	}
+
+	/**
+	 * The address this machine reaches `host` from, for a device that names its network address
+	 * (Xbox): a VPN or virtual adapter listed first would otherwise win. Connecting a UDP socket
+	 * only picks the route; nothing is sent.
+	 */
+	protected getLocalAddressTowards(
+		host: string | undefined,
+	): Promise<string | undefined> {
+		if (!host) {
+			return Promise.resolve(undefined);
+		}
+		return new Promise((resolve) => {
+			const socket = dgram.createSocket(net.isIPv6(host) ? "udp6" : "udp4");
+			const done = (address?: string) => {
+				socket.close();
+				resolve(address);
+			};
+			socket.once("error", () => done());
+			socket.connect(9, host, () => done(socket.address().address));
+		});
 	}
 }

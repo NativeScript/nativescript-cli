@@ -45,6 +45,7 @@ export class DevicesService
 		private $androidDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $windowsDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $linuxDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $xboxDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $staticConfig: Config.IStaticConfig,
 		private $messages: IMessages,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -70,6 +71,7 @@ export class DevicesService
 			this.$iOSMacDeviceDiscovery,
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
+			this.$xboxDeviceDiscovery,
 		];
 	}
 
@@ -333,6 +335,7 @@ export class DevicesService
 			this.$iOSMacDeviceDiscovery,
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
+			this.$xboxDeviceDiscovery,
 		].forEach(this.attachToDeviceDiscoveryEvents.bind(this));
 	}
 
@@ -1148,8 +1151,8 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
-		// The local Windows or Linux machine is the only target on those
-		// platforms: there is no emulator to start, only the device to discover.
+		// Windows, Linux and Xbox have no emulator to start, only the local
+		// machine or the paired consoles to discover.
 		if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			await this.$windowsDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
@@ -1158,6 +1161,12 @@ export class DevicesService
 		}
 		if (this.$mobileHelper.isLinuxPlatform(platform)) {
 			await this.$linuxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isXboxPlatform(platform)) {
+			await this.$xboxDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
 			);
 			return;

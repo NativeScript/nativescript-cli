@@ -38,6 +38,7 @@ class ProjectChangesServiceTest extends BaseServiceTest {
 		this.injector.register("iOSProjectService", {});
 		this.injector.register("windowsProjectService", {});
 		this.injector.register("linuxProjectService", {});
+		this.injector.register("xboxProjectService", {});
 		this.injector.register("fs", FileSystem);
 		this.injector.register(
 			"devicePlatformsConstants",

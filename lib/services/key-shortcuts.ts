@@ -336,7 +336,10 @@ export function watcherShortcut(): KeyShortcut<NsKeyContext> {
 }
 
 /** The platforms with an `open|<platform>` command. */
-type IdePlatformName = Exclude<DevicePlatformName, "Windows" | "Linux">;
+type IdePlatformName = Exclude<
+	DevicePlatformName,
+	"Windows" | "Linux" | "Xbox"
+>;
 
 const IDE_SHORTCUTS: {
 	[K in IdePlatformName]: { key: string; description: string };
