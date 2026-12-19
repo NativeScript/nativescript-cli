@@ -269,6 +269,7 @@ describe("DevServerOriginService", () => {
 				platform.toLowerCase() === "android",
 			isWindowsPlatform: (platform: string) =>
 				platform.toLowerCase() === "windows",
+			isLinuxPlatform: (platform: string) => platform.toLowerCase() === "linux",
 		});
 		injector.register("viteHmrPortService", {
 			getPort: async (platform: string) =>
@@ -305,17 +306,19 @@ describe("DevServerOriginService", () => {
 		}
 	});
 
-	it("gives a Windows app the loopback without a warning", async () => {
-		tunnelAddresses["local"] = "fd00::2";
+	for (const platform of ["Windows", "Linux"]) {
+		it(`gives a ${platform} app the loopback without a warning`, async () => {
+			tunnelAddresses["local"] = "fd00::2";
 
-		assert.equal(
-			await service.chooseOrigin(device("local", "Windows")),
-			"http://127.0.0.1:5173",
-		);
-		interfaces = {};
-		await service.chooseOrigin(device("local", "Windows"));
-		assert.deepEqual(warnings, []);
-	});
+			assert.equal(
+				await service.chooseOrigin(device("local", platform)),
+				"http://127.0.0.1:5173",
+			);
+			interfaces = {};
+			await service.chooseOrigin(device("local", platform));
+			assert.deepEqual(warnings, []);
+		});
+	}
 
 	it("reads NS_HMR_PREFER_LAN_HOST from the environment", async () => {
 		process.env.NS_HMR_PREFER_LAN_HOST = "1";

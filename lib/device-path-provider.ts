@@ -57,12 +57,13 @@ export class DevicePathProvider implements IDevicePathProvider {
 				projectRoot = path.join(projectRoot, syncFolderName);
 			}
 		} else if (
-			this.$mobileHelper.isWindowsPlatform(device.deviceInfo.platform)
+			this.$mobileHelper.isWindowsPlatform(device.deviceInfo.platform) ||
+			this.$mobileHelper.isLinuxPlatform(device.deviceInfo.platform)
 		) {
 			const projectData = options.projectData;
 			if (!projectData) {
 				this.$errors.fail(
-					"Unable to get the application path on the Windows device without the project data.",
+					"Unable to get the application path on the local device without the project data.",
 				);
 			}
 			const platformData = this.$platformsDataService.getPlatformData(
