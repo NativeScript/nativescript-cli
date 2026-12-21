@@ -77,6 +77,7 @@ injector.require("iOSExtensionsService", "./services/ios-extensions-service");
 injector.require("iOSWatchAppService", "./services/ios-watch-app-service");
 injector.require("iOSProjectService", "./services/ios-project-service");
 injector.require("windowsProjectService", "./services/windows-project-service");
+injector.require("linuxProjectService", "./services/linux-project-service");
 injector.require("iOSProvisionService", "./services/ios-provision-service");
 injector.require("xcconfigService", "./services/xcconfig-service");
 injector.require("iOSSigningService", "./services/ios/ios-signing-service");
@@ -177,6 +178,10 @@ injector.require(
 	"windowsDeviceDebugService",
 	"./services/windows-device-debug-service",
 );
+injector.require(
+	"linuxDeviceDebugService",
+	"./services/linux-device-debug-service",
+);
 
 injector.require(
 	"timelineProfilerService",
@@ -259,6 +264,10 @@ registerBuiltInCommand<typeof import("./commands/run").windowsRunCommand>(
 	"run|windows",
 	() => require("./commands/run").windowsRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").linuxRunCommand>(
+	"run|linux",
+	() => require("./commands/run").linuxRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -305,6 +314,10 @@ registerBuiltInCommand<typeof import("./commands/debug").windowsDebugCommand>(
 	"debug|windows",
 	() => require("./commands/debug").windowsDebugCommand,
 );
+registerBuiltInCommand<typeof import("./commands/debug").linuxDebugCommand>(
+	"debug|linux",
+	() => require("./commands/debug").linuxDebugCommand,
+);
 registerBuiltInCommand<typeof fontsCommandDefinition>(
 	"fonts",
 	() => require("./commands/fonts").fontsCommandDefinition,
@@ -332,6 +345,10 @@ registerBuiltInCommand<typeof import("./commands/build").visionBuildCommand>(
 registerBuiltInCommand<typeof import("./commands/build").windowsBuildCommand>(
 	"build|windows",
 	() => require("./commands/build").windowsBuildCommand,
+);
+registerBuiltInCommand<typeof import("./commands/build").linuxBuildCommand>(
+	"build|linux",
+	() => require("./commands/build").linuxBuildCommand,
 );
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
@@ -582,6 +599,10 @@ injector.require(
 injector.require(
 	"windowsLiveSyncService",
 	"./services/livesync/windows-livesync-service",
+);
+injector.require(
+	"linuxLiveSyncService",
+	"./services/livesync/linux-livesync-service",
 );
 injector.require("usbLiveSyncService", "./services/livesync/livesync-service"); // The name is used in https://github.com/NativeScript/nativescript-dev-typescript
 injector.requirePublic("sysInfo", "./sys-info");
