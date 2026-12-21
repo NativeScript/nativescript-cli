@@ -918,7 +918,6 @@ export class WindowsProjectService
 		// platforms/windows/<ProjectName>/plugins/<plugin>/ and generate
 		// Plugins.props / Plugins.targets that the template csproj imports.
 		const projectData = _projectData;
-		const pluginsService: any = injector.resolve("pluginsService");
 		const platformData = this.getPlatformData(projectData);
 		const appProjectDir = path.join(
 			platformData.projectRoot,
@@ -1063,55 +1062,74 @@ export class WindowsProjectService
 			this.$logger.warn(`Source protection check failed: ${err}`);
 		}
 
-		const pluginsDir = path.join(appProjectDir, "plugins");
-
-		// Ensure plugins directory exists inside the platform app folder (where csproj expects it)
-		if (!this.$fs.exists(pluginsDir)) {
-			this.$fs.ensureDirectoryExists(pluginsDir);
-		}
-
-		// Every production plugin, including plugins that only other plugins depend on (e.g.
-		// @nativescript/font-manager under @nativescript/canvas), the same set node-modules-builder
-		// stages. A plugin nested at several versions is staged once.
-		const installedPlugins: IPluginData[] = _.uniqBy(
-			pluginsService.getAllProductionPlugins(
-				projectData,
-				platformData.platformNameLowerCase,
-			),
-			(p: IPluginData) => p.name,
-		);
-		const manifest: any = {};
-		const stagedPlugins: Array<{ name: string }> = [];
-
+		const installedPlugins = this.getWindowsPlugins(projectData);
+		const staged: IPluginData[] = [];
 		for (const pluginData of installedPlugins) {
 			try {
 				await this.preparePluginNativeCode(pluginData, projectData);
-				stagedPlugins.push({ name: pluginData.name });
-				const stagedPath = path.join(pluginsDir, pluginData.name);
-				const collect = (root: string) => {
-					const out: string[] = [];
-					if (!this.$fs.exists(root)) return out;
-					const walk = (dir: string) => {
-						for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-							const full = path.join(dir, e.name);
-							if (e.isDirectory()) walk(full);
-							else
-								out.push(path.relative(root, full).split(path.sep).join("\\"));
-						}
-					};
-					walk(root);
-					return out;
-				};
-				const stagedFiles = collect(stagedPath);
-				manifest[pluginData.name] = {
-					stagedFiles,
-					package: pluginData.nativescript || null,
-				};
+				staged.push(pluginData);
 			} catch (err) {
 				this.$logger.warn(
 					`Failed to stage native files for plugin ${pluginData.name}: ${err}`,
 				);
 			}
+		}
+		this.writePluginImports(projectData, installedPlugins, staged);
+	}
+
+	/**
+	 * Every production plugin, including plugins that only other plugins depend on (e.g.
+	 * @nativescript/font-manager under @nativescript/canvas), the same set node-modules-builder
+	 * stages. A plugin nested at several versions is staged once.
+	 */
+	private getWindowsPlugins(projectData: IProjectData): IPluginData[] {
+		const pluginsService: any = injector.resolve("pluginsService");
+		return _.uniqBy(
+			pluginsService.getAllProductionPlugins(
+				projectData,
+				this.getPlatformData(projectData).platformNameLowerCase,
+			),
+			(p: IPluginData) => p.name,
+		);
+	}
+
+	/**
+	 * Removes the staged files of uninstalled plugins and writes Plugins.props, Plugins.targets
+	 * and installed.json for `staged`.
+	 */
+	private writePluginImports(
+		projectData: IProjectData,
+		installedPlugins: IPluginData[],
+		staged: IPluginData[],
+	): void {
+		const pluginsDir = path.join(
+			this.getPlatformData(projectData).projectRoot,
+			projectData.projectName,
+			"plugins",
+		);
+		if (!this.$fs.exists(pluginsDir)) {
+			this.$fs.ensureDirectoryExists(pluginsDir);
+		}
+
+		const manifest: any = {};
+		const collect = (root: string) => {
+			const out: string[] = [];
+			if (!this.$fs.exists(root)) return out;
+			const walk = (dir: string) => {
+				for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+					const full = path.join(dir, e.name);
+					if (e.isDirectory()) walk(full);
+					else out.push(path.relative(root, full).split(path.sep).join("\\"));
+				}
+			};
+			walk(root);
+			return out;
+		};
+		for (const pluginData of staged) {
+			manifest[pluginData.name] = {
+				stagedFiles: collect(path.join(pluginsDir, pluginData.name)),
+				package: pluginData.nativescript || null,
+			};
 		}
 
 		// Drop the staged files of plugins that are no longer installed (their C# sources would
@@ -1136,9 +1154,7 @@ export class WindowsProjectService
 			}
 		}
 
-		// Write aggregate imports that the project csproj imports via "plugins\Plugins.props"
-		const aggregatePropsPath = path.join(pluginsDir, "Plugins.props");
-		const aggregateTargetsPath = path.join(pluginsDir, "Plugins.targets");
+		// The project csproj imports these via "plugins\Plugins.props" and "Plugins.targets".
 		const propsLines: string[] = [
 			'<?xml version="1.0" encoding="utf-8"?>',
 			"<Project>",
@@ -1147,7 +1163,7 @@ export class WindowsProjectService
 			'<?xml version="1.0" encoding="utf-8"?>',
 			"<Project>",
 		];
-		for (const p of stagedPlugins) {
+		for (const p of staged) {
 			const pluginRelDir = p.name.split("/").join("\\");
 			const importPathProps = `$(MSBuildThisFileDirectory)${pluginRelDir}\\plugin.props`;
 			const importPathTargets = `$(MSBuildThisFileDirectory)${pluginRelDir}\\plugin.targets`;
@@ -1160,12 +1176,15 @@ export class WindowsProjectService
 		}
 		propsLines.push("</Project>");
 		targetsLines.push("</Project>");
-		this.$fs.writeFile(aggregatePropsPath, propsLines.join("\n"));
-		this.$fs.writeFile(aggregateTargetsPath, targetsLines.join("\n"));
-
-		// Write installed.json for incremental/uninstall support
-		const installedJsonPath = path.join(pluginsDir, "installed.json");
-		this.$fs.writeJson(installedJsonPath, manifest);
+		this.$fs.writeFile(
+			path.join(pluginsDir, "Plugins.props"),
+			propsLines.join("\n"),
+		);
+		this.$fs.writeFile(
+			path.join(pluginsDir, "Plugins.targets"),
+			targetsLines.join("\n"),
+		);
+		this.$fs.writeJson(path.join(pluginsDir, "installed.json"), manifest);
 	}
 
 	public async checkForChanges(
@@ -1763,10 +1782,14 @@ export class WindowsProjectService
 	}
 
 	public async handleNativeDependenciesChange(
-		_projectData: IProjectData,
+		projectData: IProjectData,
 		_opts: IRelease,
 	): Promise<void> {
-		// no-op for Windows
+		// Plugins added or removed since the last full prepare were staged (or not) by
+		// node-modules-builder; prepareProject doesn't run for that change, so rewrite the
+		// imports here or a new plugin's props and targets never reach the build.
+		const installedPlugins = this.getWindowsPlugins(projectData);
+		this.writePluginImports(projectData, installedPlugins, installedPlugins);
 	}
 
 	public async cleanDeviceTempFolder(

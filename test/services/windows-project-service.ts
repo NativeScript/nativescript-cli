@@ -268,6 +268,58 @@ describe("WindowsProjectService native sources", () => {
 			assert.hasAllKeys(installed, ["@acme/canvas", "@acme/fonts"]);
 		});
 	});
+
+	describe("handleNativeDependenciesChange", () => {
+		it("imports a plugin added after the last full prepare", async () => {
+			const first = plugin("@acme/first", { "plugin.props": "<Project />" });
+			injector.register("pluginsService", {
+				getAllProductionPlugins: () => [first],
+			});
+			await service.prepareProject(projectData, {});
+
+			const added = plugin("@acme/added", { "plugin.targets": "<Project />" });
+			injector.register("pluginsService", {
+				getAllProductionPlugins: () => [first, added],
+			});
+			await service.preparePluginNativeCode(added, projectData);
+			await service.handleNativeDependenciesChange(projectData, <any>{});
+
+			const plugins = path.join(appProjectDir, "plugins");
+			const targets = fs.readFileSync(
+				path.join(plugins, "Plugins.targets"),
+				"utf8",
+			);
+			assert.include(targets, "@acme\\added\\plugin.targets");
+			assert.include(targets, "@acme\\first\\plugin.targets");
+			const installed = JSON.parse(
+				fs.readFileSync(path.join(plugins, "installed.json"), "utf8"),
+			);
+			assert.hasAllKeys(installed, ["@acme/first", "@acme/added"]);
+		});
+
+		it("drops a removed plugin's staged files and import", async () => {
+			const kept = plugin("@acme/kept", { "plugin.props": "<Project />" });
+			const gone = plugin("@acme/gone", { "plugin.props": "<Project />" });
+			injector.register("pluginsService", {
+				getAllProductionPlugins: () => [kept, gone],
+			});
+			await service.prepareProject(projectData, {});
+
+			injector.register("pluginsService", {
+				getAllProductionPlugins: () => [kept],
+			});
+			await service.handleNativeDependenciesChange(projectData, <any>{});
+
+			const plugins = path.join(appProjectDir, "plugins");
+			assert.isFalse(fs.existsSync(path.join(plugins, "@acme", "gone")));
+			const props = fs.readFileSync(
+				path.join(plugins, "Plugins.props"),
+				"utf8",
+			);
+			assert.notInclude(props, "@acme\\gone");
+			assert.include(props, "@acme\\kept\\plugin.props");
+		});
+	});
 });
 
 describe("Windows phone identity", () => {
