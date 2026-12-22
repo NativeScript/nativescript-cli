@@ -1,3 +1,5 @@
+import type { ChildProcess } from "child_process";
+import { constants } from "os";
 import * as path from "path";
 import { Parser } from "yargs/helpers";
 import {
@@ -151,15 +153,23 @@ export class LiveCommand extends Command({
 		// to the child too, so wait for it to stop (a desktop host shuts down)
 		// instead of returning to the prompt while it still runs. `process.on`
 		// is overridden for SIGINT; prependListener isn't.
-		const ignore = () => {};
-		process.prependListener("SIGINT", ignore);
+		// Without a terminal the signal may have been sent to this process alone,
+		// so pass it on. With one, a second SIGINT could cut the shutdown short.
+		let child: ChildProcess | undefined;
+		const onSigint = () => {
+			if (!process.stdin.isTTY) {
+				child?.kill("SIGINT");
+			}
+		};
+		process.prependListener("SIGINT", onSigint);
 		let exit: { code: number | null; signal: NodeJS.Signals | null };
 		try {
 			exit = await new Promise((resolve, reject) => {
-				const child = this.$childProcess.spawn(
+				child = this.$childProcess.spawn(
 					command,
 					[...prefix, "--yes", `${LIVE_CLI_PACKAGE}@latest`, ...args],
-					{ stdio: "inherit", cwd },
+					// The forwarded flags can hold a token.
+					{ stdio: "inherit", cwd, hideArgsInTrace: true },
 				);
 				child.on("error", reject);
 				child.on(
@@ -170,17 +180,19 @@ export class LiveCommand extends Command({
 			});
 		} catch (err) {
 			this.context.fail(
-				// Only the command word: the flags can hold a token, and this message
-				// can end up in logs and error reports.
-				`Couldn't run npx: ${err.message}. Run \`npx ${LIVE_CLI_PACKAGE}@latest ${args[0]}\` with the same options instead.`,
+				// No forwarded arguments: they can hold a token, and this message can
+				// end up in logs and error reports.
+				`Couldn't run npx: ${err.message}. Check that npm is installed and on your PATH.`,
 				{ help: false },
 			);
 		} finally {
-			process.removeListener("SIGINT", ignore);
+			process.removeListener("SIGINT", onSigint);
 		}
-		// A child stopped by a signal was stopped on purpose. The live CLI has
+		// Ctrl+C is a clean stop; any other signal cut the live CLI short. It has
 		// printed its own error for a non-zero exit, so only the code is passed on.
-		if (!exit.signal && exit.code) {
+		if (exit.signal && exit.signal !== "SIGINT") {
+			process.exitCode = 128 + constants.signals[exit.signal];
+		} else if (exit.code) {
 			process.exitCode = exit.code;
 		}
 	}

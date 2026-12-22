@@ -15,6 +15,7 @@ interface Spawned {
 	command: string;
 	args: string[];
 	cwd: string;
+	hideArgsInTrace: boolean;
 }
 
 interface Exit {
@@ -25,21 +26,37 @@ interface Exit {
 
 function createTestInjector(
 	exit: Exit,
-	opts: { path?: string; pathExists?: boolean; existing?: string[] } = {},
+	opts: {
+		path?: string;
+		pathExists?: boolean;
+		existing?: string[];
+		whileRunning?: () => void;
+	} = {},
 ) {
 	const spawned: Spawned[] = [];
 	const sigintListeners: number[] = [];
+	const killed: string[] = [];
 	const testInjector = new Yok();
 	testInjector.register("childProcess", {
-		spawn: (command: string, args: string[], options: { cwd: string }) => {
-			spawned.push({ command, args, cwd: options.cwd });
+		spawn: (
+			command: string,
+			args: string[],
+			options: { cwd: string; hideArgsInTrace: boolean },
+		) => {
+			const { cwd, hideArgsInTrace } = options;
+			spawned.push({ command, args, cwd, hideArgsInTrace });
 			sigintListeners.push(process.listenerCount("SIGINT"));
-			const child = new EventEmitter();
-			setImmediate(() =>
-				exit.error
-					? child.emit("error", new Error(exit.error))
-					: child.emit("close", exit.code, exit.signal ?? null),
-			);
+			const child = Object.assign(new EventEmitter(), {
+				kill: (signal: string) => killed.push(signal),
+			});
+			setImmediate(() => {
+				opts.whileRunning?.();
+				if (exit.error) {
+					child.emit("error", new Error(exit.error));
+				} else {
+					child.emit("close", exit.code, exit.signal ?? null);
+				}
+			});
 			return child;
 		},
 	});
@@ -61,13 +78,17 @@ function createTestInjector(
 		options: { path: { type: "string", alias: "p" } },
 	});
 	runInInjectionContext(testInjector, () => registerCommand(LiveCommand));
-	return { testInjector, spawned, sigintListeners };
+	return { testInjector, spawned, sigintListeners, killed };
 }
 
 async function runLive(
 	argv: string[],
 	exit: Exit,
-	opts: { path?: string; existing?: string[] } = {},
+	opts: {
+		path?: string;
+		existing?: string[];
+		whileRunning?: () => void;
+	} = {},
 ) {
 	process.argv = ["node", "ns", ...argv];
 	const injected = createTestInjector(exit, opts);
@@ -95,6 +116,7 @@ describe("live command", () => {
 				command: process.platform === "win32" ? "npx.cmd" : "npx",
 				args: [...npxPrefix, "live", "--desktop", "--new"],
 				cwd: process.cwd(),
+				hideArgsInTrace: true,
 			},
 		]);
 		assert.isUndefined(process.exitCode);
@@ -120,13 +142,53 @@ describe("live command", () => {
 		assert.equal(process.exitCode, 3);
 	});
 
-	it("treats a child stopped by a signal as a clean stop", async () => {
+	it("treats a child stopped by SIGINT as a clean stop", async () => {
 		await runLive(["live", "--desktop"], { code: null, signal: "SIGINT" });
 
 		assert.isUndefined(process.exitCode);
 	});
 
-	it("ignores SIGINT only while the live CLI runs", async () => {
+	it("fails when another signal stops the live CLI", async () => {
+		await runLive(["live", "--desktop"], { code: null, signal: "SIGTERM" });
+
+		assert.equal(process.exitCode, 143);
+	});
+
+	for (const { isTTY, kills } of [
+		{ isTTY: true, kills: [] as string[] },
+		{ isTTY: undefined, kills: ["SIGINT"] },
+	]) {
+		it(`${isTTY ? "leaves SIGINT to the terminal" : "passes SIGINT on without a terminal"}`, async () => {
+			const original = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+			Object.defineProperty(process.stdin, "isTTY", {
+				value: isTTY,
+				configurable: true,
+			});
+			const before = process.listeners("SIGINT");
+			try {
+				const { killed } = await runLive(
+					["live"],
+					{ code: 0 },
+					{
+						whileRunning: () =>
+							process
+								.listeners("SIGINT")
+								.filter((listener) => !before.includes(listener))
+								.forEach((listener) => listener("SIGINT")),
+					},
+				);
+				assert.deepEqual(killed, kills);
+			} finally {
+				if (original) {
+					Object.defineProperty(process.stdin, "isTTY", original);
+				} else {
+					delete (process.stdin as { isTTY?: boolean }).isTTY;
+				}
+			}
+		});
+	}
+
+	it("handles SIGINT only while the live CLI runs", async () => {
 		const before = process.listenerCount("SIGINT");
 		const { sigintListeners } = await runLive(["live", "--desktop"], {
 			code: 0,
@@ -169,10 +231,10 @@ describe("live command", () => {
 		assert.deepEqual(spawned, []);
 	});
 
-	it("leaves the forwarded flags out of the error when npx can't start", async () => {
+	it("leaves the forwarded arguments out of the error when npx can't start", async () => {
 		let error: Error | undefined;
 		try {
-			await runLive(["live", "--token", "secret"], {
+			await runLive(["live", "secret", "--token", "secret"], {
 				code: null,
 				error: "spawn npx ENOENT",
 			});
@@ -182,7 +244,7 @@ describe("live command", () => {
 
 		assert.equal(
 			error?.message,
-			"Couldn't run npx: spawn npx ENOENT. Run `npx @nativescript/edge-cli@latest live` with the same options instead.",
+			"Couldn't run npx: spawn npx ENOENT. Check that npm is installed and on your PATH.",
 		);
 	});
 
