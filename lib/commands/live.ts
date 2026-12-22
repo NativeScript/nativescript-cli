@@ -99,8 +99,9 @@ export function npxCommand(
 	pathEnv = "",
 ): string[] {
 	const paths = platform === "win32" ? path.win32 : path.posix;
+	// Absolute, since a PATH entry can be relative and npx runs in the --path folder.
 	const npxCli = (dir: string) =>
-		paths.join(dir, "node_modules", "npm", "bin", "npx-cli.js");
+		paths.resolve(dir, "node_modules", "npm", "bin", "npx-cli.js");
 	const dirs = [paths.dirname(execPath)];
 	if (platform === "win32") {
 		dirs.push(

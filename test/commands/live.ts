@@ -308,4 +308,20 @@ describe("npxCommand", () => {
 			["C:\\volta\\node.exe", existing[1]],
 		);
 	});
+
+	it("returns an absolute npx-cli.js for a relative PATH entry", () => {
+		const cli = path.win32.resolve(
+			"tools\\npm\\node_modules\\npm\\bin\\npx-cli.js",
+		);
+		const existing = ["tools\\npm\\npx.cmd", cli];
+		assert.deepEqual(
+			npxCommand(
+				"C:\\volta\\node.exe",
+				"win32",
+				(file) => existing.includes(file),
+				"tools\\npm",
+			),
+			["C:\\volta\\node.exe", cli],
+		);
+	});
 });
