@@ -81,6 +81,7 @@ export class ProjectData implements IProjectData {
 		this.projectIdentifiers.ios = identifier;
 		this.projectIdentifiers.android = identifier;
 		this.projectIdentifiers.visionos = identifier;
+		this.projectIdentifiers.tvos = identifier;
 	}
 
 	public projectName: string;
@@ -103,6 +104,7 @@ export class ProjectData implements IProjectData {
 	public bundlerConfigPath: string;
 	public bundler: BundlerType;
 	public initialized: boolean;
+	private invocation: string;
 
 	constructor(
 		private $fs: IFileSystem,
@@ -121,8 +123,14 @@ export class ProjectData implements IProjectData {
 	}
 
 	public initializeProjectData(projectDir?: string): void {
+		// The project can be read before the running command and its options are
+		// known, and a config callback may return something else for them.
+		const invocation = this.getInvocation();
 		if (this.initialized) {
-			return;
+			if (this.invocation === invocation) {
+				return;
+			}
+			projectDir = this.projectDir;
 		}
 		projectDir = projectDir || this.$projectHelper.projectDir;
 
@@ -135,12 +143,18 @@ export class ProjectData implements IProjectData {
 
 				this.initializeProjectDataFromContent(packageJsonContent, projectDir);
 				this.initialized = true;
+				this.invocation = invocation;
 			}
 
 			return;
 		}
 
 		this.errorInvalidProject(projectDir);
+	}
+
+	private getInvocation(): string {
+		const { projectDir, ...invocation } = this.projectConfig.getConfigEnv();
+		return JSON.stringify(invocation);
 	}
 
 	public initializeProjectDataFromContent(
@@ -348,18 +362,18 @@ export class ProjectData implements IProjectData {
 		return path.resolve(projectDir, pathToResolve);
 	}
 
-	@cache()
 	private initializeProjectIdentifiers(
 		config: INsConfig,
 	): Mobile.IProjectIdentifier {
 		this.$logger.trace(`Initializing project identifiers. Config: `, config);
 
 		if (!config) {
-			this.$logger.error("Unable to determine app id.");
+			this.logMissingAppId();
 			return {
 				ios: "",
 				android: "",
 				visionos: "",
+				tvos: "",
 			};
 		}
 
@@ -367,6 +381,7 @@ export class ProjectData implements IProjectData {
 			ios: config.id,
 			android: config.id,
 			visionos: config.id,
+			tvos: config.id,
 		};
 
 		if (config.ios && config.ios.id) {
@@ -377,6 +392,9 @@ export class ProjectData implements IProjectData {
 		}
 		if (config.visionos && config.visionos.id) {
 			identifier.visionos = config.visionos.id;
+		}
+		if (config.tvos && config.tvos.id) {
+			identifier.tvos = config.tvos.id;
 		}
 
 		return identifier;
@@ -405,6 +423,11 @@ export class ProjectData implements IProjectData {
 		});
 
 		return detectedProjectType;
+	}
+
+	@cache()
+	private logMissingAppId(): void {
+		this.$logger.error("Unable to determine app id.");
 	}
 
 	@cache()

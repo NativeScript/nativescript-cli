@@ -29,11 +29,23 @@ import org.junit.jupiter.params.provider.MethodSource;
  * include.gradle appended, as the CLI does, compiling a class that uses one from core's aar.
  */
 class PluginBuildTest {
-    // The Android Gradle Plugin version decides which Gradle versions can run this build.
-    private static final String ANDROID_GRADLE_PLUGIN = "8.12.1";
-    private static final String GRADLE = "8.14.3";
     private static final String COMPILE_TASK = ":compileReleaseJavaWithJavac";
     private static final String SAMPLE_AAR_NAME = "gradle_api_sample";
+
+    /** The versions the installed runtime asks for: the CLI's template builds with whichever they are. */
+    enum Toolchain {
+        AGP_8("8.12.1", "8.14.3"),
+        /** Compiles Kotlin without the kotlin-android plugin. */
+        AGP_9("9.4.1", "9.6.0");
+
+        final String androidGradlePlugin;
+        final String gradle;
+
+        Toolchain(String androidGradlePlugin, String gradle) {
+            this.androidGradlePlugin = androidGradlePlugin;
+            this.gradle = gradle;
+        }
+    }
 
     enum Template {
         /**
@@ -85,14 +97,16 @@ class PluginBuildTest {
 
     static Stream<Arguments> cases() {
         return Stream.of(
-                Arguments.of(Template.CLI_9_1, Layout.NODE_MODULES),
-                Arguments.of(Template.CURRENT, Layout.NODE_MODULES),
-                Arguments.of(Template.CURRENT, Layout.PLATFORMS));
+                Arguments.of(Template.CLI_9_1, Layout.NODE_MODULES, Toolchain.AGP_8),
+                Arguments.of(Template.CURRENT, Layout.NODE_MODULES, Toolchain.AGP_8),
+                Arguments.of(Template.CURRENT, Layout.PLATFORMS, Toolchain.AGP_8),
+                Arguments.of(Template.CURRENT, Layout.NODE_MODULES, Toolchain.AGP_9),
+                Arguments.of(Template.CURRENT, Layout.PLATFORMS, Toolchain.AGP_9));
     }
 
-    @ParameterizedTest(name = "{0} template, plugins in {1}")
+    @ParameterizedTest(name = "{0} template, plugins in {1}, {2}")
     @MethodSource("cases")
-    void compilesThePluginAgainstCore(Template template, Layout layout) throws Exception {
+    void compilesThePluginAgainstCore(Template template, Layout layout, Toolchain toolchain) throws Exception {
         Path project = tempDir.toRealPath().resolve("project");
         Path platformsAndroid = project.resolve("platforms/android");
         Path core = Fixtures.installCore(project);
@@ -124,7 +138,7 @@ class PluginBuildTest {
             String text = Fixtures.read(template.dir().resolve(name))
                     .replace("{{pluginName}}", Fixtures.SAMPLE_NAME)
                     .replace("{{pluginNamespace}}", "org.nativescript.gradle_api_sample")
-                    .replace("{{runtimeAndroidPluginVersion}}", ANDROID_GRADLE_PLUGIN);
+                    .replace("{{runtimeAndroidPluginVersion}}", toolchain.androidGradlePlugin);
             assertFalse(text.contains("{{"), "unknown placeholder left in " + name);
             Fixtures.write(pluginDir.resolve(name), text);
         }
@@ -137,6 +151,14 @@ class PluginBuildTest {
                 "",
                 "public final class UsesCore {",
                 "    public static Class<?> coreClass() { return " + Fixtures.CORE_CLASS + ".class; }",
+                "    public static String kotlin() { return new KotlinClass().hello(); }",
+                "}",
+                ""));
+        Fixtures.write(pluginDir.resolve("src/main/java/org/nativescript/gradle_api_sample/KotlinClass.kt"), String.join("\n",
+                "package org.nativescript.gradle_api_sample",
+                "",
+                "class KotlinClass {",
+                "    fun hello(): String = \"hello\"",
                 "}",
                 ""));
 
@@ -172,7 +194,7 @@ class PluginBuildTest {
         environment.remove("USER_PROJECT_ROOT");
         environment.remove("USER_PROJECT_PLATFORMS_ANDROID");
         GradleRunner runner = GradleRunner.create()
-                .withGradleVersion(GRADLE)
+                .withGradleVersion(toolchain.gradle)
                 .withProjectDir(pluginDir.toFile())
                 .withArguments(arguments)
                 .withEnvironment(environment)

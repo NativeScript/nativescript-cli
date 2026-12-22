@@ -8,6 +8,10 @@ const ns = require("nativescript");
 ```
 
 # Contents
+* [Project config](#project-config)
+	* [defineConfig](#defineconfig)
+	* [mergeConfig](#mergeconfig)
+	* [loadConfig](#loadconfig)
 * [projectService](#projectservice)
 	* [createProject](#createproject)
 	* [isValidNativeScriptProject](#isvalidnativescriptproject)
@@ -82,6 +86,69 @@ const ns = require("nativescript");
 		* [cli-appender](#cli-appender)
 	* [custom layouts](#custom-layouts)
 
+
+## Project config
+
+`defineConfig`, `mergeConfig` and `loadConfig` are named exports, typed for TypeScript and available to ESM `import` as well as `require`. They do not need a project or the CLI's services.
+
+### defineConfig
+Types `nativescript.config.ts`. Takes the config, or a function that returns it for the current invocation. The function receives a `ConfigEnv`:
+
+* `command` — the `ns` command being run, words separated by spaces (`"run"`, `"config set"`); undefined outside a command.
+* `platform` — the target platform in lower case. Undefined when the invocation doesn't target a single platform (`ns run` with no platform, `ns clean`, `ns config` without `--platform`). It is always set when the CLI prepares a platform and in the bundler process, which is where `runtimeOptions` is read; other keys should not depend on it.
+* `release` — true for `--release`.
+* `test` — true when the app is built to run its unit tests: `ns test`, or `--env.unitTesting`.
+* `env` — the `--env.*` values.
+* `projectDir` — absolute path of the project.
+
+The function must return synchronously.
+
+The config is typed with the CLI's `NativeScriptConfig`. It and its parts (`RuntimeOptions`, `IOSConfig`, `AndroidConfig`, `CLIConfig`, ...) are interfaces, so a plugin or runtime declares the keys it reads:
+
+```TypeScript
+declare module 'nativescript' {
+	interface NativeScriptConfig {
+		myPlugin?: { apiKey?: string };
+	}
+	interface RuntimeOptions {
+		myRuntimeFlag?: boolean;
+	}
+}
+```
+
+```TypeScript
+import { defineConfig, mergeConfig } from 'nativescript';
+import { pluginConfig } from 'some-plugin/config';
+
+export default defineConfig((env) =>
+	mergeConfig({ id: 'org.nativescript.app', appPath: 'src' }, pluginConfig(env)),
+);
+```
+
+### mergeConfig
+Deep-merges two configs into a new object: objects merge key by key, arrays are concatenated, other values in the second argument replace those in the first, and `null`/`undefined` in the second are ignored. It takes objects only; call a config function with its `env` first.
+
+A config made to be merged into others adds native packages with the function form of `nativeDependencies`, which receives the packages selected so far. A list would replace the app's `package.json` `dependencies` when the app doesn't set the key:
+
+```TypeScript
+export const pluginConfig = () => ({
+	nativeDependencies: (dependencies) => [...dependencies, '@scope/native-part'],
+});
+```
+
+### loadConfig
+Reads a project's `nativescript.config.(ts|js)` the way the CLI does, calling a `defineConfig` function. Tools that need the config use it instead of evaluating the file themselves.
+
+```TypeScript
+loadConfig(options?: { projectDir?: string; configFile?: string; env?: Partial<ConfigEnv> }): NativeScriptConfig | undefined
+```
+
+`env` fields that are not given come from the `ns` invocation that started the process (the CLI hands it to the bundler through `NATIVESCRIPT_CONFIG_ENV`); with neither, `command` is undefined and `release` is false.
+
+```JavaScript
+const { loadConfig } = require("nativescript");
+const config = loadConfig({ projectDir, env: { platform: "android" } });
+```
 
 ## Module projectService
 

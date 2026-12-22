@@ -1,6 +1,12 @@
 interface ICommandsService {
 	currentCommandData: ICommandData;
 	/**
+	 * The command the process was started for. Unlike `currentCommandData`, it
+	 * stays set after the command returns, when `ns run` is watching for
+	 * changes, and while that command or a key shortcut runs others in process.
+	 */
+	readonly invokedCommandData?: ICommandData;
+	/**
 	 * Whether the command running right now was dispatched by
 	 * runCommand rather than by the command line — what tells a
 	 * command that it is borrowing a host process instead of owning one.

@@ -43,6 +43,8 @@ import {
 	resolvePackageJSONPath,
 } from "../../helpers/package-path-helper";
 import { commandShortcutsOwnTerminal } from "../key-shortcuts";
+import { isCIEnvironment } from "../../common/helpers";
+import { CONFIG_ENV_VARIABLE } from "../../nativescript-config";
 
 // todo: move out of here
 interface IBundlerMessage<T = any> {
@@ -85,6 +87,63 @@ function isViteBuildMessage(message: unknown): message is IBundlerEmitMessage {
 	);
 }
 
+/**
+ * IPC message `vite build --watch` (`@nativescript/vite`) sends when a watch
+ * build fails. The watcher stays alive and sends no `emittedFiles` for that
+ * build.
+ */
+const VITE_BUILD_ERROR_MESSAGE_TYPE = "nativescript:build-error";
+
+/**
+ * IPC message a bundler sends to copy files from its output directory to the
+ * devices without refreshing or restarting the app: for files the running app
+ * doesn't load, which it reads on a later launch.
+ */
+const BUNDLER_SYNC_FILES_MESSAGE_TYPE = "nativescript:sync-files";
+
+interface IBundlerSyncFilesMessage {
+	type: typeof BUNDLER_SYNC_FILES_MESSAGE_TYPE;
+	/** Output-relative paths. */
+	files: string[];
+	/** Output-relative paths the bundler deleted, to delete from the devices too. */
+	removedFiles?: string[];
+}
+
+function isBundlerSyncFilesMessage(
+	message: unknown,
+): message is IBundlerSyncFilesMessage {
+	return (
+		!!message &&
+		typeof message === "object" &&
+		(message as { type?: unknown }).type === BUNDLER_SYNC_FILES_MESSAGE_TYPE &&
+		Array.isArray((message as { files?: unknown }).files)
+	);
+}
+
+/** Whether `file`, relative to `directory`, names something inside it. */
+function isInsideDirectory(directory: string, file: string): boolean {
+	return path.resolve(directory, file).startsWith(directory + path.sep);
+}
+
+/** How long the first `vite build --watch` build runs before the CLI says it is still waiting. */
+const VITE_FIRST_BUILD_NOTICE_MS = 60_000;
+
+interface IViteBuildErrorMessage {
+	type: typeof VITE_BUILD_ERROR_MESSAGE_TYPE;
+	buildType?: "initial" | "incremental";
+	message?: string;
+}
+
+function isViteBuildErrorMessage(
+	message: unknown,
+): message is IViteBuildErrorMessage {
+	return (
+		!!message &&
+		typeof message === "object" &&
+		(message as { type?: unknown }).type === VITE_BUILD_ERROR_MESSAGE_TYPE
+	);
+}
+
 interface ViteDevServerHooks {
 	singleProcess?: boolean;
 	/** Runs right after the spawn, before any event of the child can arrive. */
@@ -112,6 +171,8 @@ export class BundlerCompilerService
 	/** Restart requests within this window collapse into one restart. */
 	private appRestartDebounceMs = 300;
 	private expectedHashes: IStringDictionary = {};
+	/** By native app directory: files of a sync-files message still to be copied there, with the next one. */
+	private uncopiedSyncFiles = new Map<string, string[]>();
 
 	constructor(
 		private $options: IOptions,
@@ -217,6 +278,17 @@ export class BundlerCompilerService
 				// Handle Vite differently from webpack
 				const isVite = this.getBundler() === "vite";
 
+				let firstBuildNotice: NodeJS.Timeout;
+				if (isVite) {
+					firstBuildNotice = setTimeout(
+						() =>
+							this.$logger.info("Still waiting for the first Vite build..."),
+						VITE_FIRST_BUILD_NOTICE_MS,
+					);
+					firstBuildNotice.unref?.();
+				}
+				const cancelFirstBuildNotice = () => clearTimeout(firstBuildNotice);
+
 				childProcess.stdout.on("data", function (data) {
 					process.stdout.write(data);
 				});
@@ -231,6 +303,17 @@ export class BundlerCompilerService
 				childProcess.on("message", (message: string | IBundlerEmitMessage) => {
 					this.$logger.trace(`Message from ${projectData.bundler}`, message);
 
+					if (isVite && isViteBuildErrorMessage(message)) {
+						cancelFirstBuildNotice();
+						this.handleViteBuildError(
+							message,
+							platformData.platformNameLowerCase,
+							isFirstBundlerWatchCompilation,
+							reject,
+						);
+						return;
+					}
+
 					// Handle Vite messages
 					if (
 						isVite &&
@@ -238,6 +321,7 @@ export class BundlerCompilerService
 						(message as IBundlerEmitMessage).emittedFiles
 					) {
 						message = message as IBundlerEmitMessage;
+						cancelFirstBuildNotice();
 						if (debugLog) {
 							console.log("Received Vite IPC message:", message);
 						}
@@ -379,6 +463,7 @@ export class BundlerCompilerService
 				});
 
 				childProcess.on("error", (err) => {
+					cancelFirstBuildNotice();
 					this.$logger.trace(
 						`Unable to start ${projectData.bundler} process in watch mode. Error is: ${err}`,
 					);
@@ -390,6 +475,7 @@ export class BundlerCompilerService
 				});
 
 				childProcess.on("close", async (arg: any) => {
+					cancelFirstBuildNotice();
 					const exitCode = typeof arg === "number" ? arg : arg && arg.code;
 					this.$logger.trace(
 						`${capitalizeFirstLetter(projectData.bundler)} process exited with code ${exitCode} when we expected it to be long living with watch.`,
@@ -490,12 +576,106 @@ export class BundlerCompilerService
 		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
 	}
 
+	private applySyncFilesMessage(
+		message: IBundlerSyncFilesMessage,
+		platformData: IPlatformData,
+		projectData: IProjectData,
+	): void {
+		const { distOutput, destDir } = this.getViteBuildPaths(
+			platformData,
+			projectData,
+		);
+		const isAppFile = (file: unknown): file is string =>
+			typeof file === "string" && isInsideDirectory(destDir, file);
+		const removedFiles = (
+			Array.isArray(message.removedFiles) ? message.removedFiles : []
+		).filter(isAppFile);
+		const requestedFiles = message.files.filter(isAppFile);
+		if (!requestedFiles.length && !removedFiles.length) {
+			return;
+		}
+		const retriedFiles = (this.uncopiedSyncFiles.get(destDir) ?? []).filter(
+			(file) => !removedFiles.includes(file),
+		);
+		const filesToCopy = [...new Set([...retriedFiles, ...requestedFiles])];
+		this.removeViteFilesFromNative(destDir, removedFiles);
+		const uncopiedFiles = filesToCopy.length
+			? this.copyViteBundleToNative(distOutput, destDir, filesToCopy)
+			: [];
+		this.uncopiedSyncFiles.set(destDir, uncopiedFiles);
+		const files = filesToCopy.filter((file) => !uncopiedFiles.includes(file));
+		if (!files.length && !removedFiles.length) {
+			return;
+		}
+		const toAppPath = (file: string) =>
+			path.join(
+				platformData.appDestinationDirectoryPath,
+				this.$options.hostProjectModuleName,
+				file,
+			);
+		const data: IFilesChangeEventData = {
+			files: files.map(toAppPath),
+			staleFiles: [],
+			removedFiles: removedFiles.map(toAppPath),
+			hasOnlyHotUpdateFiles: true,
+			hasNativeChanges: false,
+			syncOnly: true,
+			hmrData: { hash: "", fallbackFiles: [] },
+			platform: platformData.platformNameLowerCase,
+		};
+		this.emit(BUNDLER_COMPILATION_COMPLETE, data);
+	}
+
+	/**
+	 * `beforeFirstBuild` comes from the CLI rather than the message's
+	 * `buildType`: until a build has succeeded there is no last good build,
+	 * even when the watcher reports a failed rebuild as incremental.
+	 *
+	 * A failed first build fails the run only on CI; elsewhere the watcher
+	 * stays up so the next clean build continues the run.
+	 */
+	private handleViteBuildError(
+		message: IViteBuildErrorMessage,
+		platform: string,
+		beforeFirstBuild: boolean,
+		reject: (error: Error) => void,
+	): void {
+		if (typeof message.message === "string" && message.message.trim()) {
+			this.$logger.error(message.message);
+		}
+
+		if (!beforeFirstBuild) {
+			this.$logger.warn(
+				"The Vite rebuild failed; the app keeps the last good build. Fix the errors and save.",
+			);
+			return;
+		}
+
+		if (isCIEnvironment()) {
+			// Rejects before stopping: the watcher's exit would otherwise reject
+			// first with a bare exit code.
+			reject(
+				new Error(
+					"The Vite build failed, so the app was not built or launched.",
+				),
+			);
+			this.stopBundlerForPlatform(platform).catch((err) =>
+				this.$logger.trace(`Failed to stop the Vite watcher: ${err}`),
+			);
+			return;
+		}
+
+		this.$logger.warn(
+			"The Vite build failed, so the app was not built or launched. Fix the errors and save; the run continues on the next clean build. Changes to .d.ts or tsconfig files may need a restart.",
+		);
+	}
+
 	private removeViteFilesFromNative(destDir: string, files: string[]): void {
 		for (const file of files) {
-			const target = path.resolve(destDir, file);
-			if (!target.startsWith(destDir + path.sep)) {
+			if (!isInsideDirectory(destDir, file)) {
 				continue;
 			}
+			const target = path.resolve(destDir, file);
 			try {
 				if (this.$fs.exists(target)) {
 					this.$fs.deleteFile(target);
@@ -530,6 +710,13 @@ export class BundlerCompilerService
 					this.bundlerProcesses[platform] = spawned;
 				},
 				onMessage: (message) => {
+					if (isBundlerSyncFilesMessage(message)) {
+						// The initial build's copy and install carry what is in the output directory by then.
+						if (!isInitialBuild) {
+							this.applySyncFilesMessage(message, platformData, projectData);
+						}
+						return;
+					}
 					if (!isViteBuildMessage(message)) {
 						return;
 					}
@@ -747,6 +934,11 @@ export class BundlerCompilerService
 			...process.env,
 			NATIVESCRIPT_WEBPACK_ENV: JSON.stringify(envData),
 			NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
+			...this.getConfigEnvVariable(
+				projectData,
+				platformData.platformNameLowerCase,
+				prepareData,
+			),
 			...(isVite
 				? await this.getViteChildEnv(
 						platformData.platformNameLowerCase,
@@ -881,6 +1073,24 @@ export class BundlerCompilerService
 				projectData,
 			)
 		);
+	}
+
+	/**
+	 * Hands the bundler the invocation it was started for, so a
+	 * `nativescript.config` callback evaluated in it sees the same command.
+	 */
+	private getConfigEnvVariable(
+		projectData: IProjectData,
+		platform: string,
+		prepareData: IPrepareData,
+	): IStringDictionary {
+		return {
+			[CONFIG_ENV_VARIABLE]: JSON.stringify({
+				...this.$projectConfigService.getConfigEnv(projectData.projectDir),
+				platform,
+				release: !!prepareData.release,
+			}),
+		};
 	}
 
 	/**
@@ -1032,6 +1242,7 @@ export class BundlerCompilerService
 			env: {
 				...process.env,
 				NATIVESCRIPT_BUNDLER_ENV: JSON.stringify(envData),
+				...this.getConfigEnvVariable(projectData, key, prepareData),
 				...viteEnv,
 				...(hooks.singleProcess ? { [VITE_SINGLE_PROCESS_ENV]: "1" } : {}),
 			},
@@ -1610,12 +1821,14 @@ export class BundlerCompilerService
 		return this.$projectConfigService.getValue(`bundler`, "webpack");
 	}
 
+	/** Returns the `specificFiles` that could not be copied. */
 	private copyViteBundleToNative(
 		distOutput: string,
 		destDir: string,
 		specificFiles: string[] = null,
 		failOnError = false,
-	) {
+	): string[] {
+		const uncopiedFiles: string[] = [];
 		// Clean and copy Vite output to native platform folder
 		if (debugLog) {
 			console.log(`Copying Vite bundle from "${distOutput}" to "${destDir}".`);
@@ -1641,10 +1854,21 @@ export class BundlerCompilerService
 
 					if (!this.$fs.exists(srcPath)) continue;
 
-					// create parent dirs
-					this.$fs.createDirectory(path.dirname(destPath));
+					try {
+						// create parent dirs
+						this.$fs.createDirectory(path.dirname(destPath));
 
-					this.$fs.copyFile(srcPath, destPath);
+						this.$fs.copyFile(srcPath, destPath);
+					} catch (error) {
+						if (failOnError) {
+							throw error;
+						}
+						uncopiedFiles.push(file);
+						this.$logger.warn(
+							`Failed to copy ${file} to the native app: ${error instanceof Error ? error.message : error}`,
+						);
+						continue;
+					}
 
 					if (debugLog) {
 						console.log(`Copied ${file}`);
@@ -1681,7 +1905,9 @@ export class BundlerCompilerService
 				throw copyError;
 			}
 			this.$logger.warn(`Failed to copy Vite bundle: ${copyError.message}`);
+			return specificFiles ?? [];
 		}
+		return uncopiedFiles;
 	}
 
 	private getIncrementalFilesToCopy(emittedFiles: string[]): string[] {

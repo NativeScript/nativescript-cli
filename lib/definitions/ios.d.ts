@@ -2,6 +2,7 @@ import { IOSBuildData } from "../data/build-data";
 import { IProjectData, IBuildConfig } from "./project";
 import { IPlatformData } from "./platform";
 import { ISpawnResult } from "../common/declarations";
+import type { SPMPbxprojService } from "../contracts/internal/spm-pbxproj-service";
 
 declare global {
 	interface IiOSSigningService {
@@ -21,6 +22,11 @@ declare global {
 			provision?: string,
 			mobileProvisionData?: any,
 		): Promise<void>;
+		/** The certificate identity that the given provisioning profile signs with. */
+		getManualSigningIdentity(
+			projectData: IProjectData,
+			provision: string,
+		): Promise<string>;
 	}
 
 	interface IXcodebuildService {
@@ -84,12 +90,8 @@ declare global {
 		package: IosSPMPackage;
 	}
 
-	interface ISPMPbxprojService {
-		addPackages(
-			projectRoot: string,
-			assignments: IosSPMPackageAssignment[],
-		): boolean;
-	}
+	/** @deprecated Kept so existing annotations compile; use the {@link SPMPbxprojService} contract. */
+	interface ISPMPbxprojService extends SPMPbxprojService {}
 
 	interface ISPMService {
 		applySPMPackages(

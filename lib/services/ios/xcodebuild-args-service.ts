@@ -13,16 +13,14 @@ import { IFileSystem } from "../../common/declarations";
 import { injector } from "../../common/yok";
 import * as _ from "lodash";
 
-import {
-	getDerivedDataPath,
-	getPackageResolvedPaths,
-} from "./ios-build-paths";
+import { getDerivedDataPath, getPackageResolvedPaths } from "./ios-build-paths";
 
 export class XcodebuildArgsService implements IXcodebuildArgsService {
 	constructor(
 		private $devicePlatformsConstants: Mobile.IDevicePlatformsConstants,
 		private $devicesService: Mobile.IDevicesService,
 		private $fs: IFileSystem,
+		private $iOSSigningService: IiOSSigningService,
 		private $iOSWatchAppService: IIOSWatchAppService,
 		private $logger: ILogger,
 		private $options: IOptions,
@@ -46,8 +44,15 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 			? `platform=iOS Simulator,id=${buildConfig._device.deviceInfo.identifier}`
 			: "generic/platform=iOS Simulator";
 
-		if (this.$devicePlatformsConstants.isvisionOS(buildConfig.platform)) {
-			destination = "generic/platform=visionOS Simulator";
+		const isvisionOS = this.$devicePlatformsConstants.isvisionOS(
+			buildConfig.platform,
+		);
+		const istvOS = this.$devicePlatformsConstants.istvOS(buildConfig.platform);
+
+		if (isvisionOS || istvOS) {
+			destination = isvisionOS
+				? "generic/platform=visionOS Simulator"
+				: "generic/platform=tvOS Simulator";
 			if (buildConfig._device) {
 				destination += `,id=${buildConfig._device.deviceInfo.identifier}`;
 			}
@@ -121,9 +126,12 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 			!shouldArchive && buildConfig._device
 				? `platform=iOS,id=${buildConfig._device.deviceInfo.identifier}`
 				: "generic/platform=iOS";
+		const istvOS = this.$devicePlatformsConstants.istvOS(buildConfig.platform);
 
-		if (isvisionOS) {
-			destination = "generic/platform=visionOS";
+		if (isvisionOS || istvOS) {
+			destination = isvisionOS
+				? "generic/platform=visionOS"
+				: "generic/platform=tvOS";
 			if (buildConfig._device) {
 				destination += `,id=${buildConfig._device.deviceInfo.identifier}`;
 			}
@@ -141,13 +149,26 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 			.concat(this.getBuildLoggingArgs());
 
 		// pbxproj-dom sets CODE_SIGN_IDENTITY[sdk=iphoneos*] which doesn't match
-		// the xros SDK used by visionOS builds — pass it explicitly as an override
+		// the xros / appletvos SDKs used by visionOS and tvOS builds — pass it explicitly as an override
 		if (isvisionOS) {
 			args.push(
 				`CODE_SIGN_IDENTITY=${
 					buildConfig.release ? "Apple Distribution" : "Apple Development"
 				}`,
 			);
+		} else if (istvOS) {
+			// Automatic tvOS archives use development signing; App Store export
+			// re-signs for distribution. A manually selected profile carries its
+			// own certificate type, which this override must match.
+			const identity =
+				buildConfig.codeSignIdentity ||
+				(buildConfig.provision
+					? await this.$iOSSigningService.getManualSigningIdentity(
+							projectData,
+							buildConfig.provision,
+						)
+					: "Apple Development");
+			args.push(`CODE_SIGN_IDENTITY=${identity}`);
 		}
 
 		return args;
@@ -177,8 +198,11 @@ export class XcodebuildArgsService implements IXcodebuildArgsService {
 	): Promise<string[]> {
 		const args: string[] = [];
 
-		if (this.$devicePlatformsConstants.isvisionOS(buildConfig.platform)) {
-			// visionOS builds (device/simulator) are arm64-only; rely on destination for arch
+		if (
+			this.$devicePlatformsConstants.isvisionOS(buildConfig.platform) ||
+			this.$devicePlatformsConstants.istvOS(buildConfig.platform)
+		) {
+			// visionOS and tvOS builds (device/simulator) are arm64-only; rely on destination for arch
 			// and explicitly exclude x86_64 to avoid accidental selection
 			args.push("ONLY_ACTIVE_ARCH=YES", "EXCLUDED_ARCHS=x86_64");
 			return args;

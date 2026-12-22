@@ -44,6 +44,10 @@ function createTestInjector(data: {
 	injector.register("iOSWatchAppService", {
 		hasWatchApp: () => false,
 	});
+	injector.register("iOSSigningService", {
+		getManualSigningIdentity: async (_projectData: any, provision: string) =>
+			provision === "AppStoreProfile" ? "Apple Distribution" : undefined,
+	});
 
 	return injector;
 }
@@ -434,11 +438,11 @@ describe("xcodebuildArgsService", () => {
 
 	describe("shouldArchiveDeviceBuild", () => {
 		const shouldArchive = (buildConfig: any) =>
-			(<IXcodebuildArgsService>(
-				createTestInjector({
-					logLevel: "INFO",
-					hasProjectWorkspace: false,
-				}).resolve("xcodebuildArgsService")
+			(<IXcodebuildArgsService>createTestInjector({
+				logLevel: "INFO",
+				hasProjectWorkspace: false,
+			}).resolve(
+				"xcodebuildArgsService",
 			)).shouldArchiveDeviceBuild(buildConfig);
 
 		it("uses a plain build for debug device builds", () => {
@@ -539,5 +543,100 @@ describe("xcodebuildArgsService", () => {
 				});
 			});
 		});
+	});
+});
+
+describe("visionOS device signing identity", () => {
+	const platformData: any = {
+		projectRoot,
+		normalizedPlatformName: "visionOS",
+		getBuildOutputPath: () => buildOutputPath,
+	};
+	const projectData: any = { projectName, appResourcesDirectoryPath };
+	for (const [release, identity] of [
+		[true, "Apple Distribution"],
+		[false, "Apple Development"],
+	] as const) {
+		it(`uses ${identity} when release=${release}`, async () => {
+			const args = await createTestInjector({
+				logLevel: "INFO",
+				hasProjectWorkspace: false,
+			})
+				.resolve("xcodebuildArgsService")
+				.getBuildForDeviceArgs(platformData, projectData, <any>{
+					platform: "visionos",
+					release,
+					buildForDevice: true,
+				});
+			assert.include(args, `CODE_SIGN_IDENTITY=${identity}`);
+		});
+	}
+});
+
+describe("tvOS build arguments", () => {
+	const platformData: any = {
+		projectRoot,
+		normalizedPlatformName: "tvOS",
+		getBuildOutputPath: () => buildOutputPath,
+	};
+	const projectData: any = { projectName, appResourcesDirectoryPath };
+	function service(): IXcodebuildArgsService {
+		return createTestInjector({
+			logLevel: "INFO",
+			hasProjectWorkspace: false,
+		}).resolve("xcodebuildArgsService");
+	}
+	it("targets the tvOS Simulator in debug builds", async () => {
+		const args = await service().getBuildForSimulatorArgs(
+			platformData,
+			projectData,
+			<any>{ platform: "tvos", release: false },
+		);
+		assert.include(args, "generic/platform=tvOS Simulator");
+		assert.include(args, "Debug");
+		assert.include(args, "EXCLUDED_ARCHS=x86_64");
+	});
+	for (const buildForAppStore of [false, true]) {
+		it(`uses automatic archive signing with app-store export=${buildForAppStore}`, async () => {
+			const args = await service().getBuildForDeviceArgs(
+				platformData,
+				projectData,
+				<any>{
+					platform: "tvos",
+					release: true,
+					buildForDevice: true,
+					buildForAppStore,
+				},
+			);
+			assert.include(args, "generic/platform=tvOS");
+			assert.include(args, "archive");
+			assert.include(args, "CODE_SIGN_IDENTITY=Apple Development");
+		});
+	}
+	it("preserves an explicitly selected archive identity", async () => {
+		const args = await service().getBuildForDeviceArgs(
+			platformData,
+			projectData,
+			<any>{
+				platform: "tvos",
+				release: true,
+				codeSignIdentity: "Apple Distribution",
+			},
+		);
+		assert.include(args, "CODE_SIGN_IDENTITY=Apple Distribution");
+	});
+	it("signs with the identity of a manually selected profile", async () => {
+		const args = await service().getBuildForDeviceArgs(
+			platformData,
+			projectData,
+			<any>{
+				platform: "tvos",
+				release: true,
+				buildForDevice: true,
+				provision: "AppStoreProfile",
+			},
+		);
+		assert.include(args, "CODE_SIGN_IDENTITY=Apple Distribution");
+		assert.notInclude(args, "CODE_SIGN_IDENTITY=Apple Development");
 	});
 });

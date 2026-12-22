@@ -1,5 +1,8 @@
 import { assert } from "chai";
-import { ConfigTransformer } from "../../../lib/tools/config-manipulation/config-transformer";
+import {
+	ConfigTransformer,
+	UneditableConfigError,
+} from "../../../lib/tools/config-manipulation/config-transformer";
 
 describe("ConfigTransformer", () => {
 	it("updates existing boolean literals", () => {
@@ -202,5 +205,69 @@ export default {
 			() => new ConfigTransformer(`module.exports = 42;`).getValue("id"),
 			"default export must be an object!",
 		);
+	});
+
+	describe("defineConfig", () => {
+		it("edits the object passed to defineConfig", () => {
+			const content = `import { defineConfig } from 'nativescript';
+
+export default defineConfig({
+  id: 'org.nativescript.myapp',
+});`;
+
+			const updated = new ConfigTransformer(content).setValue(
+				"android.v8Flags",
+				"--expose-gc",
+			);
+
+			assert.include(updated, "defineConfig({");
+			assert.strictEqual(
+				new ConfigTransformer(updated).getValue("android.v8Flags"),
+				"--expose-gc",
+			);
+		});
+
+		it("refuses to edit a callback", () => {
+			const content = `import { defineConfig } from 'nativescript';
+
+export default defineConfig((env) => ({ id: 'org.nativescript.myapp' }));`;
+
+			assert.throws(
+				() => new ConfigTransformer(content).setValue("id", "x"),
+				UneditableConfigError,
+			);
+		});
+
+		it("wraps a JS config", () => {
+			const updated = new ConfigTransformer(
+				`module.exports = { id: 'org.nativescript.myapp' };`,
+			).wrapInDefineConfig();
+
+			assert.include(
+				updated,
+				`const { defineConfig } = require("nativescript");`,
+			);
+			assert.include(updated, "module.exports = defineConfig({");
+		});
+
+		it("keeps a core import that is still used", () => {
+			const updated =
+				new ConfigTransformer(`import { NativeScriptConfig } from '@nativescript/core';
+
+const android: NativeScriptConfig['android'] = {};
+
+export default { id: 'org.nativescript.myapp', android } as NativeScriptConfig;`).wrapInDefineConfig();
+
+			assert.include(updated, "@nativescript/core");
+			assert.include(updated, "export default defineConfig({");
+		});
+
+		it("leaves a config that does not export an object literal", () => {
+			assert.isUndefined(
+				new ConfigTransformer(
+					`const config = { id: 'x' };\nexport default config;`,
+				).wrapInDefineConfig(),
+			);
+		});
 	});
 });

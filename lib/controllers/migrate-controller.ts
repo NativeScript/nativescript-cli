@@ -47,6 +47,7 @@ import {
 	ITerminalSpinner,
 	ITerminalSpinnerService,
 } from "../definitions/terminal-spinner-service";
+import { CLI_PACKAGE_NAME, addCliDependency } from "../helpers/cli-dependency";
 
 // const wait: (ms: number) => Promise<void> = (ms: number = 1000) =>
 // 	new Promise((resolve) => setTimeout(resolve, ms));
@@ -429,6 +430,7 @@ export class MigrateController
 			);
 
 			await this.migrateConfigs(projectDir);
+			await this.addCliDependency(projectDir);
 
 			this.spinner.succeed(
 				`Project has been migrated to use ${color.green(
@@ -1055,6 +1057,32 @@ export class MigrateController
 			)} has been updated to ${color.green(version)}`,
 		);
 		this.spinner.render();
+	}
+
+	/**
+	 * The migrated config imports defineConfig from the CLI, so the project
+	 * gets its own copy.
+	 */
+	private async addCliDependency(projectDir: string): Promise<void> {
+		const packageJson =
+			this.$fs.readJson(
+				path.join(projectDir, constants.PACKAGE_JSON_FILE_NAME),
+			) ?? {};
+		const added = await addCliDependency(packageJson, {
+			runningVersion: this.$staticConfig.version,
+			packageManager: this.$packageManager,
+			pacoteService: this.$pacoteService,
+			logger: this.$logger,
+		});
+
+		if (added) {
+			this.$pluginsService.addToPackageJson(
+				CLI_PACKAGE_NAME,
+				added,
+				true,
+				projectDir,
+			);
+		}
 	}
 
 	private async migrateConfigs(projectDir: string): Promise<boolean> {

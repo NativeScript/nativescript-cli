@@ -1,12 +1,12 @@
 import * as yok from "../lib/common/yok";
 import { assert } from "chai";
-import { CocoaPodsService } from "../lib/services/cocoapods-service";
+import { CocoaPodsServiceImpl } from "../lib/services/cocoapods-service";
 import { EOL } from "os";
 import * as _ from "lodash";
 import { LoggerStub, ErrorsStub } from "./stubs";
 import { XcconfigService } from "../lib/services/xcconfig-service";
 import * as path from "path";
-import { mkdtempSync } from "fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { FileSystem } from "../lib/common/file-system";
 import { CocoaPodsPlatformManager } from "../lib/services/cocoapods-platform-manager";
@@ -34,7 +34,7 @@ function createTestInjector(fs: any = {}): IInjector {
 	const testInjector: IInjector = new yok.Yok();
 
 	testInjector.register("fs", fs);
-	testInjector.register("cocoapodsService", CocoaPodsService);
+	testInjector.register("cocoapodsService", CocoaPodsServiceImpl);
 	testInjector.register("childProcess", {});
 	testInjector.register("errors", ErrorsStub);
 	testInjector.register("xcprojService", {});
@@ -1074,6 +1074,71 @@ end`;
 		});
 	});
 
+	describe("removeUnusedPods", () => {
+		let projectRoot: string;
+		let xcodeProjPath: string;
+		let podCalls: string[][];
+		let exitCode: number;
+
+		const pathInProject = (...names: string[]) =>
+			path.join(projectRoot, ...names);
+
+		beforeEach(() => {
+			const fs = new FileSystem(testInjector);
+			testInjector = createTestInjector(fs);
+			cocoapodsService = testInjector.resolve("cocoapodsService");
+			projectRoot = mkdtempSync(path.join(tmpdir(), "ns-unused-pods-"));
+			xcodeProjPath = pathInProject("app.xcodeproj");
+			fs.writeFile(pathInProject("Podfile.lock"), "");
+			fs.createDirectory(pathInProject("app.xcworkspace"));
+
+			podCalls = [];
+			exitCode = 0;
+			const childProcess = testInjector.resolve<IChildProcess>("childProcess");
+			childProcess.exec = async () => null;
+			childProcess.spawnFromEvent = async (command, args) => {
+				podCalls.push([command, ...args]);
+				return { stdout: "", stderr: "", exitCode };
+			};
+		});
+
+		it("deintegrates the project once its Podfile is gone", async () => {
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, [["pod", "deintegrate", xcodeProjPath]]);
+			assert.isFalse(existsSync(pathInProject("app.xcworkspace")));
+			assert.isFalse(existsSync(pathInProject("Podfile.lock")));
+		});
+
+		it("does nothing while the project has a Podfile", async () => {
+			writeFileSync(pathInProject("Podfile"), "");
+
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, []);
+			assert.isTrue(existsSync(pathInProject("app.xcworkspace")));
+		});
+
+		it("does nothing when pods were never installed", async () => {
+			rmSync(pathInProject("Podfile.lock"));
+
+			await cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath);
+
+			assert.deepStrictEqual(podCalls, []);
+		});
+
+		it("tries again on the next prepare after a failure", async () => {
+			exitCode = 1;
+
+			await assert.isRejected(
+				cocoapodsService.removeUnusedPods(projectRoot, xcodeProjPath),
+				"deintegrate",
+			);
+
+			assert.isTrue(existsSync(pathInProject("Podfile.lock")));
+		});
+	});
+
 	describe("remove duplicated platfoms from project podfile", () => {
 		const projectRoot = "my/project/platforms/ios";
 		const projectPodfilePath = path.join(projectRoot, "testProjectPodfilePath");
@@ -1233,6 +1298,44 @@ end`,
 					testCase.expectedProjectPodfileContentAfterRemove,
 				);
 			});
+		});
+
+		it("keeps the tvOS platform after removing the plugin that selected it", async () => {
+			const pods = [
+				{
+					name: "pluginA",
+					path: "node_modules/pluginA/Podfile",
+					content: `platform :ios, '13.0'`,
+				},
+				{
+					name: "pluginB",
+					path: "node_modules/pluginB/Podfile",
+					content: `platform :ios, '14.0'`,
+				},
+			];
+			const { projectData, platformData } = setupMocks(pods);
+			platformData.normalizedPlatformName = "tvOS";
+			platformData.platformNameLowerCase = "tvos";
+
+			for (const pod of pods) {
+				await cocoapodsService.applyPodfileToProject(
+					pod.name,
+					pod.path,
+					projectData,
+					platformData,
+				);
+			}
+			assert.include(projectPodfileContent, `\nplatform :tvos, '14.0'\n`);
+
+			await cocoapodsService.removePodfileFromProject(
+				pods[1].name,
+				pods[1].path,
+				projectData,
+				projectPodfilePath,
+			);
+
+			assert.include(projectPodfileContent, `\nplatform :tvos, '13.0'\n`);
+			assert.notMatch(projectPodfileContent, /^platform :ios/m);
 		});
 
 		const testCases = [

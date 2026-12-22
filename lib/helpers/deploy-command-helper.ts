@@ -4,6 +4,7 @@ import { IAndroidBundleValidatorHelper, IOptions } from "../declarations";
 import { IBuildDataService } from "../definitions/build";
 import { IProjectData } from "../definitions/project";
 import { injector } from "../common/yok";
+import { isDeviceForPlatform } from "../common/helpers";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 
 export class DeployCommandHelper {
@@ -14,12 +15,12 @@ export class DeployCommandHelper {
 		private $devicesService: Mobile.IDevicesService,
 		private $deployController: DeployController,
 		private $options: IOptions,
-		private $projectData: IProjectData
+		private $projectData: IProjectData,
 	) {}
 
 	public async deploy(
 		platform: string,
-		additionalOptions?: ILiveSyncCommandHelperAdditionalOptions
+		additionalOptions?: ILiveSyncCommandHelperAdditionalOptions,
 	) {
 		const emulator = this.$options.emulator;
 		await this.$devicesService.initialize({
@@ -32,11 +33,7 @@ export class DeployCommandHelper {
 
 		const devices = this.$devicesService
 			.getDeviceInstances()
-			.filter(
-				(d) =>
-					!platform ||
-					d.deviceInfo.platform.toLowerCase() === platform.toLowerCase()
-			);
+			.filter((d) => isDeviceForPlatform(d, platform));
 
 		const deviceDescriptors: ILiveSyncDeviceDescriptor[] = devices.map((d) => {
 			const outputPath =
@@ -61,7 +58,7 @@ export class DeployCommandHelper {
 						skipNativePrepare:
 							additionalOptions && additionalOptions.skipNativePrepare,
 					},
-				}
+				},
 			);
 
 			this.$androidBundleValidatorHelper.validateDeviceApiLevel(d, buildData);
@@ -71,8 +68,8 @@ export class DeployCommandHelper {
 							additionalOptions.buildPlatform,
 							d.deviceInfo.platform,
 							buildData,
-							this.$projectData
-					  )
+							this.$projectData,
+						)
 					: this.$buildController.build.bind(this.$buildController, buildData);
 
 			const info: ILiveSyncDeviceDescriptor = {

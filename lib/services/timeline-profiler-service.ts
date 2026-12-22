@@ -1,5 +1,5 @@
 import { IFileSystem } from "../common/declarations";
-import { cache } from "../common/decorators";
+import { inject, Injector } from "../common/di";
 import { injector } from "../common/yok";
 import { IProjectConfigService } from "../definitions/project";
 import * as path from "path";
@@ -36,11 +36,13 @@ interface DeviceTimeline {
 
 export class TimelineProfilerService implements ITimelineProfilerService {
 	private timelines: Map<string, DeviceTimeline> = new Map();
+	private enabledByDevice = new Map<string, boolean>();
+	private $injector = inject(Injector);
 	private attachedExitHandler: boolean = false;
 	constructor(
 		private $projectConfigService: IProjectConfigService,
 		private $fs: IFileSystem,
-		private $logger: ILogger
+		private $logger: ILogger,
 	) {}
 
 	private attachExitHanlder() {
@@ -52,7 +54,7 @@ export class TimelineProfilerService implements ITimelineProfilerService {
 	}
 
 	public processLogData(data: string, deviceIdentifier: string) {
-		if (!this.isEnabled()) {
+		if (!this.isEnabled(deviceIdentifier)) {
 			return;
 		}
 		this.attachExitHanlder();
@@ -75,9 +77,29 @@ export class TimelineProfilerService implements ITimelineProfilerService {
 		});
 	}
 
-	@cache()
-	private isEnabled() {
-		return this.$projectConfigService.getValue("profiling") === "timeline";
+	private isEnabled(deviceIdentifier: string): boolean {
+		if (!this.enabledByDevice.has(deviceIdentifier)) {
+			const config = this.$projectConfigService.readConfig(undefined, {
+				env: { platform: this.getDevicePlatform(deviceIdentifier) },
+			});
+			const profiling = config?.profiling ?? config?.runtimeOptions?.profiling;
+			this.enabledByDevice.set(deviceIdentifier, profiling === "timeline");
+		}
+
+		return this.enabledByDevice.get(deviceIdentifier);
+	}
+
+	private getDevicePlatform(deviceIdentifier: string): string | undefined {
+		try {
+			// Resolved late: devicesService depends on this service through the
+			// device log provider.
+			return this.$injector
+				.get<Mobile.IDevicesService>("devicesService")
+				.getDeviceByIdentifier(deviceIdentifier)
+				.deviceInfo.platform.toLowerCase();
+		} catch {
+			return undefined;
+		}
 	}
 
 	private toTrace(text: string): ChromeTraceEvent | undefined {
@@ -110,24 +132,24 @@ export class TimelineProfilerService implements ITimelineProfilerService {
 			const deviceTimelineFileName = `timeline-${deviceIdentifier}.json`;
 			this.$fs.writeJson(
 				path.resolve(process.cwd(), deviceTimelineFileName),
-				deviceTimeline.timeline
+				deviceTimeline.timeline,
 			);
 			this.$logger.info(
 				`Timeline data for device ${color.cyan(
-					deviceIdentifier
-				)} written to ${color.green(deviceTimelineFileName)}`
+					deviceIdentifier,
+				)} written to ${color.green(deviceTimelineFileName)}`,
 			);
 		});
 
 		this.$logger.info(
 			color.green(
-				"\n\nTo view the timeline data, open the following URL in Chrome, and load the json file:"
-			)
+				"\n\nTo view the timeline data, open the following URL in Chrome, and load the json file:",
+			),
 		);
 		this.$logger.info(
 			color.green(
-				"devtools://devtools/bundled/inspector.html?panel=timeline\n\n"
-			)
+				"devtools://devtools/bundled/inspector.html?panel=timeline\n\n",
+			),
 		);
 
 		process.exit();

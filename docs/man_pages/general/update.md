@@ -7,7 +7,12 @@ position: 16
 
 ### Description
 
-Updates the project with the latest versions of iOS/Android runtimes, cross-platform modules and "@nativescript/webpack".
+Updates the project with the latest versions of iOS/Android runtimes, cross-platform modules, "@nativescript/webpack" and the NativeScript CLI (`nativescript`), then installs the project's dependencies.
+
+The CLI is added to the project's `devDependencies` when it is missing. It follows the tag passed to the command (`latest` when a version or range is passed, since CLI versions do not follow the runtimes'), and is never set below the running CLI when that version is published. Once it is installed, `ns` run inside the project uses that copy. When the running CLI is the project's own copy, `node_modules` is kept instead of being removed.
+
+A `nativescript.config.(js|ts)` that exports a plain object keeps working. After a successful install, the command asks whether to rewrite it to export `defineConfig({...})` from `nativescript`. NativeScript CLI versions before 9.2 cannot read the result, so everyone working on the project, and its CI, needs 9.2 or later. Outside an interactive terminal the config is left alone unless you pass `--define-config`. The rewrite is skipped when the installed CLI is older than the running one.
+
 In order to get the latest development release instead, pass `next` as argument:
 `ns update next`
 
@@ -20,7 +25,11 @@ You can also switch to specific version by passing it to the command:
 
 Usage | Synopsis
 ------|-------
-General | `$ ns update`
+General | `$ ns update [<version>] [--define-config]`
+
+### Options
+
+* `--define-config` - Rewrites a plain object config to use `defineConfig` without asking. Pass `--no-define-config` to skip the question.
 
 <% if(isHtml) { %>
 

@@ -31,7 +31,7 @@ import { ProjectData } from "../contracts/project-data";
 import { provideProject } from "./command-base";
 
 /** The platform spelling the test services receive, verbatim. */
-type TestPlatform = "android" | "iOS" | "visionOS";
+type TestPlatform = "android" | "iOS" | "visionOS" | "tvOS";
 
 const testCommandOptions = [
 	AndroidBundleOptions,
@@ -290,4 +290,31 @@ export const testVisionOSCommandDefinition = defineCommand({
 		return canExecuteTestCommand(context, "visionOS");
 	},
 	run: (context: TestCommandContext) => runTestCommand(context, "visionOS"),
+});
+
+export const testTvOSCommandDefinition = defineCommand({
+	name: "test|tvos",
+	description:
+		"Runs the tests in your project in the tvOS Simulator or on connected Apple TV devices.",
+	options: testCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	async canExecute(context: TestCommandContext): Promise<boolean> {
+		const $projectData = inject(ProjectData);
+		const $vitestExecutionService = inject<IVitestExecutionService>(
+			"vitestExecutionService",
+		);
+
+		// The Karma runner (v4 line) never supported tvOS — only the Vitest
+		// path can drive it.
+		if (!$vitestExecutionService.isVitestProject($projectData)) {
+			context.fail(
+				"tvOS unit testing requires the Vitest runner. Run '$ ns test init --framework vitest' to configure your project.",
+				{ help: false },
+			);
+		}
+
+		return canExecuteTestCommand(context, "tvOS");
+	},
+	run: (context: TestCommandContext) => runTestCommand(context, "tvOS"),
 });

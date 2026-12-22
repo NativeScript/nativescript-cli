@@ -21,13 +21,7 @@ const SIBLING_DIRS = [
 ];
 // npm picks README/LICENSE/CHANGELOG up from the directory being packed, so
 // they have to exist inside dist or they silently drop out of the tarball
-const ROOT_FILES = [
-	"postinstall.js",
-	"preuninstall.js",
-	"README.md",
-	"LICENSE",
-	"CHANGELOG.md",
-];
+const ROOT_FILES = ["README.md", "LICENSE", "CHANGELOG.md"];
 
 // paths (relative to the repo root) that never ship
 const RELEASE_EXCLUDES = [
@@ -134,10 +128,7 @@ function writeManifest() {
 	delete pkg.overrides;
 	delete pkg["lint-staged"];
 
-	pkg.scripts = {
-		postinstall: pkg.scripts.postinstall,
-		preuninstall: pkg.scripts.preuninstall,
-	};
+	delete pkg.scripts;
 
 	fs.writeFileSync(
 		path.join(distDir, "package.json"),

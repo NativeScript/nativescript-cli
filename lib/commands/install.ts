@@ -54,27 +54,37 @@ async function installProjectDependencies(
 	await $pluginsService.ensureAllDependenciesAreInstalled($projectData);
 
 	for (const platform of $mobileHelper.platformNames) {
-		const platformData = $platformsDataService.getPlatformData(
-			platform,
-			$projectData,
-		);
-		const frameworkPackageData = $projectDataService.getRuntimePackage(
-			$projectData.projectDir,
-			<PlatformTypes>platformData.platformNameLowerCase,
-		);
-		if (frameworkPackageData && frameworkPackageData.version) {
-			try {
-				const platformProjectService = platformData.platformProjectService;
-				await platformProjectService.validate($projectData, $options);
+		// iOS, visionOS and tvOS share one project service, which reads the
+		// platform from the override; the first lookup would otherwise pin it.
+		const previousPlatformOverride = $options.platformOverride;
+		if ($mobileHelper.isApplePlatform(platform)) {
+			$options.platformOverride = platform;
+		}
+		try {
+			const platformData = $platformsDataService.getPlatformData(
+				platform,
+				$projectData,
+			);
+			const frameworkPackageData = $projectDataService.getRuntimePackage(
+				$projectData.projectDir,
+				<PlatformTypes>platformData.platformNameLowerCase,
+			);
+			if (frameworkPackageData && frameworkPackageData.version) {
+				try {
+					const platformProjectService = platformData.platformProjectService;
+					await platformProjectService.validate($projectData, $options);
 
-				await $platformCommandHelper.addPlatforms(
-					[`${platform}@${frameworkPackageData.version}`],
-					$projectData,
-					context.options.frameworkPath,
-				);
-			} catch (err) {
-				error = `${error}${EOL}${err}`;
+					await $platformCommandHelper.addPlatforms(
+						[`${platform}@${frameworkPackageData.version}`],
+						$projectData,
+						context.options.frameworkPath,
+					);
+				} catch (err) {
+					error = `${error}${EOL}${err}`;
+				}
 			}
+		} finally {
+			$options.platformOverride = previousPlatformOverride;
 		}
 	}
 

@@ -17,7 +17,9 @@ import {
 	ISpawnResult,
 } from "../common/declarations";
 import { SupportedConfigValues } from "../tools/config-manipulation/config-transformer";
+import type * as ConfigTypes from "../nativescript-config/types";
 import * as constants from "../constants";
+import type { CocoaPodsService } from "../contracts/internal/cocoapods-service";
 import type { ProjectData } from "../contracts/project-data";
 import type { ProjectDataService } from "../contracts/project-data-service";
 
@@ -99,143 +101,24 @@ interface IProjectService {
 	ensureAppResourcesExist(projectDir: string): Promise<void>;
 }
 
-interface INsConfigPlaform {
-	id?: string;
-}
+export type AndroidPluginBuildLocation = ConfigTypes.AndroidPluginBuildLocation;
+export type BundlerType = ConfigTypes.BundlerType;
+export type IOSLocalSPMPackage = ConfigTypes.IOSLocalSPMPackage;
+export type IOSRemoteSPMPackage = ConfigTypes.IOSRemoteSPMPackage;
+export type IOSSPMPackage = ConfigTypes.IOSSPMPackage;
 
-interface IOSSPMPackageBase {
-	name: string;
-	libs: string[];
+/** The config as the CLI reads it; its shape is the published one. */
+interface INsConfigPlaform extends ConfigTypes.PlatformConfig {}
+interface INsConfigIOS extends ConfigTypes.IOSConfig {}
+interface INSConfigVisionOS extends ConfigTypes.VisionOSConfig {}
+interface INSConfigTvOS extends ConfigTypes.TvOSConfig {}
+interface INsConfigAndroid extends ConfigTypes.AndroidConfig {}
+interface INsConfigHooks extends ConfigTypes.HookConfig {}
+
+interface INsConfig extends ConfigTypes.NativeScriptConfig {
 	/**
-	 * Optional: If you have more targets (like widgets for example)
-	 * you can list their names here to include the Swift Package with them
-	 */
-	targets?: string[];
-	/**
-	 * Optional: products built as dynamic libraries (`.library(type: .dynamic)`)
-	 * must also be copied into the app bundle. List the subset of `libs` to
-	 * embed; a dynamic product that is linked but not embedded builds fine but
-	 * fails in dyld at launch on a device. App extensions and frameworks listed
-	 * in `targets` only link these products and load them from the app's bundle.
-	 *
-	 * A `.library(...)` without a type uses automatic linkage, which Xcode links
-	 * statically into the target, so it needs no embedding; list only products
-	 * declared `type: .dynamic`.
-	 */
-	embed?: string[];
-}
-
-export interface IOSRemoteSPMPackage extends IOSSPMPackageBase {
-	repositoryURL: string;
-	version: string;
-}
-
-export interface IOSLocalSPMPackage extends IOSSPMPackageBase {
-	path: string;
-}
-
-export type IOSSPMPackage = IOSRemoteSPMPackage | IOSLocalSPMPackage;
-export type BundlerType = "webpack" | "rspack" | "vite";
-export type AndroidPluginBuildLocation = "node_modules" | "platforms";
-
-interface INsConfigIOS extends INsConfigPlaform {
-	discardUncaughtJsExceptions?: boolean;
-	/**
-	 * Swift Package Manager
-	 * List packages to be included in the iOS build.
-	 */
-	SPMPackages?: Array<IOSSPMPackage>;
-	/**
-	 * Custom runtime package name
-	 */
-	runtimePackageName?: string;
-}
-
-interface INSConfigVisionOS extends INsConfigIOS {}
-
-interface INsConfigAndroid extends INsConfigPlaform {
-	v8Flags?: string;
-
-	codeCache?: boolean;
-
-	heapSnapshotScript?: string;
-
-	"snapshot.blob"?: string;
-
-	profilerOutputDir?: string;
-
-	gcThrottleTime?: number;
-
-	profiling?: string;
-
-	markingMode?: string;
-
-	handleTimeZoneChanges?: boolean;
-
-	maxLogcatObjectSize?: number;
-
-	forceLog?: boolean;
-
-	memoryCheckInterval?: number;
-
-	freeMemoryRatio?: number;
-
-	suppressCallJSMethodExceptions?: boolean;
-
-	discardUncaughtJsExceptions?: boolean;
-
-	enableLineBreakpoints?: boolean;
-
-	enableMultithreadedJavascript?: boolean;
-
-	/**
-	 * Custom runtime package name
-	 */
-	runtimePackageName?: string;
-
-	/**
-	 * Where the CLI builds plugins' native Android code.
-	 *
-	 * - `"node_modules"` (default): each plugin's aar is built into its own
-	 *   `platforms/android` folder inside node_modules.
-	 * - `"platforms"`: node_modules is left untouched. Each plugin's Android files
-	 *   are copied to `platforms/android/.ns-plugins/` and its aar is built there.
-	 *
-	 * `"platforms"` is opt-in while plugins adopt `org.nativescript:gradle-api`,
-	 * and is expected to become the default in a future major version.
-	 */
-	pluginBuildLocation?: AndroidPluginBuildLocation;
-}
-
-interface INsConfigHooks {
-	type?: string;
-	script: string;
-}
-
-interface INsConfig {
-	id?: string;
-	main?: string;
-	appPath?: string;
-	appResourcesPath?: string;
-	/**
-	 * Where the native projects are generated, relative to the project root.
-	 * Defaults to `platforms`.
-	 */
-	buildPath?: string;
-	shared?: boolean;
-	overridePods?: string;
-	webpackConfigPath?: string;
-	bundlerConfigPath?: string;
-	bundler?: BundlerType;
-	ios?: INsConfigIOS;
-	android?: INsConfigAndroid;
-	visionos?: INSConfigVisionOS;
-	ignoredNativeDependencies?: string[];
-	hooks?: INsConfigHooks[];
-	projectName?: string;
-	/**
-	 * Legacy keys still found in user configs. Declared so the
-	 * runtime-package.json generation (PrepareController) can strip them
+	 * Legacy key still found in user configs. Declared so the
+	 * runtime-package.json generation (PrepareController) can strip it
 	 * via destructuring without losing type safety.
 	 */
 	webpackPackageName?: string;
@@ -333,8 +216,18 @@ interface IProjectConfigService {
 	 */
 	readConfig(
 		projectDir?: string,
-		options?: { suppressWarnings?: boolean },
+		options?: {
+			suppressWarnings?: boolean;
+			/** Overrides what a config callback is called with. */
+			env?: Partial<import("../nativescript-config").ConfigEnv>;
+		},
 	): INsConfig;
+
+	/**
+	 * What a config callback is called with in this process: the running
+	 * command, or the invocation that spawned this process.
+	 */
+	getConfigEnv(projectDir?: string): import("../nativescript-config").ConfigEnv;
 	/**
 	 * Get value for a given config key path
 	 * @param key the property key path
@@ -346,6 +239,18 @@ interface IProjectConfigService {
 	 * @param value
 	 */
 	setValue(key: string, value: SupportedConfigValues): Promise<boolean>;
+
+	/**
+	 * Whether `wrapConfigInDefineConfig` would change the config.
+	 */
+	canWrapConfigInDefineConfig(projectDir?: string): boolean;
+
+	/**
+	 * Rewrites a config that exports a plain object to export
+	 * `defineConfig({...})` from the CLI.
+	 * @returns whether the file was changed.
+	 */
+	wrapConfigInDefineConfig(projectDir?: string): Promise<boolean>;
 
 	/**
 	 * Override legacy fallback - and force using the new configs
@@ -564,113 +469,8 @@ interface ITestInitializationService {
 /**
  * Describes a service used to facilitate communication with CocoaPods
  */
-interface ICocoaPodsService {
-	/**
-	 * Get the header needed for the beginning of every Podfile
-	 * @param {string} targetName The name of the target (usually the same as the project's name).
-	 * @return {string} The header which needs to be placed at the beginning of a Podfile.
-	 */
-	getPodfileHeader(targetName: string): string;
-	/**
-	 * Get the footer needed for the end of every Podfile
-	 * @return {string} The footer which needs to be placed at the end of a Podfile.
-	 */
-	getPodfileFooter(): string;
-
-	/**
-	 * Merges the Podfile's content from App_Resources in the project's Podfile.
-	 * @param projectData Information about the project.
-	 * @param platformData Information about the platform.
-	 * @returns {Promise<void>}
-	 */
-	applyPodfileFromAppResources(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	applyPodfileArchExclusions(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	applyPodfileBuildSettings(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-		buildSettings: Record<string, string> | null,
-	): Promise<void>;
-
-	applyPodfileFromExtensions(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	/**
-	 * Prepares the Podfile content of a plugin and merges it in the project's Podfile.
-	 * @param {string} moduleName The module which the Podfile is from.
-	 * @param {string} podfilePath The path to the podfile.
-	 * @param {IProjectData} projectData Information about the project.
-	 * @param {IPlatformData} platformData Information about the platform.
-	 * @returns {Promise<void>}
-	 */
-	applyPodfileToProject(
-		moduleName: string,
-		podfilePath: string,
-		projectData: IProjectData,
-		platformData: IPlatformData,
-	): Promise<void>;
-
-	/**
-	 * Gives the path to the plugin's Podfile.
-	 * @param {IPluginData} pluginData Information about the plugin.
-	 * @returns {string} Path to plugin's Podfile
-	 */
-	getPluginPodfilePath(pluginData: IPluginData): string;
-
-	/**
-	 * Removes plugins Podfile content from the project.
-	 * @param {string} moduleName The name of the module.
-	 * @param {string} podfilePath The path to the module's Podfile.
-	 * @param {string} projectData Information about the project.
-	 * @param {string} nativeProjectPath Path to the native Xcode project.
-	 * @returns {void}
-	 */
-	removePodfileFromProject(
-		moduleName: string,
-		podfilePath: string,
-		projectData: IProjectData,
-		nativeProjectPath: string,
-	): void;
-
-	/**
-	 * Gives the path to project's Podfile.
-	 * @param {string} nativeProjectPath Path to the native Xcode project.
-	 * @returns {string} Path to project's Podfile.
-	 */
-	getProjectPodfilePath(nativeProjectPath: string): string;
-
-	/**
-	 * Executes `pod install` or `sanboxpod install` in the passed project.
-	 * @param {string} projectRoot The root directory of the native iOS project.
-	 * @param {string} xcodeProjPath The full path to the .xcodeproj file.
-	 * @returns {Promise<ISpawnResult>} Information about the spawned process.
-	 */
-	executePodInstall(
-		projectRoot: string,
-		xcodeProjPath: string,
-	): Promise<ISpawnResult>;
-
-	/**
-	 * Merges pod's xcconfig file into project's xcconfig file
-	 * @param projectData
-	 * @param platformData
-	 * @param opts
-	 */
-	mergePodXcconfigFile(
-		projectData: IProjectData,
-		platformData: IPlatformData,
-		opts: IRelease,
-	): Promise<void>;
-}
+/** @deprecated Kept so existing annotations compile; use the {@link CocoaPodsService} contract. */
+interface ICocoaPodsService extends CocoaPodsService {}
 
 interface ICocoaPodsPlatformManager {
 	addPlatformSection(

@@ -13,16 +13,21 @@ Prints the value for a specific key from the project's NativeScript configuratio
 
 Usage | Synopsis
 ------|-------
-General | `$ ns config get <key>`
+General | `$ ns config get <key> [--platform <platform>]`
 
 ### Arguments
 
-* `<key>` — The configuration key in dot-notation. Examples: `ios.id`, `android.codeCache`, `bundler`.
+* `<key>` — The configuration key in dot-notation. Examples: `ios.id`, `runtimeOptions.codeCache`, `bundler`.
+
+### Options
+
+* `--platform` — Evaluates a `defineConfig` function for `android`, `ios`, `visionos` or `tvos`. Without it, the function receives no platform.
 
 ### Examples
 
 * `$ ns config get ios.id`
-* `$ ns config get android.codeCache`
+* `$ ns config get runtimeOptions.codeCache`
+* `$ ns config get runtimeOptions --platform ios`
 * `$ ns config get bundler`
 
 <% if(isHtml) { %>

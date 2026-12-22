@@ -170,6 +170,40 @@ describe("IOSLiveSyncService dev-server.json delivery", () => {
 		});
 	});
 
+	describe("syncing a change", () => {
+		const removeOnDevice = async (bundler: string) => {
+			const configs: any[] = [];
+			(<any>service).$projectFilesManager.createLocalToDevicePaths = async (
+				...args: any[]
+			): Promise<Mobile.ILocalToDevicePathData[]> => {
+				configs.push(args[4]);
+				return [];
+			};
+			sandbox
+				.stub(<any>service, "getDeviceLiveSyncService")
+				.returns({ removeFiles: async (): Promise<void> => undefined });
+			await service.liveSyncWatchAction(device("sim", true), <any>{
+				projectData: { ...projectData, bundler },
+				filesToSync: [],
+				filesToRemove: [path.join(appFolder, "main.ios.mjs")],
+				liveSyncDeviceData: {},
+			});
+			return configs;
+		};
+
+		it("keeps the names of a Vite build's files, which are already resolved for the platform", async () => {
+			assert.deepEqual(await removeOnDevice("vite"), [
+				{ verbatimFileNames: true },
+			]);
+		});
+
+		it("maps platform-specific names for other bundlers", async () => {
+			assert.deepEqual(await removeOnDevice("webpack"), [
+				{ verbatimFileNames: false },
+			]);
+		});
+	});
+
 	describe("on a physical device", () => {
 		it("adds the file to that device's sync.zip next to bundle.mjs", async () => {
 			devServerFiles.phone = devServerFile;

@@ -14,9 +14,11 @@ import { cache, performanceLog } from "../common/decorators";
 import { hook } from "../common/helpers";
 import { injector } from "../common/yok";
 import { IOS_LOG_FORMAT } from "../common/mobile/ios/ios-log-entry";
+import { getRuntimePackageJson } from "../helpers/runtime-package-json";
 import {
 	AnalyticsEventLabelDelimiter,
 	BUNDLER_COMPILATION_COMPLETE,
+	CONFIG_FILE_NAME_DISPLAY,
 	CONFIG_FILE_NAME_JS,
 	CONFIG_FILE_NAME_TS,
 	PACKAGE_JSON_FILE_NAME,
@@ -428,13 +430,16 @@ export class PrepareController
 			.getProductionDependencies(
 				projectData.projectDir,
 				projectData.ignoredDependencies,
+				projectData.nsConfig?.nativeDependencies,
 			)
 			.filter((dep) => dep.nativescript);
 		const pluginsNativeDirectories = dependencies.map((dep) =>
 			path.join(
 				dep.directory,
 				PLATFORMS_DIR_NAME,
-				platformData.platformNameLowerCase,
+				this.$mobileHelper.getPluginPlatformsFolderName(
+					platformData.platformNameLowerCase,
+				),
 			),
 		);
 		const pluginsPackageJsonFiles = dependencies.map((dep) =>
@@ -476,22 +481,13 @@ export class PrepareController
 			"Updating runtime package.json with configuration values...",
 		);
 
-		// Tolerate a missing/unreadable config — prior to the destructure this
-		// was a plain object spread, where `undefined` is a legal no-op.
-		const {
-			hooks,
-			ignoredNativeDependencies,
-			webpackPackageName,
-			webpackConfigPath,
-			appResourcesPath,
-			buildPath,
-			appPath,
-			...nsConfig
-		} =
-			this.$projectConfigService.readConfig(projectData.projectDir) ??
-			({} as INsConfig);
-
 		const platform = platformData.platformNameLowerCase;
+		const config =
+			this.$projectConfigService.readConfig(projectData.projectDir, {
+				env: { platform, release: !!prepareData?.release },
+			}) ?? ({} as INsConfig);
+		const runtimeConfig = getRuntimePackageJson(config, platform);
+		this.warnLegacyRuntimeOptions(runtimeConfig.legacyOptions);
 		let installedRuntimePackageJSON;
 		let runtimePackageName: string;
 		if (platform === PlatformTypes.ios) {
@@ -518,22 +514,14 @@ export class PrepareController
 		}
 		const packageData: any = {
 			..._.pick(projectData.packageJsonData, ["name"]),
-			...nsConfig,
+			...runtimeConfig.data,
 			main: "bundle",
-			...(installedRuntimePackageJSON ? {} : {}),
 		};
-		if (platform === PlatformTypes.ios) {
-			if (installedRuntimePackageJSON) {
-				packageData.ios = packageData.ios || {};
-				packageData.ios.runtime = {
-					version: installedRuntimePackageJSON.version,
-				};
-			}
-			if (packageData.ios && packageData.ios.discardUncaughtJsExceptions) {
-				packageData.discardUncaughtJsExceptions =
-					packageData.ios.discardUncaughtJsExceptions;
-			}
-			delete packageData.android;
+		if (platform === PlatformTypes.ios && installedRuntimePackageJSON) {
+			packageData.ios = packageData.ios || {};
+			packageData.ios.runtime = {
+				version: installedRuntimePackageJSON.version,
+			};
 		}
 		if (
 			this.$mobileHelper.isApplePlatform(platform) &&
@@ -543,23 +531,13 @@ export class PrepareController
 			packageData.logFormat = IOS_LOG_FORMAT;
 			packageData.forwardStdio = true;
 		}
-		if (platform === PlatformTypes.android) {
-			if (installedRuntimePackageJSON) {
-				packageData.android = packageData.android || {};
-				packageData.android.runtime = {
-					version: installedRuntimePackageJSON.version,
-					version_info: installedRuntimePackageJSON.version_info,
-					gradle: installedRuntimePackageJSON.gradle,
-				};
-			}
-			if (
-				packageData.android &&
-				packageData.android.discardUncaughtJsExceptions
-			) {
-				packageData.discardUncaughtJsExceptions =
-					packageData.android.discardUncaughtJsExceptions;
-			}
-			delete packageData.ios;
+		if (platform === PlatformTypes.android && installedRuntimePackageJSON) {
+			packageData.android = packageData.android || {};
+			packageData.android.runtime = {
+				version: installedRuntimePackageJSON.version,
+				version_info: installedRuntimePackageJSON.version_info,
+				gradle: installedRuntimePackageJSON.gradle,
+			};
 		}
 		let packagePath: string;
 		if (
@@ -611,6 +589,28 @@ export class PrepareController
 		}
 
 		this.$fs.writeJson(packagePath, packageData);
+	}
+
+	private warnedLegacyRuntimeOptions = new Set<string>();
+
+	/** Once per option and process: the native watcher rewrites the file. */
+	private warnLegacyRuntimeOptions(options: string[]) {
+		const unwarned = options.filter(
+			(option) => !this.warnedLegacyRuntimeOptions.has(option),
+		);
+		if (!unwarned.length) {
+			return;
+		}
+		unwarned.forEach((option) => this.warnedLegacyRuntimeOptions.add(option));
+		const moves = unwarned
+			.map((option) => {
+				const key = option.replace(/^(ios|android)\./, "");
+				return `  ${option} -> runtimeOptions.${key}`;
+			})
+			.join("\n");
+		this.$logger.warn(
+			`Runtime options belong under runtimeOptions in ${CONFIG_FILE_NAME_DISPLAY}. Move:\n${moves}`,
+		);
 	}
 
 	private emitPrepareEvent(filesChangeEventData: IFilesChangeEventData) {

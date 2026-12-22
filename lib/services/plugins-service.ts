@@ -365,6 +365,7 @@ export class PluginsService implements IPluginsService {
 			this.$nodeModulesDependenciesBuilder.getProductionDependencies(
 				projectData.projectDir,
 				projectData.ignoredDependencies,
+				projectData.nsConfig?.nativeDependencies,
 			);
 
 		if (_.isEmpty(dependencies)) {
@@ -645,13 +646,10 @@ This framework comes from ${dependencyName} plugin, which is installed multiple 
 				);
 			pluginData.isPlugin = !!cacheData.nativescript;
 			pluginData.pluginPlatformsFolderPath = (platform: string) => {
-				if (this.$mobileHelper.isvisionOSPlatform(platform)) {
-					platform = constants.PlatformTypes.ios;
-				}
 				return path.join(
 					pluginData.fullPath,
 					"platforms",
-					platform.toLowerCase(),
+					this.$mobileHelper.getPluginPlatformsFolderName(platform),
 				);
 			};
 			const data = cacheData.nativescript;

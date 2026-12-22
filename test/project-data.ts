@@ -102,6 +102,49 @@ describe("projectData", () => {
 		return projectData;
 	};
 
+	it("reads the config again once the running command is known", () => {
+		const testInjector = createTestInjector();
+		const config = `module.exports = (env) => ({
+	id: env.command ? "io.test." + env.command : "io.test.none",
+	nativeDependencies: env.test ? ["test-runner"] : [],
+});`;
+		Object.assign(testInjector.resolve("fs"), {
+			isRelativePath: () => false,
+			exists: (file: string) =>
+				["package.json", "nativescript.config.js"].includes(
+					path.basename(file),
+				),
+			readText: (file: string) =>
+				path.basename(file) === "package.json" ? "{}" : config,
+		});
+		testInjector.resolve("projectHelper").projectDir = projectDir;
+		const commandsService: any = {};
+		const options: any = { argv: {} };
+		testInjector.register("commandsService", commandsService);
+		testInjector.register("options", options);
+		testInjector.register("cleanupService", {});
+
+		const projectData: IProjectData = testInjector.resolve("projectData");
+		projectData.initializeProjectData();
+		assert.equal(projectData.projectIdentifiers.ios, "io.test.none");
+
+		commandsService.invokedCommandData = {
+			commandName: "run|ios",
+			commandArguments: [],
+		};
+		projectData.initializeProjectData();
+		assert.equal(projectData.projectIdentifiers.ios, "io.test.run");
+
+		// A hook can change the project; the same invocation must not undo that.
+		projectData.projectIdentifiers.ios = "io.test.hook";
+		projectData.initializeProjectData();
+		assert.equal(projectData.projectIdentifiers.ios, "io.test.hook");
+
+		options.argv.env = { unitTesting: true };
+		projectData.initializeProjectData();
+		assert.deepEqual(projectData.nsConfig.nativeDependencies, ["test-runner"]);
+	});
+
 	describe("buildPath", () => {
 		it("defaults to the platforms directory", () => {
 			const projectData = prepareTest();

@@ -5,7 +5,9 @@ import { DevServerOriginService } from "./contracts/internal/dev-server-origin-s
 import { IOSDeviceTunnelService } from "./contracts/internal/ios-device-tunnel-service";
 import type { fontsCommandDefinition } from "./commands/fonts";
 import { AndroidPluginMirrorService } from "./contracts/internal/android-plugin-mirror-service";
+import { DroppedPluginsService } from "./contracts/internal/dropped-plugins-service";
 import { NativeFileHashesMemo } from "./contracts/internal/native-file-hashes-memo";
+import { PluginScanService } from "./contracts/internal/plugin-scan-service";
 
 require("./common/bootstrap");
 
@@ -250,6 +252,10 @@ registerBuiltInCommand<typeof import("./commands/run").visionRunCommand>(
 	"run|visionos",
 	() => require("./commands/run").visionRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").tvosRunCommand>(
+	"run|tvos",
+	() => require("./commands/run").tvosRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -320,6 +326,10 @@ registerBuiltInCommand<typeof import("./commands/build").visionBuildCommand>(
 	"build|visionos",
 	() => require("./commands/build").visionBuildCommand,
 );
+registerBuiltInCommand<typeof import("./commands/build").tvosBuildCommand>(
+	"build|tvos",
+	() => require("./commands/build").tvosBuildCommand,
+);
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
 >("deploy", () => require("./commands/deploy").deployCommandDefinition);
@@ -355,6 +365,9 @@ registerBuiltInCommand<
 	"test|visionos",
 	() => require("./commands/test").testVisionOSCommandDefinition,
 );
+registerBuiltInCommand<
+	typeof import("./commands/test").testTvOSCommandDefinition
+>("test|tvos", () => require("./commands/test").testTvOSCommandDefinition);
 registerBuiltInCommand<typeof import("./commands/test-init").TestInitCommand>(
 	"test|init",
 	() => require("./commands/test-init").TestInitCommand,
@@ -442,6 +455,12 @@ registerBuiltInCommand<
 >(
 	"plugin|*list",
 	() => require("./commands/plugin/list-plugins").listPluginsCommandDefinition,
+);
+registerBuiltInCommand<
+	typeof import("./commands/plugin/scan-plugins").scanPluginsCommandDefinition
+>(
+	"plugin|scan",
+	() => require("./commands/plugin/scan-plugins").scanPluginsCommandDefinition,
 );
 registerBuiltInCommand<
 	typeof import("./commands/plugin/add-plugin").addPluginCommandDefinition
@@ -585,12 +604,6 @@ injector.require(
 injector.require("messages", "./common/messages/messages");
 
 registerBuiltInCommand<
-	typeof import("./commands/post-install").PostInstallCliCommand
->(
-	"post-install-cli",
-	() => require("./commands/post-install").PostInstallCliCommand,
-);
-registerBuiltInCommand<
 	typeof import("./commands/migrate").migrateCommandDefinition
 >("migrate", () => require("./commands/migrate").migrateCommandDefinition);
 registerBuiltInCommand<typeof import("./commands/update").UpdateCommand>(
@@ -675,6 +688,19 @@ injector.register(
 		NativeFileHashesMemo,
 		() =>
 			require("./services/native-file-hashes-memo").NativeFileHashesMemoImpl,
+	),
+);
+injector.register(
+	provideLazy(
+		DroppedPluginsService,
+		() =>
+			require("./services/dropped-plugins-service").DroppedPluginsServiceImpl,
+	),
+);
+injector.register(
+	provideLazy(
+		PluginScanService,
+		() => require("./services/plugin-scan-service").PluginScanServiceImpl,
 	),
 );
 injector.require("logParserService", "./services/log-parser-service");

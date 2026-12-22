@@ -65,6 +65,39 @@ const identifiers = (descriptors: any[]): string[] =>
 	descriptors.map((descriptor) => descriptor.identifier);
 
 describe("LiveSyncCommandHelper", () => {
+	describe("getDeviceInstances", () => {
+		const attached = [
+			device("phone", "iOS"),
+			device("android", "Android"),
+			device("vision", "visionOS"),
+			device("tv", "tvOS"),
+		];
+
+		it("leaves tvOS devices out when no platform is given", async () => {
+			const { injector } = createTestInjector(attached);
+			const devices = await injector
+				.resolve("liveSyncCommandHelper")
+				.getDeviceInstances();
+
+			assert.deepEqual(
+				devices.map((d: any) => d.deviceInfo.identifier),
+				["phone", "android", "vision"],
+			);
+		});
+
+		it("returns tvOS devices for the tvOS platform", async () => {
+			const { injector } = createTestInjector(attached);
+			const devices = await injector
+				.resolve("liveSyncCommandHelper")
+				.getDeviceInstances("tvOS");
+
+			assert.deepEqual(
+				devices.map((d: any) => d.deviceInfo.identifier),
+				["tv"],
+			);
+		});
+	});
+
 	describe("executeLiveSyncOperation with restartLiveSync", () => {
 		it("restarts only the devices the session was given, not every attached one", async () => {
 			const attached = [device("picked"), device("other")];

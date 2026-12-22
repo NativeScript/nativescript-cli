@@ -36,6 +36,7 @@ export const TNS_IOS_RUNTIME_NAME = "tns-ios";
 export const SCOPED_ANDROID_RUNTIME_NAME = "@nativescript/android";
 export const SCOPED_IOS_RUNTIME_NAME = "@nativescript/ios";
 export const SCOPED_VISIONOS_RUNTIME_NAME = "@nativescript/visionos";
+export const SCOPED_TVOS_RUNTIME_NAME = "@nativescript/tvos";
 export const PACKAGE_JSON_FILE_NAME = "package.json";
 export const PACKAGE_LOCK_JSON_FILE_NAME = "package-lock.json";
 export const ANDROID_DEVICE_APP_ROOT_TEMPLATE = `/data/data/%s/files`;
@@ -236,7 +237,6 @@ export const BUNDLETOOL_SHA256 =
 export const BUNDLETOOL_RELEASES_URL =
 	"https://github.com/google/bundletool/releases/download";
 export const BUNDLETOOL_PATH_ENV_VAR = "NS_BUNDLETOOL_PATH";
-export const POST_INSTALL_COMMAND_NAME = "post-install-cli";
 const ANDROID_SIGNING_REQUIRED_MESSAGE =
 	"you need to specify all --key-store-* options.";
 export const ANDROID_RELEASE_BUILD_ERROR_MESSAGE = `When producing a release build, ${ANDROID_SIGNING_REQUIRED_MESSAGE}`;
@@ -289,7 +289,6 @@ export const enum TrackActionNames {
 	Options = "Options",
 	AcceptTracking = "Accept Tracking",
 	Performance = "Performance",
-	UninstallCLI = "Uninstall CLI",
 	UsingRuntimeVersion = "Using Runtime Version",
 	AddPlatform = "Add Platform",
 	UsingKotlin = "Using Kotlin",
@@ -372,10 +371,14 @@ export const enum PlatformTypes {
 	ios = "ios",
 	android = "android",
 	visionos = "visionos",
+	tvos = "tvos",
 }
 
 export type SupportedPlatform =
-	PlatformTypes.ios | PlatformTypes.android | PlatformTypes.visionos;
+	| PlatformTypes.ios
+	| PlatformTypes.android
+	| PlatformTypes.visionos
+	| PlatformTypes.tvos;
 
 export const PODFILE_NAME = "Podfile";
 

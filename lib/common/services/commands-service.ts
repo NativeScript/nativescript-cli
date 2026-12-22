@@ -54,6 +54,8 @@ export class CommandsService
 		return _.last(this.commands);
 	}
 
+	public invokedCommandData: ICommandData | undefined;
+
 	private commands: ICommandData[] = [];
 
 	/**
@@ -308,6 +310,10 @@ export class CommandsService
 		commandName: string,
 		commandArguments: string[],
 	): Promise<void> {
+		if (!this.isExecutingInProcess) {
+			this.invokedCommandData = { commandName, commandArguments };
+		}
+
 		const canExecuteResult: any = await this.executeCommandAction(
 			commandName,
 			commandArguments,

@@ -146,6 +146,123 @@ describe("projectConfigService", () => {
 			assert.deepStrictEqual(actualValue, "--expose-gc");
 		});
 
+		describe("defineConfig", () => {
+			const objectConfig = `import { defineConfig } from 'nativescript';
+
+export default defineConfig({ id: 'io.test.app' });`;
+
+			const callbackConfig = `import { defineConfig, mergeConfig } from 'nativescript';
+
+export default defineConfig((env) =>
+  mergeConfig(
+    { id: 'io.test.app', android: { v8Flags: '--expose-gc' } },
+    { android: { env }, ios: { id: env.release ? 'io.test.release' : 'io.test.debug' } },
+  ),
+);`;
+
+			const resolveService = (
+				content: string,
+				commandData?: { commandName: string; commandArguments: string[] },
+				argv: any = {},
+			) => {
+				const testInjector = createTestInjector(
+					() => content,
+					(filePath) => basename(filePath) === CONFIG_FILE_NAME_TS,
+				);
+				testInjector.register("commandsService", {
+					invokedCommandData: commandData,
+				});
+				testInjector.register("options", { argv });
+				return testInjector.resolve<IProjectConfigService>(
+					"projectConfigService",
+				);
+			};
+
+			afterEach(() => {
+				delete process.env.NATIVESCRIPT_CONFIG_ENV;
+			});
+
+			it("reads a config wrapped in defineConfig", () => {
+				assert.strictEqual(
+					resolveService(objectConfig).getValue("id"),
+					"io.test.app",
+				);
+			});
+
+			it("calls a callback with the running command", () => {
+				const service = resolveService(
+					callbackConfig,
+					{ commandName: "run|android", commandArguments: [] },
+					{ release: true, env: { foo: "bar" } },
+				);
+
+				assert.deepStrictEqual(service.getValue("android.env"), {
+					command: "run",
+					platform: "android",
+					release: true,
+					test: false,
+					env: { foo: "bar" },
+					projectDir: "/my/project",
+				});
+				assert.strictEqual(service.getValue("ios.id"), "io.test.release");
+				assert.strictEqual(service.getValue("android.v8Flags"), "--expose-gc");
+			});
+
+			it("finds the platform among the command arguments", () => {
+				const service = resolveService(callbackConfig, {
+					commandName: "prepare",
+					commandArguments: ["iOS"],
+				});
+
+				assert.strictEqual(service.getValue("android.env.command"), "prepare");
+				assert.strictEqual(service.getValue("android.env.platform"), "ios");
+			});
+
+			it("sets test for the test command and for --env.unitTesting", () => {
+				const testFor = (commandName: string, argv?: any) =>
+					resolveService(
+						callbackConfig,
+						{ commandName, commandArguments: [] },
+						argv,
+					).getConfigEnv().test;
+
+				assert.isTrue(testFor("test|ios"));
+				assert.isTrue(testFor("run|ios", { env: { unitTesting: true } }));
+				assert.isFalse(testFor("run|ios"));
+				assert.isFalse(testFor("test|init"));
+			});
+
+			it("uses the invocation handed down when no command runs in the process", () => {
+				process.env.NATIVESCRIPT_CONFIG_ENV = JSON.stringify({
+					command: "build",
+					platform: "ios",
+					release: true,
+					env: {},
+				});
+
+				const service = resolveService(callbackConfig);
+
+				assert.strictEqual(service.getValue("android.env.command"), "build");
+				assert.strictEqual(service.getValue("ios.id"), "io.test.release");
+			});
+
+			it("calls the callback with no command outside a command", () => {
+				const service = resolveService(callbackConfig);
+
+				assert.strictEqual(service.getValue("android.env.command"), undefined);
+				assert.strictEqual(service.getValue("ios.id"), "io.test.debug");
+			});
+
+			it("lets the caller override what the callback is called with", () => {
+				const service = resolveService(callbackConfig);
+
+				assert.strictEqual(
+					service.readConfig(undefined, { env: { release: true } }).ios.id,
+					"io.test.release",
+				);
+			});
+		});
+
 		it("can read a named JS config file when passing --config", async () => {
 			const testInjector = createTestInjector(
 				(filename) => sampleJSConfig,
@@ -275,8 +392,8 @@ describe("projectConfigService", () => {
 			return projectDir;
 		};
 
-		const setup = (projectDir: string) => {
-			let content = sampleTSConfig;
+		const setup = (projectDir: string, initialContent = sampleTSConfig) => {
+			let content = initialContent;
 			const writes: string[] = [];
 			const testInjector = createTestInjector(
 				() => content,
@@ -375,6 +492,95 @@ describe("projectConfigService", () => {
 			assert.equal(writes.length, 1);
 			assert.include(writes[0], "io.test.updated");
 			assert.notInclude(logger.warnOutput, "Could not format the config");
+		});
+
+		it("edits the object passed to defineConfig", async () => {
+			const { writes, projectConfigService } = setup(
+				createProjectDir(),
+				`import { defineConfig } from 'nativescript';
+
+export default defineConfig({ id: 'io.test.app' });`,
+			);
+
+			assert.isTrue(
+				await projectConfigService.setValue("id", "io.test.updated"),
+			);
+			assert.include(writes[0], "defineConfig");
+			assert.strictEqual(
+				projectConfigService.getValue("id"),
+				"io.test.updated",
+			);
+		});
+
+		it("refuses to edit a defineConfig callback", async () => {
+			const { writes, projectConfigService } = setup(
+				createProjectDir(),
+				`import { defineConfig } from 'nativescript';
+
+export default defineConfig(() => ({ id: 'io.test.app' }));`,
+			);
+
+			assert.isFalse(
+				await projectConfigService.setValue("id", "io.test.updated"),
+			);
+			assert.isEmpty(writes);
+		});
+	});
+
+	describe("wrapConfigInDefineConfig", () => {
+		const setup = (initialContent: string) => {
+			let content = initialContent;
+			const testInjector = createTestInjector(
+				() => content,
+				(filePath) => basename(filePath) === CONFIG_FILE_NAME_TS,
+				fs.mkdtempSync(join(os.tmpdir(), "ns-config-service-")),
+			);
+			(testInjector.resolve("fs") as any).writeFile = (
+				filePath: string,
+				data: string,
+			) => {
+				content = data;
+			};
+
+			return {
+				getContent: () => content,
+				projectConfigService: testInjector.resolve<IProjectConfigService>(
+					"projectConfigService",
+				),
+			};
+		};
+
+		it("wraps an object config and drops the unused core import", async () => {
+			const { getContent, projectConfigService } = setup(
+				`import { NativeScriptConfig } from '@nativescript/core';
+
+${sampleTSConfig.replace("as any", "as NativeScriptConfig")}`,
+			);
+
+			assert.isTrue(projectConfigService.canWrapConfigInDefineConfig());
+			assert.notInclude(getContent(), "defineConfig");
+			assert.isTrue(await projectConfigService.wrapConfigInDefineConfig());
+			assert.include(
+				getContent(),
+				"import { defineConfig } from 'nativescript'",
+			);
+			assert.include(getContent(), "export default defineConfig({");
+			assert.notInclude(getContent(), "@nativescript/core");
+			assert.strictEqual(
+				projectConfigService.getValue("android.v8Flags"),
+				"--expose-gc",
+			);
+		});
+
+		it("leaves a config that already uses defineConfig alone", async () => {
+			const { projectConfigService } = setup(
+				`import { defineConfig } from 'nativescript';
+
+export default defineConfig(() => ({ id: 'io.test.app' }));`,
+			);
+
+			assert.isFalse(projectConfigService.canWrapConfigInDefineConfig());
+			assert.isFalse(await projectConfigService.wrapConfigInDefineConfig());
 		});
 	});
 });

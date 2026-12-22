@@ -7,6 +7,7 @@ import {
 } from "../common/define-command";
 import { inject } from "../common/di";
 import { ProjectData } from "../contracts/project-data";
+import { CONFIG_FILE_NAME_DISPLAY } from "../constants";
 import { provideProject } from "./command-base";
 
 export const SHOULD_MIGRATE_PROJECT_MESSAGE =
@@ -16,6 +17,7 @@ export const PROJECT_UP_TO_DATE_MESSAGE = "This project is up to date.";
 const updateCommandOptions = {
 	markingMode: booleanOption(),
 	frameworkPath: stringOption(),
+	defineConfig: booleanOption(),
 } satisfies CommandOptionsSchema;
 
 export class UpdateCommand extends Command({
@@ -69,6 +71,16 @@ export class UpdateCommand extends Command({
 				version: this.args[0],
 			}))
 		) {
+			if (
+				await this.$updateController.updateConfig(
+					this.$projectData.projectDir,
+					this.options.defineConfig,
+				)
+			) {
+				this.$logger.info(
+					`${CONFIG_FILE_NAME_DISPLAY} now uses defineConfig from the CLI.`,
+				);
+			}
 			this.$logger.printMarkdown(`__${PROJECT_UP_TO_DATE_MESSAGE}__`);
 			return;
 		}
@@ -77,6 +89,7 @@ export class UpdateCommand extends Command({
 			projectDir: this.$projectData.projectDir,
 			version: this.args[0],
 			frameworkPath: this.options.frameworkPath,
+			defineConfig: this.options.defineConfig,
 		});
 	}
 }

@@ -335,8 +335,11 @@ export function watcherShortcut(): KeyShortcut<NsKeyContext> {
 	};
 }
 
+/** tvOS has no `open` command, so it gets no IDE shortcut. */
+type IdePlatformName = Exclude<DevicePlatformName, "tvOS">;
+
 const IDE_SHORTCUTS: {
-	[K in DevicePlatformName]: { key: string; description: string };
+	[K in IdePlatformName]: { key: string; description: string };
 } = {
 	Android: { key: "A", description: "Open project in Android Studio" },
 	iOS: { key: "I", description: "Open project in Xcode" },
@@ -345,7 +348,7 @@ const IDE_SHORTCUTS: {
 
 /** Opens the platform's native project in the IDE that builds it. */
 export function openIdeShortcut(
-	platform: DevicePlatformName,
+	platform: IdePlatformName,
 ): KeyShortcut<NsKeyContext> {
 	const { key, description } = IDE_SHORTCUTS[platform];
 

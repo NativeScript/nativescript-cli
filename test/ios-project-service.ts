@@ -23,7 +23,7 @@ import { DeviceDiscovery } from "../lib/common/mobile/mobile-core/device-discove
 import { IOSDeviceDiscovery } from "../lib/common/mobile/mobile-core/ios-device-discovery";
 import { AndroidDeviceDiscovery } from "../lib/common/mobile/mobile-core/android-device-discovery";
 import { Utils } from "../lib/common/utils";
-import { CocoaPodsService } from "../lib/services/cocoapods-service";
+import { CocoaPodsServiceImpl } from "../lib/services/cocoapods-service";
 import { PackageManager } from "../lib/package-manager";
 import { NodePackageManager } from "../lib/node-package-manager";
 import { YarnPackageManager } from "../lib/yarn-package-manager";
@@ -38,7 +38,14 @@ import {
 	ProjectConfigServiceStub,
 } from "./stubs";
 import { xcode } from "../lib/node/xcode";
-import { mkdtempSync } from "fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+} from "fs";
 import { tmpdir, userInfo } from "os";
 import * as plist from "plist";
 import * as path from "path";
@@ -79,7 +86,7 @@ function createTestInjector(
 	testInjector.register("hostInfo", HostInfoLib.HostInfo);
 	testInjector.register("injector", testInjector);
 	testInjector.register("iOSEmulatorServices", {});
-	testInjector.register("cocoapodsService", CocoaPodsService);
+	testInjector.register("cocoapodsService", CocoaPodsServiceImpl);
 	testInjector.register(
 		"iOSProjectService",
 		iOSProjectServiceLib.IOSProjectService,
@@ -554,18 +561,6 @@ describeOnMacOS("Cocoapods support", () => {
 			): Promise<void> => {
 				return Promise.resolve();
 			};
-			iOSProjectService.removeFrameworks = (
-				pluginPlatformsPath: string,
-				pluginData: IPluginData,
-			): Promise<void> => {
-				return Promise.resolve();
-			};
-			iOSProjectService.removeStaticLibs = (
-				pluginPlatformsPath: string,
-				pluginData: IPluginData,
-			): Promise<void> => {
-				return Promise.resolve();
-			};
 			iOSProjectService.createPbxProj = () => {
 				return {
 					updateBuildProperty: () => {
@@ -574,12 +569,7 @@ describeOnMacOS("Cocoapods support", () => {
 					pbxXCBuildConfigurationSection: () => {
 						return {};
 					},
-					removePbxGroup: () => {
-						return {};
-					},
-					removeFromHeaderSearchPaths: () => {
-						return {};
-					},
+					hash: { project: { objects: {} } },
 				};
 			};
 			iOSProjectService.savePbxProj = (): Promise<void> => Promise.resolve();
@@ -1456,6 +1446,65 @@ describeOnMacOS("Merge Project XCConfig files", () => {
 	});
 });
 
+describeOnMacOS("Removing a plugin's native code", () => {
+	it("restores the Xcode project to what it was without the plugin", async () => {
+		const projectName = "projectDirectory";
+		const projectPath = realpathSync(
+			mkdtempSync(path.join(tmpdir(), `${projectName}-`)),
+		);
+		const testInjector = createTestInjector(projectPath, projectName, xcode);
+		const fs: IFileSystem = testInjector.resolve("fs");
+		const pbxProjPath = join(
+			projectPath,
+			"platforms",
+			"ios",
+			`${projectName}.xcodeproj`,
+			"project.pbxproj",
+		);
+		fs.createDirectory(dirname(pbxProjPath));
+		fs.copyFile(join(__dirname, "files", "project.pbxproj"), pbxProjPath);
+
+		const createPlugin = (name: string, prefix: string): IPluginData => {
+			const pluginPath = join(projectPath, "node_modules", name);
+			const platformPath = join(pluginPath, "platforms", "ios");
+			for (const file of [
+				`src/${prefix}Source.swift`,
+				`src/nested/${prefix}Nested.m`,
+				"src/Shared.swift",
+				`Resources/${prefix}Image.png`,
+				"Resources/PrivacyInfo.xcprivacy",
+				"src/en.lproj/Localizable.strings",
+				`${prefix}Dynamic.framework/Info.plist`,
+				`lib${prefix}Static.a`,
+				`include/lib${prefix}Static/${prefix}Static.h`,
+			]) {
+				fs.writeFile(join(platformPath, file), "");
+			}
+			return <any>{
+				name,
+				fullPath: pluginPath,
+				pluginPlatformsFolderPath: () => platformPath,
+			};
+		};
+		const dropped = createPlugin("dropped-plugin", "Dropped");
+		const kept = createPlugin("kept-plugin", "Kept");
+
+		const iOSProjectService = testInjector.resolve("iOSProjectService");
+		iOSProjectService.validateFramework = () => {};
+		iOSProjectService.isDynamicFramework = async () => true;
+		const projectData: IProjectData = testInjector.resolve("projectData");
+
+		await iOSProjectService.preparePluginNativeCode(kept, projectData);
+		const keptOnly = fs.readText(pbxProjPath);
+		await iOSProjectService.preparePluginNativeCode(dropped, projectData);
+		assert.match(fs.readText(pbxProjPath), /DroppedSource/);
+
+		await iOSProjectService.removePluginNativeCode(dropped, projectData);
+
+		assert.strictEqual(fs.readText(pbxProjPath), keptOnly);
+	});
+});
+
 describe("handleNativeDependenciesChange", () => {
 	it("ensure the correct order of pod install and merging pod's xcconfig file", async () => {
 		const executedCocoapodsMethods: string[] = [];
@@ -1486,6 +1535,59 @@ describe("handleNativeDependenciesChange", () => {
 			"podInstall",
 			"podMerge",
 		]);
+	});
+});
+
+describe("tvOS App_Resources defaults", () => {
+	function setup(platformOverride: string) {
+		const testInjector = createTestInjector(
+			mkdtempSync(path.join(tmpdir(), "tvosAppResources-")),
+			"myTestProjectName",
+		);
+		(<any>testInjector.resolve("options")).platformOverride = platformOverride;
+		const projectData: IProjectData = testInjector.resolve("projectData");
+		const iOSProjectService: IOSProjectService =
+			testInjector.resolve("iOSProjectService");
+		const tvOSAppResources = join(
+			projectData.appResourcesDirectoryPath,
+			"tvOS",
+		);
+		return { testInjector, projectData, iOSProjectService, tvOSAppResources };
+	}
+
+	it("creates App_Resources/tvOS with an Info.plist and build.xcconfig when missing", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } = setup("tvos");
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		const infoPlist = readFileSync(
+			join(tvOSAppResources, "Info.plist"),
+			"utf8",
+		);
+		assert.include(infoPlist, "<key>CFBundleExecutable</key>");
+		assert.include(infoPlist, "<key>UIApplicationSceneManifest</key>");
+		assert.include(
+			readFileSync(join(tvOSAppResources, "build.xcconfig"), "utf8"),
+			"TVOS_DEPLOYMENT_TARGET = 15.0",
+		);
+	});
+
+	it("leaves an existing App_Resources/tvOS untouched", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } = setup("tvos");
+		mkdirSync(tvOSAppResources, { recursive: true });
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		assert.deepStrictEqual(readdirSync(tvOSAppResources), []);
+	});
+
+	it("does not create App_Resources/tvOS for iOS", () => {
+		const { projectData, iOSProjectService, tvOSAppResources } =
+			setup(undefined);
+
+		iOSProjectService.ensureConfigurationFileInAppResources(projectData);
+
+		assert.isFalse(existsSync(tvOSAppResources));
 	});
 });
 

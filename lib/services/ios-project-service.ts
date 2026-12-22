@@ -13,6 +13,10 @@ import * as fastGlob from "fast-glob";
 import { IOSProvisionService } from "./ios-provision-service";
 import { IOSEntitlementsService } from "./ios-entitlements-service";
 import { IOSBuildData } from "../data/build-data";
+import {
+	DEFAULT_TVOS_BUILD_XCCONFIG,
+	DEFAULT_TVOS_INFO_PLIST,
+} from "./ios/tvos-app-resources";
 import { IOSPrepareData } from "../data/prepare-data";
 import {
 	BUILD_XCCONFIG_FILE_NAME,
@@ -20,6 +24,7 @@ import {
 	IosProjectConstants,
 } from "../constants";
 import { hook } from "../common/helpers";
+import { removePluginFromPbxProject } from "../helpers/pbxproj-removal";
 import {
 	IPlatformData,
 	IValidBuildOutputData,
@@ -82,6 +87,8 @@ export const DevicePlatformSdkName = "iphoneos";
 export const SimulatorPlatformSdkName = "iphonesimulator";
 export const VisionDevicePlatformSdkName = "xros";
 export const VisionSimulatorPlatformSdkName = "xrsimulator";
+export const TvDevicePlatformSdkName = "appletvos";
+export const TvSimulatorPlatformSdkName = "appletvsimulator";
 
 const FRAMEWORK_EXTENSIONS = [".framework", ".xcframework"];
 
@@ -91,14 +98,17 @@ const getPlatformSdkName = (buildData: IBuildData): string => {
 		buildData.buildForDevice ||
 		buildData.buildForMac ||
 		buildData.buildForAppStore;
-	const isvisionOS = injector
-		.resolve("devicePlatformsConstants")
-		.isvisionOS(buildData.platform);
+	const devicePlatformsConstants = injector.resolve("devicePlatformsConstants");
+	const isvisionOS = devicePlatformsConstants.isvisionOS(buildData.platform);
+	const istvOS = devicePlatformsConstants.istvOS(buildData.platform);
 
 	if (isvisionOS) {
 		return forDevice
 			? VisionDevicePlatformSdkName
 			: VisionSimulatorPlatformSdkName;
+	}
+	if (istvOS) {
+		return forDevice ? TvDevicePlatformSdkName : TvSimulatorPlatformSdkName;
 	}
 
 	return forDevice ? DevicePlatformSdkName : SimulatorPlatformSdkName;
@@ -505,11 +515,18 @@ export class IOSProjectService
 				constants.BUILD_OUTPUT_EVENT_NAME,
 				this.$childProcess,
 				handler,
-				this.$xcodebuildService.buildForDevice(
-					platformData,
-					projectData,
-					<any>buildData,
-				),
+				buildData.buildForAppStore &&
+					this.$devicePlatformsConstants.istvOS(buildData.platform)
+					? this.$xcodebuildService.buildForAppStore(
+							platformData,
+							projectData,
+							<any>buildData,
+						)
+					: this.$xcodebuildService.buildForDevice(
+							platformData,
+							projectData,
+							<any>buildData,
+						),
 			);
 		} else if (buildData.buildForAppStore) {
 			await attachAwaitDetach(
@@ -1050,8 +1067,46 @@ export class IOSProjectService
 		await this.mergeProjectXcconfigFiles(projectData);
 	}
 
-	public ensureConfigurationFileInAppResources(): void {
-		return null;
+	public ensureConfigurationFileInAppResources(
+		projectData?: IProjectData,
+	): void {
+		if (!projectData) {
+			return;
+		}
+
+		const platformData = this.getPlatformData(projectData);
+		if (
+			!this.$devicePlatformsConstants.istvOS(platformData.platformNameLowerCase)
+		) {
+			return;
+		}
+
+		const tvOSAppResourcesPath = path.join(
+			projectData.appResourcesDirectoryPath,
+			platformData.normalizedPlatformName,
+		);
+		if (this.$fs.exists(tvOSAppResourcesPath)) {
+			return;
+		}
+
+		// The directory's existence is what marks it initialized, so a partial
+		// write must not leave it behind.
+		try {
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, platformData.configurationFileName),
+				DEFAULT_TVOS_INFO_PLIST,
+			);
+			this.$fs.writeFile(
+				path.join(tvOSAppResourcesPath, constants.BUILD_XCCONFIG_FILE_NAME),
+				DEFAULT_TVOS_BUILD_XCCONFIG,
+			);
+		} catch (error) {
+			this.$fs.deleteDirectory(tvOSAppResourcesPath);
+			throw error;
+		}
+		this.$logger.info(
+			`Created ${path.relative(projectData.projectDir, tvOSAppResourcesPath)} with a default Info.plist and build.xcconfig.`,
+		);
 	}
 
 	private async mergeInfoPlists(
@@ -1064,7 +1119,7 @@ export class IOSProjectService
 			this.getPlatformData(projectData).normalizedPlatformName,
 			this.getPlatformData(projectData).configurationFileName,
 		);
-		this.ensureConfigurationFileInAppResources();
+		this.ensureConfigurationFileInAppResources(projectData);
 
 		const reporterTraceMessage = "Info.plist:";
 		const reporter: Reporter = {
@@ -1309,18 +1364,20 @@ export class IOSProjectService
 		pluginData: IPluginData,
 		projectData: IProjectData,
 	): Promise<void> {
-		const pluginPlatformsFolderPath = pluginData.pluginPlatformsFolderPath(
-			IOSProjectService.IOS_PLATFORM_NAME,
-		);
-
-		this.removeNativeSourceCode(
-			pluginPlatformsFolderPath,
-			pluginData,
-			projectData,
-		);
-		this.removeFrameworks(pluginPlatformsFolderPath, pluginData, projectData);
-		this.removeStaticLibs(pluginPlatformsFolderPath, pluginData, projectData);
 		const projectRoot = this.getPlatformData(projectData).projectRoot;
+		const project = this.createPbxProj(projectData);
+		removePluginFromPbxProject(project, {
+			pluginName: pluginData.name,
+			pluginPlatformsDir: pluginData.pluginPlatformsFolderPath(
+				IOSProjectService.IOS_PLATFORM_NAME,
+			),
+			projectRoot,
+			generatedModulemapsDir: path.join(
+				projectRoot,
+				IOSProjectService.GENERATED_PLUGINS_DIR_NAME,
+			),
+		});
+		this.savePbxProj(project, projectData);
 
 		this.$cocoapodsService.removePodfileFromProject(
 			pluginData.name,
@@ -1363,13 +1420,14 @@ export class IOSProjectService
 		const projectPodfilePath = this.$cocoapodsService.getProjectPodfilePath(
 			platformData.projectRoot,
 		);
+		const xcodeProjPath = this.$xcprojService.getXcodeprojPath(
+			projectData,
+			platformData.projectRoot,
+		);
 		if (this.$fs.exists(projectPodfilePath)) {
 			await this.$cocoapodsService.executePodInstall(
 				platformData.projectRoot,
-				this.$xcprojService.getXcodeprojPath(
-					projectData,
-					platformData.projectRoot,
-				),
+				xcodeProjPath,
 			);
 			// The `pod install` command adds a new target to the .pbxproject. This target adds additional build phases to Xcode project.
 			// Some of these phases relies on env variables (like PODS_PODFILE_DIR_PATH or PODS_ROOT).
@@ -1379,6 +1437,11 @@ export class IOSProjectService
 				projectData,
 				platformData,
 				opts,
+			);
+		} else if (!this.$options.hostProjectPath) {
+			await this.$cocoapodsService.removeUnusedPods(
+				platformData.projectRoot,
+				xcodeProjPath,
 			);
 		}
 
@@ -1397,11 +1460,21 @@ export class IOSProjectService
 						plugin.fullPath,
 						{ suppressWarnings: true },
 					);
-					const packages = _.get(
+					let packages = _.get(
 						config,
 						`${platformData.platformNameLowerCase}.SPMPackages`,
 						[],
 					);
+					if (
+						!packages.length &&
+						this.$devicePlatformsConstants.istvOS(
+							platformData.platformNameLowerCase,
+						)
+					) {
+						// tvOS shares the iOS native project; plugins that have not added a
+						// `tvos` section keep working through their `ios` SPM packages.
+						packages = _.get(config, "ios.SPMPackages", []);
+					}
 					if (packages.length) {
 						for (const pkg of packages) {
 							// a plugin's local package path is naturally authored relative
@@ -1838,94 +1911,6 @@ export class IOSProjectService
 				projectData,
 			);
 		}
-	}
-
-	private async removeNativeSourceCode(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	) {
-		const project = this.createPbxProj(projectData);
-		const group = await this.getRootGroup(
-			pluginData.name,
-			pluginPlatformsFolderPath,
-			projectData.projectDir,
-		);
-		project.removePbxGroup(group.name, group.path);
-		project.removeFromHeaderSearchPaths(group.path);
-		this.savePbxProj(project, projectData);
-	}
-
-	private removeFrameworks(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	): void {
-		const project = this.createPbxProj(projectData);
-		_.each(
-			this.getAllLibsForPluginWithFileExtension(
-				pluginData,
-				FRAMEWORK_EXTENSIONS,
-			),
-			(fileName) => {
-				const relativeFrameworkPath = this.getLibSubpathRelativeToProjectPath(
-					fileName,
-					projectData,
-				);
-				project.removeFramework(relativeFrameworkPath, {
-					customFramework: true,
-					embed: true,
-				});
-			},
-		);
-
-		this.savePbxProj(project, projectData);
-	}
-
-	private removeStaticLibs(
-		pluginPlatformsFolderPath: string,
-		pluginData: IPluginData,
-		projectData: IProjectData,
-	): void {
-		const project = this.createPbxProj(projectData);
-
-		_.each(
-			this.getAllLibsForPluginWithFileExtension(pluginData, ".a"),
-			(fileName) => {
-				const staticLibPath = path.join(pluginPlatformsFolderPath, fileName);
-				const relativeStaticLibPath = this.getLibSubpathRelativeToProjectPath(
-					path.basename(staticLibPath),
-					projectData,
-				);
-				project.removeFramework(relativeStaticLibPath);
-
-				const headersSubpath = path.join(
-					"include",
-					path.basename(staticLibPath, ".a"),
-				);
-				const relativeHeaderSearchPath = path.join(
-					this.getLibSubpathRelativeToProjectPath(headersSubpath, projectData),
-				);
-				project.removeFromHeaderSearchPaths({
-					relativePath: relativeHeaderSearchPath,
-				});
-
-				// Remove the generated modulemap dir search path (see addStaticLibrary)
-				const modulemapDir = path.join(
-					this.getPlatformData(projectData).projectRoot,
-					IOSProjectService.GENERATED_PLUGINS_DIR_NAME,
-					path.basename(staticLibPath, ".a"),
-				);
-				project.removeFromHeaderSearchPaths({
-					relativePath: this.getLibSubpathRelativeToProjectPath(
-						modulemapDir,
-						projectData,
-					),
-				});
-			},
-		);
-
-		this.savePbxProj(project, projectData);
 	}
 
 	private generateModulemap(

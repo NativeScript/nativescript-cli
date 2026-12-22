@@ -101,6 +101,13 @@ declare global {
 		hmrData: IPlatformHmrData;
 		hasOnlyHotUpdateFiles: boolean;
 		hasNativeChanges: boolean;
+		/** Copy `files` to the devices without refreshing or restarting the app. */
+		syncOnly?: boolean;
+		/**
+		 * Files the bundler itself deleted, to delete from the devices too. Unlike
+		 * `staleFiles`, which the watcher infers and which are never deleted there.
+		 */
+		removedFiles?: string[];
 	}
 
 	interface IBundlerEmitMessage {

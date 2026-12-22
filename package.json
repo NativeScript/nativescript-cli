@@ -1,7 +1,7 @@
 {
   "name": "nativescript",
   "main": "./dist/lib/nativescript-cli-lib.js",
-  "version": "9.1.2",
+  "version": "9.2.0",
   "author": "NativeScript <oss@nativescript.org>",
   "description": "Command-line interface for building NativeScript projects",
   "bin": {
@@ -21,8 +21,6 @@
     "dev": "tsc --watch",
     "setup": "npm i --ignore-scripts && npx husky",
     "test": "npm run build && vitest run",
-    "postinstall": "node postinstall.js",
-    "preuninstall": "node preuninstall.js",
     "prepack": "node scripts/guard-root-pack.js",
     "docs-jekyll": "node scripts/build-docs.js",
     "tsc": "tsc",
@@ -64,7 +62,7 @@
     "lodash": "4.18.1",
     "log4js": "6.9.1",
     "marked": "15.0.12",
-    "marked-terminal": "7.3.0",
+    "marked-terminal": "7.3.1",
     "minimatch": "11.0.10",
     "mkdirp": "3.0.1",
     "mute-stream": "2.0.0",
@@ -116,7 +114,6 @@
     "@types/shelljs": "^0.10.0",
     "@types/sinon": "^22.0.0",
     "@types/tabtab": "^3.0.2",
-    "@types/tar": "7.0.87",
     "@types/tunnel": "0.0.7",
     "@types/uuid": "^10.0.0",
     "@types/ws": "8.18.1",
@@ -143,7 +140,7 @@
   "analyze": true,
   "license": "Apache-2.0",
   "engines": {
-    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+    "node": ">=22.12.0"
   },
   "lint-staged": {
     "*.ts": "prettier --write"

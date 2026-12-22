@@ -23,6 +23,14 @@ If you want to implement a new feature yourself, consider submitting it to the [
 
 [Back to Top][1]
 
+Node.js Support
+===
+
+The CLI supports every Node.js LTS line that has not reached end of life, and any newer release.
+
+* `engines.node` in `package.json` is a bare minimum (`>=x.y.z`): the lowest version the CLI runs on. Raise it when a dependency stops working on that version, not when a dependency narrows its own `engines` range.
+* CI reads the LTS lines from the [Node.js release schedule](https://github.com/nodejs/Release), so no workflow lists them by hand. A release is published only after the package installs and starts on the minimum version and on each LTS line.
+
 Contribute to the Code Base
 ===
 

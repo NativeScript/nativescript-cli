@@ -1,8 +1,15 @@
-import { IProjectConfigService } from "../definitions/project";
+import * as _ from "lodash";
+import { INsConfig, IProjectConfigService } from "../definitions/project";
 import { SupportedConfigValues } from "../tools/config-manipulation/config-transformer";
-import { CommandContext, defineCommand } from "../common/define-command";
+import {
+	CommandContext,
+	CommandOptionsSchema,
+	defineCommand,
+	stringOption,
+} from "../common/define-command";
 import { inject } from "../common/di";
 import { color } from "../color";
+import { CONFIG_ENV_PLATFORMS } from "../services/project-config-service";
 
 function getValueString(value: SupportedConfigValues, depth = 0): string {
 	const indent = () => "  ".repeat(depth);
@@ -19,6 +26,8 @@ function getValueString(value: SupportedConfigValues, depth = 0): string {
 				})
 				.join("\n")
 		);
+	} else if (typeof value === "function") {
+		return color.yellow("(function)");
 	} else {
 		return color.yellow(
 			typeof value === "undefined" ? "undefined" : value.toString(),
@@ -41,18 +50,52 @@ function requireConfigKey(context: CommandContext): void {
 	}
 }
 
+const configReadOptions = {
+	platform: stringOption({
+		description: "Platform to evaluate a defineConfig function for.",
+	}),
+} satisfies CommandOptionsSchema;
+
+function requireKnownPlatform(
+	platform: string | undefined,
+	context: CommandContext,
+): void {
+	if (
+		platform !== undefined &&
+		!CONFIG_ENV_PLATFORMS.includes(platform.toLowerCase())
+	) {
+		context.fail(
+			`Unknown platform ${platform}. Use one of: ${CONFIG_ENV_PLATFORMS.join(", ")}.`,
+		);
+	}
+}
+
+/**
+ * Passes `platform` even when it is undefined, so a key such as `android` in
+ * the arguments is not taken for the platform.
+ */
+function readConfigFor(platform: string | undefined): INsConfig {
+	return inject<IProjectConfigService>("projectConfigService").readConfig(
+		undefined,
+		{ env: { platform: platform?.toLowerCase() } },
+	);
+}
+
 export const configListCommandDefinition = defineCommand({
 	name: "config|*list",
 	description: "Prints the project configuration.",
+	options: configReadOptions,
 	params: "none",
-	async run(): Promise<void> {
-		const $projectConfigService = inject<IProjectConfigService>(
-			"projectConfigService",
-		);
+	async canExecute(context): Promise<boolean> {
+		requireKnownPlatform(context.options.platform, context);
+
+		return true;
+	},
+	async run(context): Promise<void> {
 		const $logger = inject<ILogger>("logger");
 
 		try {
-			const config = $projectConfigService.readConfig();
+			const config = readConfigFor(context.options.platform);
 			$logger.info(getValueString(config as SupportedConfigValues));
 		} catch (error) {
 			$logger.info("Failed to read config. Error is: ", error);
@@ -63,21 +106,20 @@ export const configListCommandDefinition = defineCommand({
 export const configGetCommandDefinition = defineCommand({
 	name: "config|get",
 	description: "Prints the value the project configuration holds for a key.",
+	options: configReadOptions,
 	params: "any",
 	async canExecute(context): Promise<boolean> {
 		requireConfigKey(context);
+		requireKnownPlatform(context.options.platform, context);
 
 		return true;
 	},
 	async run(context): Promise<void> {
-		const $projectConfigService = inject<IProjectConfigService>(
-			"projectConfigService",
-		);
 		const $logger = inject<ILogger>("logger");
 
 		try {
 			const [key] = context.args;
-			const current = $projectConfigService.getValue(key);
+			const current = _.get(readConfigFor(context.options.platform), key);
 			$logger.info(current);
 		} catch (err) {
 			// ignore
@@ -125,11 +167,17 @@ export const configSetCommandDefinition = defineCommand({
 			}to ${updatedDisplay}`,
 		);
 
+		let updated = false;
 		try {
-			await $projectConfigService.setValue(key, convertedValue);
-			$logger.info("Done");
+			updated = await $projectConfigService.setValue(key, convertedValue);
 		} catch (error) {
-			$logger.info("Could not update conifg. Error is: ", error);
+			$logger.trace("Could not update config. Error is: ", error);
 		}
+
+		if (!updated) {
+			context.fail(`Could not set ${key}.`, { help: false });
+		}
+
+		$logger.info("Done");
 	},
 });

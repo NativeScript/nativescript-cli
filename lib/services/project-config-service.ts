@@ -7,7 +7,6 @@ import {
 } from "../constants";
 import * as path from "path";
 import * as _ from "lodash";
-import * as ts from "typescript";
 import { IFileSystem, IProjectHelper } from "../common/declarations";
 import {
 	INsConfig,
@@ -19,6 +18,7 @@ import {
 	ConfigTransformer,
 	IConfigTransformer,
 	SupportedConfigValues,
+	UneditableConfigError,
 } from "../tools/config-manipulation/config-transformer";
 import { IBasePluginData } from "../definitions/plugins";
 import { injector } from "../common/yok";
@@ -27,6 +27,21 @@ import { cache, exported } from "../common/decorators";
 import { IOptions } from "../declarations";
 import * as semver from "semver/preload";
 import { ICleanupService } from "../definitions/cleanup-service";
+import {
+	ConfigEnv,
+	evaluateConfigFile,
+	getInheritedConfigEnv,
+	isTestRun,
+	resolveConfigExport,
+} from "../nativescript-config";
+
+/** The platforms a config function can be evaluated for. */
+export const CONFIG_ENV_PLATFORMS: string[] = [
+	constants.PlatformTypes.android,
+	constants.PlatformTypes.ios,
+	constants.PlatformTypes.visionos,
+	constants.PlatformTypes.tvos,
+];
 
 type PrettierModule = typeof import("prettier");
 
@@ -50,14 +65,6 @@ export class ProjectConfigService implements IProjectConfigService {
 		return (this.forceUsingLegacyConfig = force);
 	}
 
-	private requireFromString(src: string, filename: string): NodeModule {
-		// @ts-ignore
-		const m = new module.constructor();
-		m.paths = module.paths;
-		m._compile(src, filename);
-		return m.exports;
-	}
-
 	get projectHelper(): IProjectHelper {
 		return this.$injector.resolve("projectHelper");
 	}
@@ -66,17 +73,13 @@ export class ProjectConfigService implements IProjectConfigService {
 		appId: string = "org.nativescript.app",
 		appPath: string = "app",
 	) {
-		return `import { NativeScriptConfig } from '@nativescript/core';
+		return `import { defineConfig } from 'nativescript';
 
-export default {
+export default defineConfig({
   id: '${appId}',
   appPath: '${appPath}',
   appResourcesPath: 'App_Resources',
-  android: {
-    v8Flags: '--expose_gc',
-    markingMode: 'none'
-  }
-} as NativeScriptConfig;`.trim();
+});`.trim();
 	}
 
 	@cache() // @cache should prevent the message being printed multiple times
@@ -179,7 +182,7 @@ export default {
 	@exported("projectConfigService")
 	public readConfig(
 		projectDir?: string,
-		options?: { suppressWarnings?: boolean },
+		options?: { suppressWarnings?: boolean; env?: Partial<ConfigEnv> },
 	): INsConfig {
 		const info = this.detectProjectConfigs(projectDir, options);
 
@@ -196,24 +199,75 @@ export default {
 			return this.fallbackToLegacyNSConfig(info);
 		}
 
-		let config: INsConfig;
-
-		if (info.hasTSConfig) {
-			const rawSource = this.$fs.readText(info.TSConfigPath);
-			const transpiledSource = ts.transpileModule(rawSource, {
-				compilerOptions: { module: ts.ModuleKind.CommonJS },
-			});
-			const result: any = this.requireFromString(
-				transpiledSource.outputText,
-				info.TSConfigPath,
-			);
-			config = result["default"] ? result["default"] : result;
-		} else if (info.hasJSConfig) {
-			const rawSource = this.$fs.readText(info.JSConfigPath);
-			config = this.requireFromString(rawSource, info.JSConfigPath);
+		const configPath = info.hasTSConfig
+			? info.TSConfigPath
+			: info.hasJSConfig
+				? info.JSConfigPath
+				: undefined;
+		if (!configPath) {
+			return undefined;
 		}
 
-		return config;
+		const exported = evaluateConfigFile(
+			configPath,
+			this.$fs.readText(configPath),
+		);
+
+		return resolveConfigExport(exported, {
+			...this.getConfigEnv(path.dirname(configPath)),
+			...options?.env,
+		}) as INsConfig;
+	}
+
+	/**
+	 * The invocation a config callback is called for: the command this process
+	 * was started for or, in a process the CLI spawned, the one handed down
+	 * through the environment.
+	 */
+	public getConfigEnv(projectDir?: string): ConfigEnv {
+		const dir = projectDir || this.projectHelper.projectDir;
+		const commandData = this.getInvokedCommandData();
+
+		if (!commandData) {
+			const inherited = { release: false, env: {}, ...getInheritedConfigEnv() };
+			return {
+				...inherited,
+				test: isTestRun(inherited),
+				projectDir: dir,
+			};
+		}
+
+		const commandWords = commandData.commandName
+			.split("|")
+			.filter((word) => !word.startsWith("*"));
+		const platform = [...commandWords, ...(commandData.commandArguments ?? [])]
+			.map((word) => `${word}`.toLowerCase())
+			.find((word) => CONFIG_ENV_PLATFORMS.includes(word));
+		const argv: any = this.$options.argv ?? {};
+
+		const command = commandWords
+			.filter((word) => word.toLowerCase() !== platform)
+			.join(" ");
+		const env = { ...(argv.env ?? {}) };
+
+		return {
+			command,
+			platform,
+			release: !!argv.release,
+			test: isTestRun({ command, env }),
+			env,
+			projectDir: dir,
+		};
+	}
+
+	private getInvokedCommandData(): ICommandData | undefined {
+		try {
+			return this.$injector.resolve<ICommandsService>("commandsService")
+				.invokedCommandData;
+		} catch (error) {
+			this.$logger.trace("Could not resolve the running command.", error);
+			return undefined;
+		}
 	}
 
 	@exported("projectConfigService")
@@ -273,15 +327,31 @@ export default {
 		}
 
 		const configContent = this.$fs.readText(configFilePath);
+		const configFileName = path.basename(configFilePath);
 
+		let newContent: string;
 		try {
 			const transformer: IConfigTransformer = new ConfigTransformer(
 				configContent,
 			);
-			const newContent = transformer.setValue(key, value);
-			this.$fs.writeFile(configFilePath, await this.formatConfig(newContent));
+			newContent = transformer.setValue(key, value);
 		} catch (error) {
+			if (error instanceof UneditableConfigError) {
+				this.$logger.error(
+					`${configFileName} exports a defineConfig callback, which the CLI cannot edit.`,
+				);
+				this.$logger.printMarkdown(
+					`Set \`${key}\` to \`${value}\` in \`${configFileName}\` by hand.`,
+				);
+				return false;
+			}
 			this.$logger.error(`Failed to update config.` + error);
+		}
+
+		try {
+			if (newContent !== undefined) {
+				this.$fs.writeFile(configFilePath, await this.formatConfig(newContent));
+			}
 		} finally {
 			// verify config is updated correctly
 			if (!Array.isArray(this.getValue(key)) && this.getValue(key) !== value) {
@@ -301,6 +371,52 @@ export default {
 				return false;
 			}
 			return true;
+		}
+	}
+
+	/**
+	 * Rewrites a config that exports a plain object to export
+	 * `defineConfig({...})` from the CLI.
+	 * @returns whether the file was changed.
+	 */
+	public canWrapConfigInDefineConfig(projectDir?: string): boolean {
+		return !!this.getDefineConfigRewrite(projectDir);
+	}
+
+	public async wrapConfigInDefineConfig(projectDir?: string): Promise<boolean> {
+		const rewrite = this.getDefineConfigRewrite(projectDir);
+		if (!rewrite) {
+			return false;
+		}
+
+		this.$fs.writeFile(
+			rewrite.filePath,
+			await this.formatConfig(rewrite.content),
+		);
+		return true;
+	}
+
+	private getDefineConfigRewrite(
+		projectDir?: string,
+	): { filePath: string; content: string } | undefined {
+		const { usingNSConfig, TSConfigPath, JSConfigPath } =
+			this.detectProjectConfigs(projectDir);
+		const filePath = TSConfigPath || JSConfigPath;
+		if (usingNSConfig || !filePath || !this.$fs.exists(filePath)) {
+			return undefined;
+		}
+
+		try {
+			const content = new ConfigTransformer(
+				this.$fs.readText(filePath),
+			).wrapInDefineConfig();
+			return content === undefined ? undefined : { filePath, content };
+		} catch (error) {
+			this.$logger.trace(
+				`Could not rewrite ${filePath} to use defineConfig.`,
+				error,
+			);
+			return undefined;
 		}
 	}
 

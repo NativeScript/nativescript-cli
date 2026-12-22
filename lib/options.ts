@@ -100,6 +100,7 @@ export class Options implements OptionValueReader {
 			framework: { type: OptionType.String, hasSensitiveValue: false },
 			frameworkVersion: { type: OptionType.String, hasSensitiveValue: false },
 			forDevice: { type: OptionType.Boolean, hasSensitiveValue: false },
+			forAppstore: { type: OptionType.Boolean, hasSensitiveValue: false },
 			iCloudContainerEnvironment: {
 				type: OptionType.String,
 				hasSensitiveValue: false,
@@ -242,9 +243,6 @@ export class Options implements OptionValueReader {
 				hasSensitiveValue: true,
 			},
 			appleSessionBase64: { type: OptionType.String, hasSensitiveValue: true },
-			jar: { type: OptionType.String, hasSensitiveValue: true },
-			aar: { type: OptionType.String, hasSensitiveValue: true },
-			filter: { type: OptionType.String, hasSensitiveValue: true },
 			git: {
 				type: OptionType.Boolean,
 				hasSensitiveValue: false,

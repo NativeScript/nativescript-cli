@@ -1,14 +1,13 @@
 import {
 	BooleanLiteral,
+	CallExpression,
 	ExportAssignment,
-	ExpressionStatement,
 	Identifier,
 	Node,
 	NumericLiteral,
 	ObjectLiteralElementLike,
 	ObjectLiteralExpression,
 	Project,
-	PropertyAccessExpression,
 	PropertyAssignment,
 	ScriptKind,
 	ShorthandPropertyAssignment,
@@ -29,6 +28,12 @@ export interface IConfigTransformer {
 	 */
 	setValue(path: string, value: SupportedConfigValues): string;
 }
+
+/**
+ * Thrown when the config is valid but cannot be edited by a tool, such as one
+ * exporting a callback.
+ */
+export class UneditableConfigError extends Error {}
 
 export class ConfigTransformer implements IConfigTransformer {
 	private project: Project;
@@ -53,31 +58,37 @@ export class ConfigTransformer implements IConfigTransformer {
 		);
 	}
 
-	private getDefaultExportValue(): ObjectLiteralExpression {
-		let exportValue;
-		if (this.scriptKind === ScriptKind.JS) {
-			this.config.getStatements().find((statement: any) => {
-				try {
-					if (statement.getKind() === SyntaxKind.ExpressionStatement) {
-						const expression = (
-							statement as ExpressionStatement
-						).getExpressionIfKind(SyntaxKind.BinaryExpression);
-						const leftSide = expression.getLeft() as PropertyAccessExpression;
-						if (leftSide.getFullText().trim() === "module.exports") {
-							exportValue = this.unwrapObjectLiteral(expression.getRight());
-							return true;
-						}
-					}
-				} catch (err) {
-					return false;
-				}
-			});
-		} else {
+	/**
+	 * The expression the config exports: the right side of `module.exports =`
+	 * in JS, the `export default` expression in TS.
+	 */
+	private getDefaultExportExpression(): Node | undefined {
+		if (this.scriptKind !== ScriptKind.JS) {
 			const exports = this.config
 				.getDefaultExportSymbolOrThrow()
 				.getDeclarations()[0] as ExportAssignment;
-			exportValue = this.unwrapObjectLiteral(exports.getExpression());
+			return exports.getExpression();
 		}
+
+		for (const statement of this.config.getStatements()) {
+			const expression = Node.isExpressionStatement(statement)
+				? statement.getExpressionIfKind(SyntaxKind.BinaryExpression)
+				: undefined;
+			if (
+				expression &&
+				expression.getLeft().getFullText().trim() === "module.exports"
+			) {
+				return expression.getRight();
+			}
+		}
+
+		return undefined;
+	}
+
+	private getDefaultExportValue(): ObjectLiteralExpression {
+		const exportValue = this.unwrapObjectLiteral(
+			this.getDefaultExportExpression(),
+		);
 
 		if (!exportValue) {
 			throw new Error("default export must be an object!");
@@ -86,15 +97,125 @@ export class ConfigTransformer implements IConfigTransformer {
 		return exportValue;
 	}
 
+	private isDefineConfigCall(node: Node): node is CallExpression {
+		if (!Node.isCallExpression(node)) {
+			return false;
+		}
+		const callee = node.getExpression();
+		const name = Node.isPropertyAccessExpression(callee)
+			? callee.getName()
+			: callee.getText();
+		return name === "defineConfig";
+	}
+
+	/**
+	 * Rewrites a config exporting a plain object to export
+	 * `defineConfig({...})` instead, importing it from the CLI.
+	 * @returns the new content, or undefined when the config already uses
+	 * `defineConfig` or does not export an object literal.
+	 */
+	public wrapInDefineConfig(): string | undefined {
+		const expression = this.getDefaultExportExpression();
+		if (!expression || this.containsDefineConfigCall(expression)) {
+			return undefined;
+		}
+
+		const object = this.unwrapObjectLiteral(expression);
+		if (!object) {
+			return undefined;
+		}
+
+		expression.replaceWithText(`defineConfig(${object.getText()})`);
+
+		if (this.scriptKind === ScriptKind.JS) {
+			this.config.insertStatements(
+				0,
+				`const { defineConfig } = require("nativescript");`,
+			);
+		} else {
+			this.removeUnusedNativeScriptConfigImport();
+			this.config.insertImportDeclaration(0, {
+				moduleSpecifier: "nativescript",
+				namedImports: ["defineConfig"],
+			});
+		}
+
+		return this.config.getFullText();
+	}
+
+	private containsDefineConfigCall(node: Node): boolean {
+		return (
+			this.isDefineConfigCall(node) ||
+			node
+				.getDescendantsOfKind(SyntaxKind.CallExpression)
+				.some((call) => this.isDefineConfigCall(call))
+		);
+	}
+
+	/**
+	 * `{...} as NativeScriptConfig` was the way to type a config; with the
+	 * assertion gone the core import is usually left unused.
+	 */
+	private removeUnusedNativeScriptConfigImport(): void {
+		for (const declaration of this.config.getImportDeclarations()) {
+			if (declaration.getModuleSpecifierValue() !== "@nativescript/core") {
+				continue;
+			}
+
+			for (const specifier of declaration.getNamedImports()) {
+				const localName = (
+					specifier.getAliasNode() ?? specifier.getNameNode()
+				).getText();
+				const stillUsed = this.config
+					.getDescendantsOfKind(SyntaxKind.Identifier)
+					.some(
+						(identifier) =>
+							identifier.getText() === localName &&
+							!identifier.getFirstAncestorByKind(SyntaxKind.ImportDeclaration),
+					);
+				if (!stillUsed) {
+					specifier.remove();
+				}
+			}
+
+			if (
+				!declaration.getNamedImports().length &&
+				!declaration.getDefaultImport() &&
+				!declaration.getNamespaceImport()
+			) {
+				declaration.remove();
+			}
+		}
+	}
+
 	/**
 	 * Strips the type assertions and parentheses a config may wrap its object in
-	 * - `{...} as NativeScriptConfig`, `satisfies`, `<any>{...}`, `({...})` and
-	 * any nesting of those - none of which change the exported object.
+	 * - `{...} as NativeScriptConfig`, `satisfies`, `<any>{...}`, `({...})`,
+	 * `defineConfig({...})` and any nesting of those - none of which change the
+	 * exported object.
 	 * @returns the object literal, or undefined if the export is not one.
+	 * @throws UneditableConfigError when the export is a defineConfig callback.
 	 */
-	private unwrapObjectLiteral(node: Node): ObjectLiteralExpression {
+	private unwrapObjectLiteral(node: Node | undefined): ObjectLiteralExpression {
+		if (!node) {
+			return undefined;
+		}
+
 		if (Node.isObjectLiteralExpression(node)) {
 			return node;
+		}
+
+		if (this.isDefineConfigCall(node)) {
+			const [config] = node.getArguments();
+			if (
+				config &&
+				(Node.isArrowFunction(config) || Node.isFunctionExpression(config))
+			) {
+				throw new UneditableConfigError(
+					"The config exports a defineConfig callback, which can only be edited by hand.",
+				);
+			}
+			return config ? this.unwrapObjectLiteral(config) : undefined;
 		}
 
 		if (

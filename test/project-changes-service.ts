@@ -1,5 +1,5 @@
 import { BaseServiceTest } from "./base-service-test";
-import { mkdtempSync } from "fs";
+import { mkdirSync, mkdtempSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
 import * as _ from "lodash";
@@ -8,6 +8,7 @@ import { PlatformsDataService } from "../lib/services/platforms-data-service";
 import { ProjectChangesService } from "../lib/services/project-changes-service";
 import * as Constants from "../lib/constants";
 import { FileSystem } from "../lib/common/file-system";
+import { DevicePlatformsConstants } from "../lib/common/mobile/device-platforms-constants";
 import { HooksServiceStub, LoggerStub } from "./stubs";
 import { IProjectData } from "../lib/definitions/project";
 import { IPlatformData } from "../lib/definitions/platform";
@@ -36,15 +37,19 @@ class ProjectChangesServiceTest extends BaseServiceTest {
 		this.injector.register("androidProjectService", {});
 		this.injector.register("iOSProjectService", {});
 		this.injector.register("fs", FileSystem);
-		this.injector.register("devicePlatformsConstants", {});
-		this.injector.register("devicePlatformsConstants", {});
+		this.injector.register(
+			"devicePlatformsConstants",
+			DevicePlatformsConstants,
+		);
 		this.injector.register("projectChangesService", ProjectChangesService);
 		this.injector.register("filesHashService", {
 			generateHashes: () => Promise.resolve({}),
 		});
 		this.injector.register("logger", LoggerStub);
 		this.injector.register("hooksService", HooksServiceStub);
-		this.injector.register("nodeModulesDependenciesBuilder", {});
+		this.injector.register("nodeModulesDependenciesBuilder", {
+			getProductionDependencies: (): any[] => [],
+		});
 		this.injector.register("options", {});
 
 		const fs = this.injector.resolve<IFileSystem>("fs");
@@ -203,6 +208,48 @@ describe("Project Changes Service Tests", () => {
 				!!iOSChanges.signingChanged,
 				"iOS signingChanged expected to be true",
 			);
+		});
+	});
+
+	describe("nativeDependencies", () => {
+		const getNativeChanged = async (nativeDependencies: any) => {
+			const { projectDir, projectChangesService } = serviceTest;
+			const appResourcesDirectoryPath = path.join(projectDir, "App_Resources");
+			mkdirSync(path.join(appResourcesDirectoryPath, "Android"), {
+				recursive: true,
+			});
+
+			const platformData: any = {
+				...serviceTest.getPlatformData("android"),
+				normalizedPlatformName: "Android",
+				platformNameLowerCase: "android",
+				configurationFileName: "AndroidManifest.xml",
+			};
+			const projectData: any = {
+				projectDir,
+				appResourcesDirectoryPath,
+				nsConfig: { nativeDependencies },
+			};
+
+			const { nativeChanged } = await projectChangesService.checkForChanges(
+				platformData,
+				projectData,
+				<any>{},
+			);
+			await projectChangesService.savePrepareInfo(
+				platformData,
+				projectData,
+				<any>{},
+			);
+			return nativeChanged;
+		};
+
+		it("sees a change when the selected packages do, and only then", async () => {
+			assert.isTrue(await getNativeChanged(undefined));
+			assert.isFalse(await getNativeChanged(undefined));
+			assert.isTrue(await getNativeChanged(() => ["a"]));
+			assert.isFalse(await getNativeChanged(["a"]));
+			assert.isTrue(await getNativeChanged(() => ["a", "test-runner"]));
 		});
 	});
 

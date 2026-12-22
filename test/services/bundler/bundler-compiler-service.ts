@@ -1,6 +1,7 @@
 import { Yok } from "../../../lib/common/yok";
 import { BundlerCompilerService } from "../../../lib/services/bundler/bundler-compiler-service";
 import { assert } from "chai";
+import * as sinon from "sinon";
 import { EventEmitter } from "events";
 import * as fs from "fs";
 import * as os from "os";
@@ -86,6 +87,11 @@ function createTestInjector(
 	});
 	testInjector.register("projectConfigService", {
 		getValue: (key: string, defaultValue?: string) => defaultValue,
+		getConfigEnv: (projectDir: string) => ({
+			release: false,
+			env: {},
+			projectDir,
+		}),
 	});
 	testInjector.register("fs", {
 		exists: (filePath: string) => true,
@@ -560,6 +566,15 @@ describe("BundlerCompilerService", () => {
 
 			assert.equal(await devServerStdin(), "inherit");
 		});
+
+		it("evaluates the dev server's config for the platform it serves", async () => {
+			useStdin(false);
+			await devServerStdin();
+
+			const configEnv = JSON.parse(spawned[0].env.NATIVESCRIPT_CONFIG_ENV);
+			assert.equal(configEnv.platform, "ios");
+			assert.isFalse(configEnv.release);
+		});
 	});
 
 	describe("compileWithWatch", () => {
@@ -643,6 +658,234 @@ describe("BundlerCompilerService", () => {
 				},
 				platform: "ios",
 			});
+		});
+
+		describe("Vite watch build status", () => {
+			const initialStatus =
+				"The Vite build failed, so the app was not built or launched. Fix the errors and save; the run continues on the next clean build. Changes to .d.ts or tsconfig files may need a restart.";
+			const incrementalStatus =
+				"The Vite rebuild failed; the app keeps the last good build. Fix the errors and save.";
+			const platformData = <any>{
+				platformNameLowerCase: "ios",
+				appDestinationDirectoryPath: "/platform/app",
+			};
+			const projectData = <any>{
+				projectDir: "/project",
+				bundler: "vite",
+				bundlerConfigPath: "/project/vite.config.ts",
+			};
+			const ciEnvKeys = ["CI", "JENKINS_HOME"];
+			let savedCiEnv: Record<string, string | undefined>;
+			let childProcess: FakeChildProcess;
+			let logs: { level: string; message: string }[];
+			let settled: string;
+
+			const buildError = (
+				buildType: "initial" | "incremental",
+				message = "src/app.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+			) => ({ type: "nativescript:build-error", buildType, message });
+
+			const compile = (bundler = "vite") => {
+				(<any>bundlerCompilerService).getBundler = () => bundler;
+				const compilation = bundlerCompilerService.compileWithWatch(
+					platformData,
+					{ ...projectData, bundler },
+					<any>{ hmr: false },
+				);
+				compilation.then(
+					() => (settled = "resolved"),
+					() => (settled = "rejected"),
+				);
+				return compilation;
+			};
+
+			const logsAt = (level: string) =>
+				logs.filter((l) => l.level === level).map((l) => l.message);
+
+			beforeEach(() => {
+				savedCiEnv = {};
+				for (const key of ciEnvKeys) {
+					savedCiEnv[key] = process.env[key];
+					delete process.env[key];
+				}
+
+				logs = [];
+				settled = null;
+				const logger = testInjector.resolve("logger");
+				for (const level of ["info", "warn", "error"]) {
+					logger[level] = (message: string) => logs.push({ level, message });
+				}
+
+				childProcess = fakeChildProcess(77);
+				testInjector.resolve("options").hostProjectModuleName = "app";
+				(<any>bundlerCompilerService).copyViteBundleToNative = () => ({});
+				(<any>bundlerCompilerService).startBundleProcess = async () => {
+					(<any>bundlerCompilerService).bundlerProcesses.ios = childProcess;
+					return childProcess;
+				};
+			});
+
+			afterEach(() => {
+				for (const key of ciEnvKeys) {
+					if (savedCiEnv[key] === undefined) {
+						delete process.env[key];
+					} else {
+						process.env[key] = savedCiEnv[key];
+					}
+				}
+			});
+
+			it("logs the error and says the app was not launched", async () => {
+				compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+
+				assert.deepStrictEqual(logsAt("error"), [
+					"src/app.ts(3,7): error TS2322: Type 'string' is not assignable to type 'number'.",
+				]);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus]);
+				assert.isNull(settled);
+				assert.deepStrictEqual(childProcess.killSignals, []);
+			});
+
+			it("continues the run on the next clean build", async () => {
+				const compilation = compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				childProcess.emit("message", buildError("incremental"));
+				childProcess.emit("message", {
+					emittedFiles: ["bundle.mjs"],
+					buildType: "incremental",
+					hash: "hash-1",
+				});
+
+				assert.strictEqual(await compilation, <any>childProcess);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus, initialStatus]);
+			});
+
+			it("says the app keeps the last good build when a rebuild fails", async () => {
+				const compilation = compile();
+				await flush();
+				childProcess.emit("message", {
+					emittedFiles: ["bundle.mjs"],
+					buildType: "initial",
+					hash: "hash-1",
+				});
+				await compilation;
+
+				childProcess.emit("message", buildError("incremental"));
+
+				assert.lengthOf(logsAt("error"), 1);
+				assert.deepStrictEqual(logsAt("warn"), [incrementalStatus]);
+			});
+
+			it("logs only the status when the message carries no text", async () => {
+				compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial", ""));
+				await flush();
+
+				assert.deepStrictEqual(logsAt("error"), []);
+				assert.deepStrictEqual(logsAt("warn"), [initialStatus]);
+			});
+
+			it("fails the run and stops the watcher on CI", async () => {
+				process.env.CI = "true";
+				const compilation = compile();
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+				assert.deepStrictEqual(childProcess.killSignals, ["SIGINT"]);
+				childProcess.emit("close", 0);
+				await flush();
+
+				await assert.isRejected(
+					compilation,
+					"The Vite build failed, so the app was not built or launched.",
+				);
+				assert.lengthOf(logsAt("error"), 1);
+				assert.deepStrictEqual(logsAt("warn"), []);
+				assert.isUndefined((<any>bundlerCompilerService).bundlerProcesses.ios);
+			});
+
+			it("is ignored for webpack", async () => {
+				compile("webpack");
+				await flush();
+
+				childProcess.emit("message", buildError("initial"));
+				await flush();
+
+				assert.deepStrictEqual(logs, []);
+				assert.isNull(settled);
+			});
+
+			describe("first build notice", () => {
+				const notice = "Still waiting for the first Vite build...";
+				let clock: sinon.SinonFakeTimers;
+
+				// setImmediate stays real so flush() can drain the compile's setup.
+				beforeEach(() => {
+					clock = sinon.useFakeTimers({
+						toFake: ["setTimeout", "clearTimeout"],
+					});
+				});
+
+				afterEach(() => {
+					clock.restore();
+				});
+
+				it("says once that the first build is still running", async () => {
+					compile();
+					await flush();
+
+					clock.tick(59_999);
+					assert.deepStrictEqual(logsAt("info"), []);
+					clock.tick(1);
+					assert.deepStrictEqual(logsAt("info"), [notice]);
+					clock.tick(60_000);
+					assert.deepStrictEqual(logsAt("info"), [notice]);
+				});
+
+				it("does not say the first build is still running after it failed", async () => {
+					compile();
+					await flush();
+
+					childProcess.emit("message", buildError("initial"));
+					await flush();
+					clock.tick(60_000);
+
+					assert.deepStrictEqual(logsAt("info"), []);
+				});
+			});
+		});
+	});
+
+	describe("copyViteBundleToNative", () => {
+		it("copies the other files when one fails, and returns the failed one", () => {
+			const copied: string[] = [];
+			const fs = testInjector.resolve("fs");
+			fs.exists = () => true;
+			fs.createDirectory = () => {};
+			fs.copyFile = (source: string) => {
+				if (source.endsWith("a.mjs")) {
+					throw new Error("EBUSY");
+				}
+				copied.push(source);
+			};
+
+			const uncopied = (<any>bundlerCompilerService).copyViteBundleToNative(
+				"/output",
+				"/native",
+				["a.mjs", "b.mjs"],
+			);
+
+			assert.deepStrictEqual(uncopied, ["a.mjs"]);
+			assert.deepStrictEqual(copied, [path.join("/output", "b.mjs")]);
 		});
 	});
 
@@ -872,6 +1115,7 @@ describe("BundlerCompilerService", () => {
 		let spawnOptions: any = null;
 		let copies: any[][] = null;
 		let removals: any[][] = null;
+		let uncopied: string[] = null;
 		let syncEvents: any[] = null;
 		let buildProcessStarted = false;
 
@@ -894,7 +1138,11 @@ describe("BundlerCompilerService", () => {
 				buildProcessStarted = true;
 				return fakeChildProcess(1);
 			};
-			service.copyViteBundleToNative = (...args: any[]) => copies.push(args);
+			uncopied = [];
+			service.copyViteBundleToNative = (...args: any[]) => {
+				copies.push(args);
+				return uncopied;
+			};
 			service.removeViteFilesFromNative = (...args: any[]) =>
 				removals.push(args);
 			testInjector.resolve("childProcess").spawn = (
@@ -988,6 +1236,140 @@ describe("BundlerCompilerService", () => {
 					platform: "ios",
 				},
 			]);
+		});
+
+		it("copies the files of a sync-files message without a restart, and only after the initial build", async () => {
+			const syncFiles = {
+				type: "nativescript:sync-files",
+				files: ["ns-vite-dev-snapshot/main.mjs"],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			};
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", syncFiles);
+			assert.deepStrictEqual(copies, []);
+
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", syncFiles);
+
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.deepStrictEqual(copies, [
+				[
+					"/project/.ns-vite-build/ios",
+					"/platform/app/app",
+					["ns-vite-dev-snapshot/main.mjs"],
+				],
+			]);
+			assert.deepStrictEqual(syncEvents, [
+				{
+					files: ["/platform/app/app/ns-vite-dev-snapshot/main.mjs"],
+					staleFiles: [],
+					removedFiles: ["/platform/app/app/ns-vite-dev-snapshot/old.mjs"],
+					hasOnlyHotUpdateFiles: true,
+					hasNativeChanges: false,
+					syncOnly: true,
+					hmrData: { hash: "", fallbackFiles: [] },
+					platform: "ios",
+				},
+			]);
+		});
+
+		it("removes without copying for a sync-files message that only removes, and ignores one with no paths", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [42, ""],
+				removedFiles: "old.mjs",
+			});
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: [],
+				removedFiles: ["ns-vite-dev-snapshot/old.mjs"],
+			});
+
+			assert.deepStrictEqual(copies, []);
+			assert.deepStrictEqual(removals, [
+				["/platform/app/app", ["ns-vite-dev-snapshot/old.mjs"]],
+			]);
+			assert.lengthOf(syncEvents, 1);
+			assert.deepStrictEqual(syncEvents[0].files, []);
+		});
+
+		it("ignores the paths of a sync-files message outside the app directory", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			removals = [];
+
+			serveProcess.emit("message", {
+				type: "nativescript:sync-files",
+				files: ["../outside.mjs", "/etc/hosts", "fonts/../../x", "fonts/a.ttf"],
+				removedFiles: ["../outside.mjs", ".", "fonts/old.ttf"],
+			});
+
+			assert.deepStrictEqual(copies[0][2], ["fonts/a.ttf"]);
+			assert.deepStrictEqual(removals[0][1], ["fonts/old.ttf"]);
+			assert.deepStrictEqual(syncEvents[0].files, [
+				"/platform/app/app/fonts/a.ttf",
+			]);
+			assert.deepStrictEqual(syncEvents[0].removedFiles, [
+				"/platform/app/app/fonts/old.ttf",
+			]);
+		});
+
+		it("syncs only the files it copied, and copies the others with the next sync-files message", async () => {
+			const compiling = compile();
+			await flush();
+			serveProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compiling;
+			copies = [];
+			const sync = (files: string[], removedFiles: string[] = []) =>
+				serveProcess.emit("message", {
+					type: "nativescript:sync-files",
+					files,
+					removedFiles,
+				});
+
+			uncopied = ["a.mjs", "b.mjs"];
+			sync(["a.mjs", "b.mjs", "c.mjs"]);
+			assert.deepStrictEqual(syncEvents[0].files, ["/platform/app/app/c.mjs"]);
+
+			uncopied = [];
+			sync(["d.mjs"], ["b.mjs"]);
+			assert.deepStrictEqual(copies[1][2], ["a.mjs", "d.mjs"]);
+			assert.deepStrictEqual(syncEvents[1].files, [
+				"/platform/app/app/a.mjs",
+				"/platform/app/app/d.mjs",
+			]);
+
+			sync(["e.mjs"]);
+			assert.deepStrictEqual(copies[2][2], ["e.mjs"]);
 		});
 
 		it("fails the run when the dev server exits before its first build message", async () => {
