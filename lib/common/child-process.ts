@@ -85,12 +85,15 @@ export class ChildProcess extends EventEmitter implements IChildProcess {
 			const cwd = options?.cwd ?? process.cwd();
 			command = resolve(cwd, command);
 		}
+		const { hideArgsInTrace, ...spawnOptions } = options ?? {};
 		this.$logger.trace(
 			"spawn: %s %s",
 			command,
-			this.getArgumentsAsQuotedString(args),
+			hideArgsInTrace
+				? "<arguments hidden>"
+				: this.getArgumentsAsQuotedString(args),
 		);
-		return child_process.spawn(command, args, options);
+		return child_process.spawn(command, args, spawnOptions);
 	}
 
 	public fork(
