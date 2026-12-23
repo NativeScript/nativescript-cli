@@ -1594,7 +1594,7 @@ describe("tvOS App_Resources defaults", () => {
 describe("plugin xcframeworks without a tvOS library", () => {
 	async function prepare(
 		platformOverride: string,
-		supportedPlatforms: string[],
+		...copies: string[][]
 	): Promise<{ added: string[]; warnings: string[] }> {
 		const added: string[] = [];
 		const warnings: string[] = [];
@@ -1604,8 +1604,10 @@ describe("plugin xcframeworks without a tvOS library", () => {
 		);
 		testInjector.register("hostInfo", { isWindows: false, isDarwin: true });
 		testInjector.register("plistParser", {
-			parseFileSync: () => ({
-				AvailableLibraries: supportedPlatforms.map((SupportedPlatform) => ({
+			parseFileSync: (plistPath: string) => ({
+				AvailableLibraries: copies[
+					Number(plistPath.match(/copy-(\d+)/)[1])
+				].map((SupportedPlatform) => ({
 					SupportedPlatform,
 					LibraryIdentifier: SupportedPlatform,
 					LibraryPath: "Plugin.framework",
@@ -1627,11 +1629,13 @@ describe("plugin xcframeworks without a tvOS library", () => {
 			"Plugin.xcframework",
 		];
 
-		await iOSProjectService.prepareFrameworks(
-			"/plugin/platforms/ios",
-			{ name: "plugin" },
-			testInjector.resolve("projectData"),
-		);
+		for (const index of copies.keys()) {
+			await iOSProjectService.prepareFrameworks(
+				`/copy-${index}/platforms/ios`,
+				{ name: "plugin" },
+				testInjector.resolve("projectData"),
+			);
+		}
 		return { added, warnings };
 	}
 
@@ -1648,6 +1652,12 @@ describe("plugin xcframeworks without a tvOS library", () => {
 
 		assert.deepStrictEqual(added, ["Plugin.xcframework"]);
 		assert.deepStrictEqual(warnings, []);
+	});
+
+	it("do not block a same-named xcframework that has a tvOS library", async () => {
+		const { added } = await prepare("tvos", ["ios"], ["ios", "tvos"]);
+
+		assert.deepStrictEqual(added, ["Plugin.xcframework"]);
 	});
 
 	it("are added for tvOS when they do ship a tvOS library", async () => {

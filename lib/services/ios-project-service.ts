@@ -694,14 +694,13 @@ export class IOSProjectService
 			);
 			return;
 		}
-		this._addedFrameworks.add(frameworkName);
-
 		if (this.isMissingTvOSLibrary(frameworkPath, projectData)) {
 			this.$logger.warn(
 				`Skipping ${frameworkPath} because it has no tvOS library. Native APIs it provides will not be available on tvOS.`,
 			);
 			return;
 		}
+		this._addedFrameworks.add(frameworkName);
 
 		this.validateFramework(frameworkPath);
 
