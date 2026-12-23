@@ -30,15 +30,13 @@ describe("node-package-manager", () => {
 				expectedName: "some-template",
 			},
 			{
-				name:
-					"should return both name and version when valid fullName with scope passed",
+				name: "should return both name and version when valid fullName with scope passed",
 				templateFullName: "@nativescript/some-template@1.0.0",
 				expectedVersion: "1.0.0",
 				expectedName: "@nativescript/some-template",
 			},
 			{
-				name:
-					"should return only name when version is not specified and the template is scoped",
+				name: "should return only name when version is not specified and the template is scoped",
 				templateFullName: "@nativescript/some-template",
 				expectedVersion: "",
 				expectedName: "@nativescript/some-template",
@@ -54,7 +52,7 @@ describe("node-package-manager", () => {
 				const testInjector = createTestInjector();
 				const npm = testInjector.resolve<NodePackageManager>("npm");
 				const templateNameParts = await npm.getPackageNameParts(
-					testCase.templateFullName
+					testCase.templateFullName,
 				);
 				assert.strictEqual(templateNameParts.name, testCase.expectedName);
 				assert.strictEqual(templateNameParts.version, testCase.expectedVersion);
@@ -94,6 +92,43 @@ describe("node-package-manager", () => {
 				});
 				assert.strictEqual(templateFullName, testCase.expectedFullName);
 			});
+		});
+	});
+
+	describe("view", () => {
+		const distTags = { latest: "9.2.0", next: "9.3.0-next.1" };
+		const versions = ["9.1.0", "9.2.0"];
+
+		[
+			{ name: "an object", output: distTags, expected: distTags },
+			{
+				name: "an object wrapped in an array (npm 12)",
+				output: [distTags],
+				expected: distTags,
+			},
+			{ name: "a list of versions", output: versions, expected: versions },
+		].forEach(({ name, output, expected }) => {
+			it(`returns the result when the output is ${name}`, async () => {
+				const testInjector = createTestInjector();
+				testInjector.resolve("childProcess").exec = async () =>
+					JSON.stringify(output);
+				const packageManager = testInjector.resolve<NodePackageManager>("npm");
+
+				assert.deepStrictEqual(
+					await packageManager.view("nativescript", { "dist-tags": true }),
+					expected,
+				);
+			});
+		});
+
+		it("returns null when there is no output", async () => {
+			const testInjector = createTestInjector();
+			testInjector.resolve("childProcess").exec = async () => "";
+			const packageManager = testInjector.resolve<NodePackageManager>("npm");
+
+			assert.isNull(
+				await packageManager.view("nativescript", { gradle: true }),
+			);
 		});
 	});
 });

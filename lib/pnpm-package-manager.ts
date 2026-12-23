@@ -108,7 +108,7 @@ export class PnpmPackageManager extends BasePackageManager {
 		}
 
 		try {
-			return JSON.parse(viewResult);
+			return this.parseViewResult(viewResult);
 		} catch (err) {
 			return null;
 		}

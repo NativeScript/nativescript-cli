@@ -141,6 +141,15 @@ export abstract class BasePackageManager implements INodePackageManager {
 		};
 	}
 
+	/**
+	 * Since npm 12, `npm view --json` always prints an array with one item per
+	 * matched version; earlier versions print a single result without the array.
+	 */
+	protected parseViewResult(viewResult: string): any {
+		const result = JSON.parse(viewResult);
+		return Array.isArray(result) && result.length === 1 ? result[0] : result;
+	}
+
 	protected getFlagsString(config: any, asArray: boolean): any {
 		const array: Array<string> = [];
 		for (const flag in config) {

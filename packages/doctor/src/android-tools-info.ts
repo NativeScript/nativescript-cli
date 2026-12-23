@@ -661,8 +661,12 @@ export class AndroidToolsInfo implements NativeScriptDoctor.IAndroidToolsInfo {
 						`npm view ${runtimePackage.name} dist-tags --json`,
 					);
 					const jsonNpmViewOutput = JSON.parse(npmViewOutput);
+					// npm 12 wraps the result in an array
+					const distTags = Array.isArray(jsonNpmViewOutput)
+						? jsonNpmViewOutput[0]
+						: jsonNpmViewOutput;
 
-					runtimeVersion = jsonNpmViewOutput[runtimeVersion] || runtimeVersion;
+					runtimeVersion = distTags[runtimeVersion] || runtimeVersion;
 				} catch (err) {
 					// Maybe there's no npm here
 				}
