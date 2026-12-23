@@ -123,7 +123,7 @@ export class MigrateController
 		{
 			packageName: "@nativescript/core",
 			minVersion: "6.5.0",
-			desiredVersion: "~9.1.0",
+			desiredVersion: "~9.2.0",
 			shouldAddIfMissing: true,
 		},
 		{
@@ -133,7 +133,7 @@ export class MigrateController
 		{
 			packageName: "@nativescript/types",
 			minVersion: "7.0.0",
-			desiredVersion: "~9.1.0",
+			desiredVersion: "~9.2.0",
 			isDev: true,
 		},
 		{
@@ -166,7 +166,7 @@ export class MigrateController
 		{
 			packageName: "nativescript-vue",
 			minVersion: "2.7.0",
-			desiredVersion: "~3.0.0",
+			desiredVersion: "~3.1.0",
 			async shouldMigrateAction(
 				dependency: IMigrationDependency,
 				projectData: IProjectData,
@@ -176,10 +176,14 @@ export class MigrateController
 					return false;
 				}
 
-				return await this.shouldMigrateDependencyVersion(
-					dependency,
-					projectData,
-					loose,
+				// the action swaps Vue 2 packages, which Vue 3 apps don't have
+				return (
+					(await this.isOnVue2(projectData)) &&
+					(await this.shouldMigrateDependencyVersion(
+						dependency,
+						projectData,
+						loose,
+					))
 				);
 			},
 			migrateAction: this.migrateNativeScriptVue.bind(this),
@@ -297,13 +301,13 @@ export class MigrateController
 		{
 			packageName: "@nativescript/ios",
 			minVersion: "6.5.3",
-			desiredVersion: "~9.1.0",
+			desiredVersion: "~9.2.0",
 			isDev: true,
 		},
 		{
 			packageName: "@nativescript/android",
 			minVersion: "7.0.0",
-			desiredVersion: "~9.1.0",
+			desiredVersion: "~9.2.0",
 			isDev: true,
 		},
 	];
@@ -1472,63 +1476,34 @@ export class MigrateController
 		return dependencies;
 	}
 
-	private async migrateNativeScriptVue(): Promise<IMigrationDependency[]> {
-		const dependencies: IMigrationDependency[] = [
-			{
-				packageName: "nativescript-vue-template-compiler",
-				minVersion: "2.7.0",
-				desiredVersion: "~2.9.3",
-				isDev: true,
-				shouldAddIfMissing: true,
-			},
-			{
-				packageName: "nativescript-vue-devtools",
-				minVersion: "1.4.0",
-				desiredVersion: "~1.5.1",
-				isDev: true,
-			},
-			{
-				packageName: "vue-loader",
-				shouldRemove: true,
-			},
-			{
-				packageName: "babel-loader",
-				shouldRemove: true,
-			},
-			{
-				packageName: "babel-traverse",
-				shouldRemove: true,
-			},
-			{
-				packageName: "babel-types",
-				shouldRemove: true,
-			},
-			{
-				packageName: "babylon",
-				shouldRemove: true,
-			},
-			{
-				packageName: "@babel/core",
-				shouldRemove: true,
-			},
-			{
-				packageName: "@babel/preset-env",
-				shouldRemove: true,
-			},
-			// remove any version of vue
-			{
-				packageName: "vue",
-				shouldRemove: true,
-			},
-			// add latest
-			{
-				packageName: "vue",
-				desiredVersion: "2.6.12",
-				isDev: true,
-			},
-		];
+	protected async isOnVue2(projectData: IProjectData): Promise<boolean> {
+		const installed = semver.coerce(
+			await this.$packageInstallationManager.getInstalledDependencyVersion(
+				"nativescript-vue",
+				projectData.projectDir,
+			),
+		);
+		return !!installed && installed.major < 3;
+	}
 
-		return dependencies;
+	private async migrateNativeScriptVue(): Promise<IMigrationDependency[]> {
+		this.$logger.warn(
+			"nativescript-vue 3 uses Vue 3. Port the app's code to Vue 3 before running it: https://v3-migration.vuejs.org",
+		);
+
+		return [
+			"nativescript-vue-template-compiler",
+			"nativescript-vue-devtools",
+			"vue",
+			"vue-template-compiler",
+			"vue-loader",
+			"babel-loader",
+			"babel-traverse",
+			"babel-types",
+			"babylon",
+			"@babel/core",
+			"@babel/preset-env",
+		].map((packageName) => ({ packageName, shouldRemove: true }));
 	}
 
 	private async migrateNativeScriptSvelte(): Promise<IMigrationDependency[]> {
