@@ -652,6 +652,32 @@ export class IOSProjectService
 		this._addedStaticLibs.clear();
 	}
 
+	/**
+	 * Xcode fails the whole build when a linked xcframework has no library for
+	 * the platform being built.
+	 */
+	private isMissingTvOSLibrary(
+		frameworkPath: string,
+		projectData: IProjectData,
+	): boolean {
+		if (
+			path.extname(frameworkPath) !== ".xcframework" ||
+			!this.$devicePlatformsConstants.istvOS(
+				this.getPlatformData(projectData).normalizedPlatformName,
+			)
+		) {
+			return false;
+		}
+
+		const { AvailableLibraries } = this.$plistParser.parseFileSync(
+			path.join(frameworkPath, "Info.plist"),
+		);
+		return !AvailableLibraries.some(
+			(library: { SupportedPlatform: string }) =>
+				library.SupportedPlatform === "tvos",
+		);
+	}
+
 	private async addFramework(
 		frameworkPath: string,
 		projectData: IProjectData,
@@ -669,6 +695,13 @@ export class IOSProjectService
 			return;
 		}
 		this._addedFrameworks.add(frameworkName);
+
+		if (this.isMissingTvOSLibrary(frameworkPath, projectData)) {
+			this.$logger.warn(
+				`Skipping ${frameworkPath} because it has no tvOS library. Native APIs it provides will not be available on tvOS.`,
+			);
+			return;
+		}
 
 		this.validateFramework(frameworkPath);
 
