@@ -170,6 +170,11 @@ export class CommandDispatcher implements ICommandDispatcher {
 			await this.$versionsService.getNativescriptCliVersion();
 		spinner.stop();
 
+		if (!nativescriptCliVersion.latestVersion) {
+			spinner.warn("Unable to check for updates.");
+			return;
+		}
+
 		const packageManagerName =
 			await this.$packageManager.getPackageManagerName();
 		let updateCommand = "";

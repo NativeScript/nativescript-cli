@@ -446,6 +446,23 @@ describe("androidToolsInfo", () => {
 				});
 			},
 		);
+
+		it("resolves a runtime tag from the array npm 12 prints", () => {
+			const childProcess: ChildProcess = <any>{
+				execSync: () => JSON.stringify([{ next: "8.1.0" }]),
+			};
+			const androidToolsInfo = new AndroidToolsInfo(
+				childProcess,
+				<any>{},
+				<any>{},
+				new Helpers(<any>{}),
+			);
+
+			assert.equal(
+				(androidToolsInfo as any).getRuntimeVersion({ runtimeVersion: "next" }),
+				"8.1.0",
+			);
+		});
 	});
 
 	describe("validataMaxSupportedTargetSdk", () => {
