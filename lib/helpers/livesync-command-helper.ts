@@ -222,10 +222,16 @@ export class LiveSyncCommandHelper implements ILiveSyncCommandHelper {
 					deviceDescriptors,
 				});
 			} catch (err) {
-				this.$runController.removeListener(
-					RunOnDeviceEvents.runOnDeviceStopped,
-					onRunOnDeviceStopped,
-				);
+				if (
+					this.$runController.getDeviceDescriptors({
+						projectDir: this.$projectData.projectDir,
+					}).length === 0
+				) {
+					this.$runController.removeListener(
+						RunOnDeviceEvents.runOnDeviceStopped,
+						onRunOnDeviceStopped,
+					);
+				}
 				throw err;
 			}
 		}

@@ -252,6 +252,7 @@ describe("LiveSyncCommandHelper", () => {
 			const helper = injector.resolve("liveSyncCommandHelper");
 			const expectedError = new Error("run failed");
 
+			runController.deviceDescriptors = [];
 			runController.run = async () => {
 				throw expectedError;
 			};
@@ -268,6 +269,44 @@ describe("LiveSyncCommandHelper", () => {
 				runController.listenerCount(RunOnDeviceEvents.runOnDeviceStopped),
 				0,
 			);
+		});
+
+		it("keeps the listener attached and propagates when run() rejects while active session descriptors remain", async () => {
+			const attached = [device("phone")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const expectedError = new Error("run failed");
+			const exitCodes: number[] = [];
+			(process.exit as any) = (code: number) => {
+				exitCodes.push(code);
+			};
+
+			runController.run = async () => {
+				throw expectedError;
+			};
+
+			let actualError: Error;
+			try {
+				await helper.executeLiveSyncOperation(attached, "iOS", {});
+			} catch (err) {
+				actualError = err;
+			}
+
+			assert.strictEqual(actualError, expectedError);
+			assert.equal(
+				runController.listenerCount(RunOnDeviceEvents.runOnDeviceStopped),
+				1,
+			);
+
+			runController.deviceDescriptors = [];
+			runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+				projectDir: "/project",
+				deviceIdentifier: "phone",
+				keepProcessAlive: false,
+			});
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(exitCodes, [ErrorCodes.ALL_DEVICES_DISCONNECTED]);
 		});
 	});
 });
