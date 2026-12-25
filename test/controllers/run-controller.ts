@@ -229,6 +229,63 @@ describe("RunController", () => {
 				assert.isFalse(isAttachToHmrStatusCalled);
 			});
 		});
+		describe("initial sync failures", () => {
+			it("stops the device and emits runOnDeviceStopped when initial build fails", async () => {
+				mockDevicesService(injector, [iOSDevice]);
+				const prepareController: PrepareController =
+					injector.resolve("prepareController");
+				prepareController.prepare = async (currentPrepareData: PrepareData) => {
+					prepareData = currentPrepareData;
+					return { platform: prepareData.platform, hasNativeChanges: true };
+				};
+				const stoppedEvents: any[] = [];
+				runController.on(RunOnDeviceEvents.runOnDeviceStopped, (data) =>
+					stoppedEvents.push(data),
+				);
+
+				await runController.run({
+					liveSyncInfo,
+					deviceDescriptors: [
+						{
+							...iOSDeviceDescriptor,
+							buildAction: async () => {
+								throw new Error("build failed");
+							},
+						},
+					],
+				});
+
+				assert.lengthOf(stoppedEvents, 1);
+				assert.equal(stoppedEvents[0].deviceIdentifier, "myiOSDevice");
+				assert.isNotOk(stoppedEvents[0].keepProcessAlive);
+				assert.deepEqual(
+					runController.getDeviceDescriptors({ projectDir }),
+					[],
+				);
+			});
+
+			it("rejects run() when initial prepare fails", async () => {
+				mockDevicesService(injector, [iOSDevice]);
+				const expectedError = new Error("prepare failed");
+				const prepareController: PrepareController =
+					injector.resolve("prepareController");
+				prepareController.prepare = async () => {
+					throw expectedError;
+				};
+
+				let actualError: Error;
+				try {
+					await runController.run({
+						liveSyncInfo,
+						deviceDescriptors: [iOSDeviceDescriptor],
+					});
+				} catch (err) {
+					actualError = err;
+				}
+
+				assert.strictEqual(actualError, expectedError);
+			});
+		});
 		describe("watch", () => {
 			const testCases = [
 				{
@@ -786,8 +843,12 @@ describe("RunController", () => {
 			it("warns without a run error when the copy fails", async () => {
 				await run([iOSSimulator]);
 				const errors: unknown[] = [];
+				const stoppedEvents: unknown[] = [];
 				runController.on(RunOnDeviceEvents.runOnDeviceError, (error) =>
 					errors.push(error),
+				);
+				runController.on(RunOnDeviceEvents.runOnDeviceStopped, (data) =>
+					stoppedEvents.push(data),
 				);
 				injector.resolve("iOSLiveSyncService").liveSyncWatchAction =
 					async () => {
@@ -812,6 +873,7 @@ describe("RunController", () => {
 				);
 
 				assert.deepStrictEqual(errors, []);
+				assert.deepStrictEqual(stoppedEvents, []);
 				assert.lengthOf(warnings, 1);
 				assert.include(warnings[0], "device disconnected");
 			});

@@ -196,30 +196,45 @@ export class LiveSyncCommandHelper implements ILiveSyncCommandHelper {
 			});
 			return;
 		} else {
-			await this.$runController.run({
-				liveSyncInfo,
-				deviceDescriptors,
-			});
-		}
-
-		this.$runController.on(
-			RunOnDeviceEvents.runOnDeviceStopped,
-			async (data: {
+			const onRunOnDeviceStopped = async (data: {
 				projectDir: string;
 				deviceIdentifier: string;
 				keepProcessAlive: boolean;
 			}) => {
-				const devices = await this.getDeviceInstances(platform);
-				const remainingDevicesToSync = devices.map(
-					(d) => d.deviceInfo.identifier,
-				);
+				const remainingDevicesToSync = this.$runController
+					.getDeviceDescriptors({ projectDir: data.projectDir })
+					.map((d) => d.identifier);
 
 				_.remove(remainingDevicesToSync, (d) => d === data.deviceIdentifier);
 				if (remainingDevicesToSync.length === 0 && !data.keepProcessAlive) {
 					process.exit(ErrorCodes.ALL_DEVICES_DISCONNECTED);
 				}
-			},
-		);
+			};
+
+			this.$runController.on(
+				RunOnDeviceEvents.runOnDeviceStopped,
+				onRunOnDeviceStopped,
+			);
+
+			try {
+				await this.$runController.run({
+					liveSyncInfo,
+					deviceDescriptors,
+				});
+			} catch (err) {
+				if (
+					this.$runController.getDeviceDescriptors({
+						projectDir: this.$projectData.projectDir,
+					}).length === 0
+				) {
+					this.$runController.removeListener(
+						RunOnDeviceEvents.runOnDeviceStopped,
+						onRunOnDeviceStopped,
+					);
+				}
+				throw err;
+			}
+		}
 	}
 
 	public async validatePlatform(

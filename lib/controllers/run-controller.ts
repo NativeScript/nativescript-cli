@@ -950,15 +950,25 @@ export class RunController extends EventEmitter implements IRunController {
 			}
 		};
 
-		await this.addActionToChain(projectData.projectDir, () =>
-			this.$devicesService.execute(deviceAction, (device: Mobile.IDevice) =>
-				_.some(
-					deviceDescriptors,
-					(deviceDescriptor) =>
-						deviceDescriptor.identifier === device.deviceInfo.identifier,
-				),
-			),
-		);
+		let initialSyncError: unknown;
+		await this.addActionToChain(projectData.projectDir, async () => {
+			try {
+				await this.$devicesService.execute(
+					deviceAction,
+					(device: Mobile.IDevice) =>
+						_.some(
+							deviceDescriptors,
+							(deviceDescriptor) =>
+								deviceDescriptor.identifier === device.deviceInfo.identifier,
+						),
+				);
+			} catch (err) {
+				initialSyncError = err;
+			}
+		});
+		if (initialSyncError) {
+			throw initialSyncError;
+		}
 	}
 
 	/**
