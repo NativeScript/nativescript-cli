@@ -2,6 +2,8 @@ import { assert } from "chai";
 import { EventEmitter } from "events";
 import { InjectorStub } from "../stubs";
 import { LiveSyncCommandHelper } from "../../lib/helpers/livesync-command-helper";
+import { ErrorCodes } from "../../lib/common/enums";
+import { RunOnDeviceEvents } from "../../lib/constants";
 
 const device = (identifier: string, platform: string = "iOS"): any => ({
 	deviceInfo: { identifier, platform },
@@ -129,6 +131,107 @@ describe("LiveSyncCommandHelper", () => {
 			assert.deepEqual(identifiers(runController.runs[0].deviceDescriptors), [
 				"picked",
 			]);
+		});
+	});
+
+	describe("executeLiveSyncOperation runOnDeviceStopped handling", () => {
+		const originalExit = process.exit;
+
+		afterEach(() => {
+			process.exit = originalExit;
+		});
+
+		it("exits with ALL_DEVICES_DISCONNECTED when initial sync emits runOnDeviceStopped during run()", async () => {
+			const attached = [device("phone")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const exitCodes: number[] = [];
+			(process.exit as any) = (code: number) => {
+				exitCodes.push(code);
+			};
+
+			runController.run = async () => {
+				runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+					projectDir: "/project",
+					deviceIdentifier: "phone",
+					keepProcessAlive: false,
+				});
+			};
+
+			await helper.executeLiveSyncOperation(attached, "iOS", {});
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(exitCodes, [ErrorCodes.ALL_DEVICES_DISCONNECTED]);
+		});
+
+		it("does not exit when a stopped device remains attached", async () => {
+			const attached = [device("phone"), device("other")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const exitCodes: number[] = [];
+			(process.exit as any) = (code: number) => {
+				exitCodes.push(code);
+			};
+
+			runController.run = async () => {
+				runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+					projectDir: "/project",
+					deviceIdentifier: "phone",
+					keepProcessAlive: false,
+				});
+			};
+
+			await helper.executeLiveSyncOperation(attached, "iOS", {});
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(exitCodes, []);
+		});
+
+		it("does not exit when keepProcessAlive is true", async () => {
+			const attached = [device("phone")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const exitCodes: number[] = [];
+			(process.exit as any) = (code: number) => {
+				exitCodes.push(code);
+			};
+
+			runController.run = async () => {
+				runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+					projectDir: "/project",
+					deviceIdentifier: "phone",
+					keepProcessAlive: true,
+				});
+			};
+
+			await helper.executeLiveSyncOperation(attached, "iOS", {});
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(exitCodes, []);
+		});
+
+		it("detaches the listener and propagates when run() rejects unexpectedly", async () => {
+			const attached = [device("phone")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const expectedError = new Error("run failed");
+
+			runController.run = async () => {
+				throw expectedError;
+			};
+
+			let actualError: Error;
+			try {
+				await helper.executeLiveSyncOperation(attached, "iOS", {});
+			} catch (err) {
+				actualError = err;
+			}
+
+			assert.strictEqual(actualError, expectedError);
+			assert.equal(
+				runController.listenerCount(RunOnDeviceEvents.runOnDeviceStopped),
+				0,
+			);
 		});
 	});
 });
