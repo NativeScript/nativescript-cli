@@ -201,10 +201,9 @@ export class LiveSyncCommandHelper implements ILiveSyncCommandHelper {
 				deviceIdentifier: string;
 				keepProcessAlive: boolean;
 			}) => {
-				const devices = await this.getDeviceInstances(platform);
-				const remainingDevicesToSync = devices.map(
-					(d) => d.deviceInfo.identifier,
-				);
+				const remainingDevicesToSync = this.$runController
+					.getDeviceDescriptors({ projectDir: data.projectDir })
+					.map((d) => d.identifier);
 
 				_.remove(remainingDevicesToSync, (d) => d === data.deviceIdentifier);
 				if (remainingDevicesToSync.length === 0 && !data.keepProcessAlive) {

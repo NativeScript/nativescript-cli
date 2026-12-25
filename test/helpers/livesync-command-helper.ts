@@ -15,6 +15,10 @@ function createTestInjector(attached: any[]) {
 	const runController = Object.assign(new EventEmitter(), {
 		stops: <any[]>[],
 		runs: <any[]>[],
+		deviceDescriptors: attached.map((d: any) => ({
+			identifier: d.deviceInfo.identifier,
+		})),
+		getDeviceDescriptors: (_data?: any) => runController.deviceDescriptors,
 		stop: async (data: any): Promise<void> =>
 			void runController.stops.push(data),
 		run: async (data: any): Promise<void> => void runController.runs.push(data),
@@ -185,6 +189,38 @@ describe("LiveSyncCommandHelper", () => {
 			await new Promise((resolve) => setImmediate(resolve));
 
 			assert.deepEqual(exitCodes, []);
+		});
+
+		it("stays alive for the first failing session device and exits when the last session device fails", async () => {
+			const attached = [device("phone1"), device("phone2")];
+			const { injector, runController } = createTestInjector(attached);
+			const helper = injector.resolve("liveSyncCommandHelper");
+			const exitCodes: number[] = [];
+			(process.exit as any) = (code: number) => {
+				exitCodes.push(code);
+			};
+
+			runController.run = async () => {
+				runController.deviceDescriptors = [{ identifier: "phone2" }];
+				runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+					projectDir: "/project",
+					deviceIdentifier: "phone1",
+					keepProcessAlive: false,
+				});
+				assert.deepEqual(exitCodes, []);
+
+				runController.deviceDescriptors = [];
+				runController.emit(RunOnDeviceEvents.runOnDeviceStopped, {
+					projectDir: "/project",
+					deviceIdentifier: "phone2",
+					keepProcessAlive: false,
+				});
+			};
+
+			await helper.executeLiveSyncOperation(attached, "iOS", {});
+			await new Promise((resolve) => setImmediate(resolve));
+
+			assert.deepEqual(exitCodes, [ErrorCodes.ALL_DEVICES_DISCONNECTED]);
 		});
 
 		it("does not exit when keepProcessAlive is true", async () => {
