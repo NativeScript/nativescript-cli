@@ -230,8 +230,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		);
 	}
 
-	public async interpolateData(_projectData: IProjectData): Promise<void> {
-	}
+	public async interpolateData(_projectData: IProjectData): Promise<void> {}
 
 	public interpolateConfigurationFile(_projectData: IProjectData): void {}
 
@@ -274,28 +273,28 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		const { projectRoot } = this.getPlatformData(projectData);
 		const resources = this.resourcesDir(projectData);
 		const template = path.join(this.frameworkDir(projectData), "project");
-		const overlay = listFiles(resources).filter(
-			(f) => !INPUTS.includes(f.split("/")[0]) && !GENERATED.includes(f),
-		);
+		const sources = new Map<string, string>();
+		for (const file of listFiles(template)) {
+			if (!GENERATED.includes(file) && !file.startsWith(toPosix(RESFILE))) {
+				sources.set(file, path.join(template, file));
+			}
+		}
+		for (const file of listFiles(resources)) {
+			if (!INPUTS.includes(file.split("/")[0]) && !GENERATED.includes(file)) {
+				sources.set(file, path.join(resources, file));
+			}
+		}
 		const state = path.join(projectRoot, OVERLAY_STATE);
 		const previous: string[] = fs.existsSync(state)
 			? JSON.parse(fs.readFileSync(state, "utf8"))
 			: [];
-		for (const file of previous.filter((f) => !overlay.includes(f))) {
-			const original = path.join(template, file);
-			if (fs.existsSync(original)) {
-				fs.copyFileSync(original, path.join(projectRoot, file));
-			} else {
-				fs.rmSync(path.join(projectRoot, file), { force: true });
-			}
+		for (const file of previous.filter((f) => !sources.has(f))) {
+			fs.rmSync(path.join(projectRoot, file), { force: true });
 		}
-		for (const file of overlay) {
-			writeIfChanged(
-				path.join(projectRoot, file),
-				fs.readFileSync(path.join(resources, file)),
-			);
+		for (const [file, source] of sources) {
+			writeIfChanged(path.join(projectRoot, file), fs.readFileSync(source));
 		}
-		writeIfChanged(state, JSON.stringify(overlay));
+		writeIfChanged(state, JSON.stringify([...sources.keys()]));
 	}
 
 	public async buildProject(

@@ -271,6 +271,23 @@ describe("HarmonyOSProjectService", () => {
 		assert.include(await failure(build()), "can't be a HarmonyOS bundle name");
 	});
 
+	it("takes over the project files of another runtime", async () => {
+		const ets = "entry/src/main/ets/nativescript";
+		write(framework, { [`project/${ets}/Old.ets`]: "old" });
+		service.prepareAppResources(project);
+		fs.rmSync(path.join(framework, "project", ets, "Old.ets"));
+		write(framework, {
+			[`project/${ets}/New.ets`]: "new",
+			"project/entry/src/main/module.json5": "newer",
+		});
+		service.prepareAppResources(project);
+		const read = (file: string) =>
+			fs.readFileSync(path.join(platform, file), "utf8");
+		assert.equal(read(`${ets}/New.ets`), "new");
+		assert.equal(read("entry/src/main/module.json5"), "newer");
+		assert.isFalse(fs.existsSync(path.join(platform, ets, "Old.ets")));
+	});
+
 	it("builds again when another runtime is installed", async () => {
 		await build();
 		const changes: any = {};
