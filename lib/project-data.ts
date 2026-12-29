@@ -364,6 +364,7 @@ export class ProjectData implements IProjectData {
 				windows: "",
 				linux: "",
 				xbox: "",
+				harmonyos: "",
 			};
 		}
 
@@ -374,6 +375,7 @@ export class ProjectData implements IProjectData {
 			windows: config.id,
 			linux: config.id,
 			xbox: config.id,
+			harmonyos: config.id,
 		};
 
 		if (config.ios && config.ios.id) {
@@ -393,6 +395,9 @@ export class ProjectData implements IProjectData {
 		}
 		if ((config as any).xbox && (config as any).xbox.id) {
 			identifier.xbox = (config as any).xbox.id;
+		}
+		if (config.harmonyos && config.harmonyos.id) {
+			identifier.harmonyos = config.harmonyos.id;
 		}
 
 		return identifier;

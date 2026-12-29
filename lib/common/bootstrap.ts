@@ -221,6 +221,10 @@ injector.require(
 	"./mobile/xbox/xbox-device-discovery",
 );
 injector.require(
+	"harmonyOSDeviceDiscovery",
+	"./mobile/harmonyos/harmonyos-device-discovery",
+);
+injector.require(
 	"androidEmulatorDiscovery",
 	"./mobile/mobile-core/android-emulator-discovery",
 );

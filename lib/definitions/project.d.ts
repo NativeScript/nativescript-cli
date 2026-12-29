@@ -278,6 +278,7 @@ interface INsConfig {
 	visionos?: INSConfigVisionOS;
 	windows?: INsConfigWindows;
 	linux?: INsConfigLinux;
+	harmonyos?: INsConfigPlaform;
 	ignoredNativeDependencies?: string[];
 	hooks?: INsConfigHooks[];
 	projectName?: string;

@@ -4,7 +4,8 @@ import * as crypto from "crypto";
 import { IChildProcess, ISpawnResult } from "../common/declarations";
 
 /**
- * Native code of the app (`App_Resources/Linux`) or a plugin (`platforms/linux`):
+ * Native code of the app (`App_Resources/Linux`) or a plugin (`platforms/linux`), also
+ * used for HarmonyOS:
  *
  *   src/            C / C++ sources (and headers), compiled into lib<name>.so
  *   include/        public headers; when present only these are exposed to JS
@@ -41,6 +42,17 @@ export interface LinuxNativeBuildOptions {
 	typingsDir: string;
 	/** `module:symbol` patterns excluded from the metadata */
 	blacklist?: string;
+	toolchain?: NativeToolchain;
+}
+
+export interface NativeToolchain {
+	cc: string;
+	cxx: string;
+	cmake: string;
+	cflags: string[];
+	generatorFlags: string[];
+	ldflags: string[];
+	cmakeArgs: string[];
 }
 
 interface NativeConfig {
@@ -357,7 +369,7 @@ export class LinuxNativeCodeBuilder {
 					pkg,
 					config.libs ?? [],
 					path.join(work, library),
-					options.release,
+					options,
 				);
 			}
 			if (headers.length) {
@@ -415,8 +427,9 @@ export class LinuxNativeCodeBuilder {
 		);
 		const output = path.join(build, "ns-lib");
 		this.$logger.info(`Building native code with CMake: ${unit.name}`);
+		const cmake = options.toolchain?.cmake ?? "cmake";
 		await this.run(
-			"cmake",
+			cmake,
 			[
 				"-S",
 				unit.dir,
@@ -428,10 +441,11 @@ export class LinuxNativeCodeBuilder {
 				// bundled libraries sit next to each other in lib/
 				"-DCMAKE_BUILD_RPATH=$ORIGIN",
 				`-DNS_ARCH=${options.arch}`,
+				...(options.toolchain?.cmakeArgs ?? []),
 			],
 			unit.dir,
 		);
-		await this.run("cmake", ["--build", build, "--parallel"], unit.dir);
+		await this.run(cmake, ["--build", build, "--parallel"], unit.dir);
 		const libraries = fs.existsSync(output)
 			? fs
 					.readdirSync(output)
@@ -537,10 +551,12 @@ export class LinuxNativeCodeBuilder {
 		pkg: string[],
 		libs: string[],
 		output: string,
-		release: boolean,
+		{ release, toolchain }: LinuxNativeBuildOptions,
 	): Promise<void> {
 		const cxx = sources.some((s) => CXX_SOURCE.test(s));
-		const driver = cxx ? process.env.CXX || "c++" : process.env.CC || "cc";
+		const driver = cxx
+			? (toolchain?.cxx ?? (process.env.CXX || "c++"))
+			: (toolchain?.cc ?? (process.env.CC || "cc"));
 		const args = [
 			"-shared",
 			"-fPIC",
@@ -550,6 +566,8 @@ export class LinuxNativeCodeBuilder {
 			`-Wl,-soname,${path.basename(output)}`,
 			// bundled libraries sit next to this one
 			"-Wl,-rpath,$ORIGIN",
+			...(toolchain?.cflags ?? []),
+			...(toolchain?.ldflags ?? []),
 			...cflags,
 			...sources,
 			...(statics.length
@@ -628,6 +646,7 @@ export class LinuxNativeCodeBuilder {
 				path.join(work, "typings"),
 				"Xclang",
 				...modulemaps.map((m) => `-fmodule-map-file=${m}`),
+				...(options.toolchain?.generatorFlags ?? []),
 				...cflags,
 			],
 			options.generatorDir,
@@ -708,7 +727,9 @@ export class LinuxNativeCodeBuilder {
 		} catch (e) {
 			if (e?.code === "ENOENT") {
 				throw new Error(
-					`${command} was not found, install it to build Linux native code (sudo apt install ${command === "cmake" ? "cmake" : "build-essential"}).`,
+					path.isAbsolute(command)
+						? `${command} was not found.`
+						: `${command} was not found, install it to build Linux native code (sudo apt install ${command === "cmake" ? "cmake" : "build-essential"}).`,
 				);
 			}
 			throw e;

@@ -165,6 +165,35 @@ describe("linuxNativeCode", () => {
 		assert.isTrue(fs.existsSync(path.join(options.typingsDir, "c!app.d.ts")));
 	});
 
+	it("builds for another system with its toolchain", async () => {
+		const app = unit({ "src/hello.cpp": "", "src/hello.h": "" });
+		const proc = fakeProcess();
+		await new LinuxNativeCodeBuilder(<any>proc, new stubs.LoggerStub()).build(
+			[app],
+			{
+				...options,
+				toolchain: {
+					cc: "/sdk/clang",
+					cxx: "/sdk/clang++",
+					cmake: "/sdk/cmake",
+					cflags: ["--target=aarch64-linux-ohos"],
+					generatorFlags: ["--sysroot=/sdk"],
+					ldflags: ["-static-libstdc++"],
+					cmakeArgs: [],
+				},
+			},
+		);
+		const cxx = proc.calls.find((c) => c.command === "/sdk/clang++");
+		assert.includeMembers(cxx.args, [
+			"--target=aarch64-linux-ohos",
+			"-static-libstdc++",
+		]);
+		const generator = proc.calls.find((c) =>
+			c.command.endsWith("metadata-generator"),
+		);
+		assert.include(generator.args, "--sysroot=/sdk");
+	});
+
 	it("reuses the previous build when nothing changed", async () => {
 		const app = unit({ "src/hello.c": "", "src/hello.h": "" });
 		const proc = fakeProcess();

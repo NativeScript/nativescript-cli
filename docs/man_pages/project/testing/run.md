@@ -63,6 +63,7 @@ Run on a selected connected device or running emulator. Will start emulator with
  * `ios` - Run your project on all iOS devices and simulators.
  * `windows` - Run your project on the local Windows machine (Windows only).
  * `linux` - Run your project on the local Linux machine (Linux only).
+ * `harmonyos` - Run your project on all connected HarmonyOS devices and emulators.
 
 <% } %>
 
@@ -91,6 +92,7 @@ Command | Description
 [run ios](run-ios.html) | Runs your project on a connected iOS device or in the iOS Simulator, if configured.
 [run windows](run-windows.html) | Runs your project on the local Windows machine.
 [run linux](run-linux.html) | Runs your project on the local Linux machine.
+[run harmonyos](run-harmonyos.html) | Runs your project on a connected HarmonyOS device or emulator.
 [test init](test-init.html) | Configures your project for unit testing with a selected framework.
 [test android](test-android.html) | Runs the tests in your project on Android devices or native emulators.
 [test ios](test-ios.html) | Runs the tests in your project on iOS devices or the iOS Simulator.

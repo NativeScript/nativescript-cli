@@ -115,6 +115,8 @@ describe("debugController", () => {
 
 		testInjector.register("linuxDeviceDebugService", PlatformDebugService);
 
+		testInjector.register("harmonyOSDeviceDebugService", PlatformDebugService);
+
 		testInjector.register("mobileHelper", {
 			isAndroidPlatform: (platform: string) => {
 				return platform.toLowerCase() === "android";
@@ -127,6 +129,9 @@ describe("debugController", () => {
 			},
 			isLinuxPlatform: (platform: string) => {
 				return platform.toLowerCase() === "linux";
+			},
+			isHarmonyOSPlatform: (platform: string) => {
+				return platform.toLowerCase() === "harmonyos";
 			},
 		});
 

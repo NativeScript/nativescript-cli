@@ -59,6 +59,8 @@ export class TypingsCommand extends Command({
 			result = await this.handleWindowsTypings();
 		} else if (this.$mobileHelper.isLinuxPlatform(platform)) {
 			result = await this.handleLinuxTypings();
+		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			await this.writeNativeTypings("harmonyos");
 		}
 		let typingsFolder = "./typings";
 		if (this.options.copyTo) {
@@ -317,32 +319,37 @@ export class TypingsCommand extends Command({
 		);
 	}
 
-	/** Declarations for the C APIs of App_Resources/Linux and plugin native code. */
 	private async handleLinuxTypings() {
 		if (!this.$hostInfo.isLinux) {
 			this.$logger.warn("Linux typings can only be generated on Linux.");
 			return false;
 		}
+		await this.writeNativeTypings("linux");
+	}
+
+	private async writeNativeTypings(platform: "linux" | "harmonyos") {
 		const outDir = path.resolve(
 			this.$projectData.projectDir,
 			"typings",
-			"linux",
+			platform,
 		);
 		this.$fs.ensureDirectoryExists(outDir);
-		const linuxProjectService: any = injector.resolve("linuxProjectService");
+		const projectService: any = injector.resolve(
+			platform === "linux" ? "linuxProjectService" : "harmonyOSProjectService",
+		);
 		const stage = path.join(
-			linuxProjectService.getPlatformData(this.$projectData).projectRoot,
+			projectService.getPlatformData(this.$projectData).projectRoot,
 			"build",
 			"typings-stage",
 		);
-		await linuxProjectService.buildNativeCode(
+		await projectService.buildNativeCode(
 			this.$projectData,
 			stage,
 			false,
 			outDir,
 		);
 		this.$fs.deleteDirectory(stage);
-		const sdk = linuxProjectService.sdkTypingsDir(this.$projectData);
+		const sdk = projectService.sdkTypingsDir(this.$projectData);
 		if (this.$fs.exists(sdk)) {
 			const target = path.join(outDir, "sdk");
 			this.$fs.deleteDirectory(target);
@@ -350,7 +357,7 @@ export class TypingsCommand extends Command({
 		}
 		writeTypingsIndex(outDir);
 		this.$logger.info(
-			`Reference them with /// <reference path="./typings/linux/index.d.ts" />`,
+			`Reference them with /// <reference path="./typings/${platform}/index.d.ts" />`,
 		);
 	}
 

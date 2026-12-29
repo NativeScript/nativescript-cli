@@ -28,6 +28,7 @@ import { ViteHmrPortService } from "../contracts/vite-hmr-port-service";
 import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-service";
 import { DevServerOriginService } from "../contracts/internal/dev-server-origin-service";
 import { injector } from "../common/yok";
+import { HarmonyOSDevice } from "../common/mobile/harmonyos/harmonyos-device";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 import { inject } from "../common/di";
 
@@ -1013,6 +1014,12 @@ export class RunController extends EventEmitter implements IRunController {
 						`Setting up adb reverse tcp:${port} on ${identifier} failed: ${err}`,
 					);
 				}
+			}
+		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			if (!preferLan && !process.env.NS_HMR_HOST?.trim()) {
+				adbReverse = await (device as HarmonyOSDevice).forwardToHost(
+					await this.$viteHmrPortService.getPort(platform),
+				);
 			}
 		} else if (this.shouldUseUsbTunnel(device)) {
 			await this.iOSDeviceTunnelService.open(device);

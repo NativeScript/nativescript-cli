@@ -14,6 +14,7 @@ export default defineConfig({
 			"dist/test/stubs.js",
 			"dist/test/test-bootstrap.js",
 			"dist/test/base-service-test.js",
+			"dist/test/services/harmonyos/fake-hdc.js",
 			"dist/lib/common/test/unit-tests/stubs.js",
 			"dist/lib/common/test/unit-tests/mocks/**",
 			"dist/lib/common/test/with-done.js",

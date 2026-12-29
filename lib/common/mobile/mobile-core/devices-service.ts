@@ -46,6 +46,7 @@ export class DevicesService
 		private $windowsDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $linuxDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $xboxDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $harmonyOSDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $staticConfig: Config.IStaticConfig,
 		private $messages: IMessages,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -72,6 +73,7 @@ export class DevicesService
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
+			this.$harmonyOSDeviceDiscovery,
 		];
 	}
 
@@ -336,6 +338,7 @@ export class DevicesService
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
+			this.$harmonyOSDeviceDiscovery,
 		].forEach(this.attachToDeviceDiscoveryEvents.bind(this));
 	}
 
@@ -1151,8 +1154,8 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
-		// Windows, Linux and Xbox have no emulator to start, only the local
-		// machine or the paired consoles to discover.
+		// Windows, Linux, Xbox and HarmonyOS have no emulator the CLI starts, only the
+		// local machine or the connected devices to discover.
 		if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			await this.$windowsDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
@@ -1167,6 +1170,12 @@ export class DevicesService
 		}
 		if (this.$mobileHelper.isXboxPlatform(platform)) {
 			await this.$xboxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			await this.$harmonyOSDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
 			);
 			return;

@@ -209,6 +209,7 @@ function createTestInjector(): IInjector {
 	testInjector.register("windowsDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("linuxDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("xboxDeviceDiscovery", WindowsDeviceDiscoveryStub);
+	testInjector.register("harmonyOSDeviceDiscovery", WindowsDeviceDiscoveryStub);
 	testInjector.register("staticConfig", { CLIENT_NAME: "unit-tests" });
 	testInjector.register("devicePlatformsConstants", DevicePlatformsConstants);
 	testInjector.register("androidEmulatorServices", AndroidEmulatorServices);
@@ -237,6 +238,8 @@ function createTestInjector(): IInjector {
 			!!(platform && platform.toLowerCase() === "linux"),
 		isXboxPlatform: (platform: string) =>
 			!!(platform && platform.toLowerCase() === "xbox"),
+		isHarmonyOSPlatform: (platform: string) =>
+			!!(platform && platform.toLowerCase() === "harmonyos"),
 	});
 
 	testInjector.register("deviceLogProvider", {

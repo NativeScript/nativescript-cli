@@ -9,6 +9,7 @@ export class DevicePlatformsConstants
 	public Windows = "Windows";
 	public Linux = "Linux";
 	public Xbox = "Xbox";
+	public HarmonyOS = "HarmonyOS";
 
 	public isiOS(value: string) {
 		return value.toLowerCase() === this.iOS.toLowerCase();
@@ -32,6 +33,10 @@ export class DevicePlatformsConstants
 
 	public isXbox(value: string) {
 		return value.toLowerCase() === this.Xbox.toLowerCase();
+	}
+
+	public isHarmonyOS(value: string) {
+		return value.toLowerCase() === this.HarmonyOS.toLowerCase();
 	}
 }
 injector.register("devicePlatformsConstants", DevicePlatformsConstants);

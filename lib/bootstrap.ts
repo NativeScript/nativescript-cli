@@ -79,6 +79,10 @@ injector.require("iOSProjectService", "./services/ios-project-service");
 injector.require("windowsProjectService", "./services/windows-project-service");
 injector.require("linuxProjectService", "./services/linux-project-service");
 injector.require("xboxProjectService", "./services/xbox-project-service");
+injector.require(
+	"harmonyOSProjectService",
+	"./services/harmonyos-project-service",
+);
 injector.require("iOSProvisionService", "./services/ios-provision-service");
 injector.require("xcconfigService", "./services/xcconfig-service");
 injector.require("iOSSigningService", "./services/ios/ios-signing-service");
@@ -183,6 +187,10 @@ injector.require(
 	"linuxDeviceDebugService",
 	"./services/linux-device-debug-service",
 );
+injector.require(
+	"harmonyOSDeviceDebugService",
+	"./services/harmonyos-device-debug-service",
+);
 
 injector.require(
 	"timelineProfilerService",
@@ -273,6 +281,10 @@ registerBuiltInCommand<typeof import("./commands/run").xboxRunCommand>(
 	"run|xbox",
 	() => require("./commands/run").xboxRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").harmonyOSRunCommand>(
+	"run|harmonyos",
+	() => require("./commands/run").harmonyOSRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -323,6 +335,10 @@ registerBuiltInCommand<typeof import("./commands/debug").linuxDebugCommand>(
 	"debug|linux",
 	() => require("./commands/debug").linuxDebugCommand,
 );
+registerBuiltInCommand<typeof import("./commands/debug").harmonyOSDebugCommand>(
+	"debug|harmonyos",
+	() => require("./commands/debug").harmonyOSDebugCommand,
+);
 registerBuiltInCommand<typeof fontsCommandDefinition>(
 	"fonts",
 	() => require("./commands/fonts").fontsCommandDefinition,
@@ -358,6 +374,10 @@ registerBuiltInCommand<typeof import("./commands/build").linuxBuildCommand>(
 registerBuiltInCommand<typeof import("./commands/build").xboxBuildCommand>(
 	"build|xbox",
 	() => require("./commands/build").xboxBuildCommand,
+);
+registerBuiltInCommand<typeof import("./commands/build").harmonyOSBuildCommand>(
+	"build|harmonyos",
+	() => require("./commands/build").harmonyOSBuildCommand,
 );
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
@@ -616,6 +636,10 @@ injector.require(
 injector.require(
 	"xboxLiveSyncService",
 	"./services/livesync/xbox-livesync-service",
+);
+injector.require(
+	"harmonyOSLiveSyncService",
+	"./services/livesync/harmonyos-livesync-service",
 );
 injector.require("usbLiveSyncService", "./services/livesync/livesync-service"); // The name is used in https://github.com/NativeScript/nativescript-dev-typescript
 injector.requirePublic("sysInfo", "./sys-info");

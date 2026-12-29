@@ -308,7 +308,7 @@ export class FileSystem implements IFileSystem {
 			let newline = EOL;
 			if (fs.existsSync(filename)) {
 				const existingFile = this.readText(filename);
-				newline = detectNewline(existingFile);
+				newline = detectNewline(existingFile) ?? EOL;
 			}
 			stringifiedData = JSON.stringify(data, null, space).concat(newline);
 		} else {
