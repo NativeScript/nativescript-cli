@@ -9,6 +9,7 @@ interface IPrepareInfo extends IAddedNativePlatform, IAppFilesHashes {
 	bundle?: boolean;
 	release?: boolean;
 	projectFileHash?: string;
+	nsConfigHash?: string;
 	changesRequireBuild?: boolean;
 	changesRequireBuildTime?: string;
 	iOSProvisioningProfileUUID?: string;
