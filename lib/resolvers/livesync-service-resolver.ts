@@ -20,6 +20,8 @@ export class LiveSyncServiceResolver implements ILiveSyncServiceResolver {
 			return this.$injector.resolve("linuxLiveSyncService");
 		} else if (this.$mobileHelper.isXboxPlatform(platform)) {
 			return this.$injector.resolve("xboxLiveSyncService");
+		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			return this.$injector.resolve("harmonyOSLiveSyncService");
 		}
 
 		this.$errors.fail(

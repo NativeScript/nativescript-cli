@@ -21,7 +21,8 @@ export class PrepareDataService implements IPrepareDataService {
 			return new WindowsPrepareData(projectDir, platformLowerCase, data);
 		} else if (
 			this.$mobileHelper.isLinuxPlatform(platform) ||
-			this.$mobileHelper.isXboxPlatform(platform)
+			this.$mobileHelper.isXboxPlatform(platform) ||
+			this.$mobileHelper.isHarmonyOSPlatform(platform)
 		) {
 			return new LinuxPrepareData(projectDir, platformLowerCase, data);
 		}

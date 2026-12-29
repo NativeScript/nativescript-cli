@@ -87,6 +87,10 @@ describe("chooseDevServerOrigin", () => {
 		);
 	});
 
+	it("uses the loopback on a HarmonyOS device when its port is forwarded", () => {
+		assert.equal(origin({ adbReverse: true }), "http://127.0.0.1:5173");
+	});
+
 	it("uses the loopback on an iOS simulator", () => {
 		assert.equal(
 			origin({ isEmulator: true, tunnelAddress: "fd00::2" }),

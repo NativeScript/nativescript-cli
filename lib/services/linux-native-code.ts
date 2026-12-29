@@ -4,7 +4,8 @@ import * as crypto from "crypto";
 import { IChildProcess, ISpawnResult } from "../common/declarations";
 
 /**
- * Native code of the app (`App_Resources/Linux`) or a plugin (`platforms/linux`):
+ * Native code of the app (`App_Resources/Linux`) or a plugin (`platforms/linux`), also
+ * used for HarmonyOS:
  *
  *   src/            C / C++ sources (and headers), compiled into lib<name>.so
  *   include/        public headers; when present only these are exposed to JS
@@ -41,6 +42,17 @@ export interface LinuxNativeBuildOptions {
 	typingsDir: string;
 	/** `module:symbol` patterns excluded from the metadata */
 	blacklist?: string;
+	toolchain?: NativeToolchain;
+}
+
+export interface NativeToolchain {
+	cc: string;
+	cxx: string;
+	cmake: string;
+	cflags: string[];
+	generatorFlags: string[];
+	ldflags: string[];
+	cmakeArgs: string[];
 }
 
 interface NativeConfig {
@@ -249,6 +261,15 @@ export function writeTypingsIndex(dir: string): void {
 	);
 }
 
+function hostTool(dir: string, name: string): string {
+	return path.join(dir, process.platform === "win32" ? `${name}.exe` : name);
+}
+
+/** Backslashes are escapes in a module map. */
+function clangPath(file: string): string {
+	return process.platform === "win32" ? file.replace(/\\/g, "/") : file;
+}
+
 export class LinuxNativeCodeBuilder {
 	constructor(
 		private $childProcess: IChildProcess,
@@ -272,6 +293,12 @@ export class LinuxNativeCodeBuilder {
 		const prebuilt = fs.existsSync(prebuiltDir)
 			? fs.readdirSync(prebuiltDir).sort()
 			: [];
+		const libraries = path.dirname(prebuiltDir);
+		if (!prebuilt.length && walk(libraries, SHARED_LIBRARY).length) {
+			this.$logger.warn(
+				`${unit.name} has no libraries for ${options.arch} in ${libraries}, so its native code won't work in this app.`,
+			);
+		}
 		// Node-API addons (.node) are shared libraries too, loaded by path from lib/
 		const bundled = new Map(
 			prebuilt
@@ -357,7 +384,7 @@ export class LinuxNativeCodeBuilder {
 					pkg,
 					config.libs ?? [],
 					path.join(work, library),
-					options.release,
+					options,
 				);
 			}
 			if (headers.length) {
@@ -411,12 +438,13 @@ export class LinuxNativeCodeBuilder {
 		const build = path.join(
 			options.workDir,
 			`${unit.name}.cmake`,
-			options.release ? "release" : "debug",
+			`${options.release ? "release" : "debug"}-${options.arch}`,
 		);
 		const output = path.join(build, "ns-lib");
 		this.$logger.info(`Building native code with CMake: ${unit.name}`);
+		const cmake = options.toolchain?.cmake ?? "cmake";
 		await this.run(
-			"cmake",
+			cmake,
 			[
 				"-S",
 				unit.dir,
@@ -428,10 +456,11 @@ export class LinuxNativeCodeBuilder {
 				// bundled libraries sit next to each other in lib/
 				"-DCMAKE_BUILD_RPATH=$ORIGIN",
 				`-DNS_ARCH=${options.arch}`,
+				...(options.toolchain?.cmakeArgs ?? []),
 			],
 			unit.dir,
 		);
-		await this.run("cmake", ["--build", build, "--parallel"], unit.dir);
+		await this.run(cmake, ["--build", build, "--parallel"], unit.dir);
 		const libraries = fs.existsSync(output)
 			? fs
 					.readdirSync(output)
@@ -503,7 +532,7 @@ export class LinuxNativeCodeBuilder {
 		const hash = crypto.createHash("sha1");
 		hash.update(`${options.arch}|${options.release}\n`);
 		hash.update(readIfExists(options.blacklist));
-		const generator = path.join(options.generatorDir, "metadata-generator");
+		const generator = hostTool(options.generatorDir, "metadata-generator");
 		for (const file of [
 			generator,
 			...NATIVE_ENTRIES.flatMap((e) => this.files(path.join(dir, e))),
@@ -537,10 +566,12 @@ export class LinuxNativeCodeBuilder {
 		pkg: string[],
 		libs: string[],
 		output: string,
-		release: boolean,
+		{ release, toolchain }: LinuxNativeBuildOptions,
 	): Promise<void> {
 		const cxx = sources.some((s) => CXX_SOURCE.test(s));
-		const driver = cxx ? process.env.CXX || "c++" : process.env.CC || "cc";
+		const driver = cxx
+			? (toolchain?.cxx ?? (process.env.CXX || "c++"))
+			: (toolchain?.cc ?? (process.env.CC || "cc"));
 		const args = [
 			"-shared",
 			"-fPIC",
@@ -550,6 +581,8 @@ export class LinuxNativeCodeBuilder {
 			`-Wl,-soname,${path.basename(output)}`,
 			// bundled libraries sit next to this one
 			"-Wl,-rpath,$ORIGIN",
+			...(toolchain?.cflags ?? []),
+			...(toolchain?.ldflags ?? []),
 			...cflags,
 			...sources,
 			...(statics.length
@@ -575,7 +608,7 @@ export class LinuxNativeCodeBuilder {
 		work: string,
 		options: LinuxNativeBuildOptions,
 	): Promise<void> {
-		const generator = path.join(options.generatorDir, "metadata-generator");
+		const generator = hostTool(options.generatorDir, "metadata-generator");
 		if (!fs.existsSync(generator)) {
 			this.$logger.warn(
 				`The metadata generator is not part of this runtime package, ${unit.name}'s C APIs won't be available from JavaScript.`,
@@ -592,7 +625,7 @@ export class LinuxNativeCodeBuilder {
 				modulemap,
 				[
 					`module ${unit.name} {`,
-					`  umbrella "${publicDir}"`,
+					`  umbrella "${clangPath(publicDir)}"`,
 					...links.map((l) => `  link "${l}"`),
 					"}",
 					"",
@@ -604,7 +637,7 @@ export class LinuxNativeCodeBuilder {
 		const umbrella = path.join(gen, "umbrella.h");
 		fs.writeFileSync(
 			umbrella,
-			headers.map((h) => `#include "${h}"\n`).join(""),
+			headers.map((h) => `#include "${clangPath(h)}"\n`).join(""),
 		);
 		// only this unit's declarations, not the system headers it includes
 		const whitelist = path.join(gen, "whitelist.txt");
@@ -628,6 +661,7 @@ export class LinuxNativeCodeBuilder {
 				path.join(work, "typings"),
 				"Xclang",
 				...modulemaps.map((m) => `-fmodule-map-file=${m}`),
+				...(options.toolchain?.generatorFlags ?? []),
 				...cflags,
 			],
 			options.generatorDir,
@@ -650,7 +684,7 @@ export class LinuxNativeCodeBuilder {
 	): Promise<void> {
 		const { toolsDir, cacheDir, whitelist, blacklist } = options;
 		const filters = [whitelist, blacklist].filter((f) => fs.existsSync(f));
-		const tool = path.join(toolsDir, "ns-metadata-filter");
+		const tool = hostTool(toolsDir, "ns-metadata-filter");
 		if (!filters.length || !fs.existsSync(tool)) {
 			if (filters.length) {
 				this.$logger.warn(
@@ -708,7 +742,9 @@ export class LinuxNativeCodeBuilder {
 		} catch (e) {
 			if (e?.code === "ENOENT") {
 				throw new Error(
-					`${command} was not found, install it to build Linux native code (sudo apt install ${command === "cmake" ? "cmake" : "build-essential"}).`,
+					path.isAbsolute(command)
+						? `${command} was not found.`
+						: `${command} was not found, install it to build Linux native code (sudo apt install ${command === "cmake" ? "cmake" : "build-essential"}).`,
 				);
 			}
 			throw e;

@@ -92,7 +92,7 @@ export class DebugController extends EventEmitter implements IDebugController {
 		const debugService = this.getDeviceDebugService(device);
 		if (!debugService) {
 			this.$errors.fail(
-				`Unsupported device OS: ${device.deviceInfo.platform}. You can debug your applications only on iOS, Android, Windows or Linux.`,
+				`Unsupported device OS: ${device.deviceInfo.platform}. You can debug your applications only on iOS, Android, Windows, Linux or HarmonyOS.`,
 			);
 		}
 
@@ -302,6 +302,9 @@ export class DebugController extends EventEmitter implements IDebugController {
 			} else if (this.$mobileHelper.isLinuxPlatform(devicePlatform)) {
 				this._platformDebugServices[device.deviceInfo.identifier] =
 					this.$injector.resolve("linuxDeviceDebugService", { device });
+			} else if (this.$mobileHelper.isHarmonyOSPlatform(devicePlatform)) {
+				this._platformDebugServices[device.deviceInfo.identifier] =
+					this.$injector.resolve("harmonyOSDeviceDebugService", { device });
 			} else {
 				this.$errors.fail(
 					DebugCommandErrors.UNSUPPORTED_DEVICE_OS_FOR_DEBUGGING,

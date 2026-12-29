@@ -1,6 +1,6 @@
 import { Yok } from "../../yok";
 import { mkdtempSync } from "fs";
-import { tmpdir } from "os";
+import { EOL, tmpdir } from "os";
 import * as path from "path";
 import * as hostInfoLib from "../../host-info";
 import { assert, use } from "chai";
@@ -386,6 +386,16 @@ describe("FileSystem", () => {
 			testInjector = createTestInjector();
 
 			fs = testInjector.resolve("fs");
+		});
+
+		it("ends a package.json that had no line break with one", () => {
+			const file = path.join(
+				mkdtempSync(path.join(tmpdir(), "json-")),
+				"package.json",
+			);
+			fs.writeFile(file, "{}");
+			fs.writeJson(file, { a: 1 });
+			assert.equal(fs.readText(file), `{\n\t"a": 1\n}${EOL}`);
 		});
 
 		_.each(testCases, (testCase) => {

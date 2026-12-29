@@ -37,7 +37,8 @@ import * as _ from "lodash";
 import { ProjectData } from "../contracts/project-data";
 
 /** Which `$devicePlatformsConstants` entry a command debugs. */
-type DebugPlatform = "iOS" | "Android" | "visionOS" | "Windows" | "Linux";
+type DebugPlatform =
+	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "HarmonyOS";
 
 const debugCommandOptions = [
 	AndroidBundleOptions,
@@ -346,4 +347,15 @@ export const linuxDebugCommand = defineCommand({
 	providers: [provideProject()],
 	canExecute: (context) => canExecuteDebugCommand(context, "Linux"),
 	run: (context) => runDebugCommand(context, "Linux"),
+});
+
+export const harmonyOSDebugCommand = defineCommand({
+	name: "debug|harmonyos",
+	description:
+		"Debugs your project on a connected HarmonyOS device or emulator.",
+	options: debugCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	canExecute: (context) => canExecuteDebugCommand(context, "HarmonyOS"),
+	run: (context) => runDebugCommand(context, "HarmonyOS"),
 });

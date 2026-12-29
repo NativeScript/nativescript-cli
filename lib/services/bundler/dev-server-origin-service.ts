@@ -28,6 +28,7 @@ export interface IDevServerOriginInputs {
 	isEmulator: boolean;
 	/** The app runs on the dev machine itself (Windows, Linux), so loopback always reaches the server. */
 	runsOnHost?: boolean;
+	/** The device's loopback port reaches the server (`adb reverse`, `hdc rport`). */
 	adbReverse?: boolean;
 	/** The Mac's address on the device's USB tunnel. */
 	tunnelAddress?: string;
@@ -64,10 +65,10 @@ function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
 	if (inputs.preferLan && inputs.lanAddress) {
 		return inputs.lanAddress;
 	}
+	if (inputs.adbReverse) {
+		return LOOPBACK;
+	}
 	if (inputs.isAndroid) {
-		if (inputs.adbReverse) {
-			return LOOPBACK;
-		}
 		if (inputs.isEmulator) {
 			return ANDROID_EMULATOR_HOST;
 		}
@@ -198,7 +199,7 @@ export class DevServerOriginServiceImpl implements DevServerOriginService {
 			inputs,
 		);
 		const reachesLoopback =
-			runsOnHost || device.isEmulator || (isAndroid && options.adbReverse);
+			runsOnHost || device.isEmulator || options.adbReverse;
 		if (
 			!reachesLoopback &&
 			!inputs.envHost?.trim() &&

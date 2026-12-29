@@ -19,7 +19,8 @@ export class BuildDataService implements IBuildDataService {
 			return new WindowsBuildData(projectDir, platform, data);
 		} else if (
 			this.$mobileHelper.isLinuxPlatform(platform) ||
-			this.$mobileHelper.isXboxPlatform(platform)
+			this.$mobileHelper.isXboxPlatform(platform) ||
+			this.$mobileHelper.isHarmonyOSPlatform(platform)
 		) {
 			return new LinuxBuildData(projectDir, platform, data);
 		}

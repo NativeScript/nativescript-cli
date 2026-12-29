@@ -46,6 +46,7 @@ export class DevicesService
 		private $windowsDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $linuxDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $xboxDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $harmonyOSDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $staticConfig: Config.IStaticConfig,
 		private $messages: IMessages,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -72,6 +73,7 @@ export class DevicesService
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
+			this.$harmonyOSDeviceDiscovery,
 		];
 	}
 
@@ -182,6 +184,15 @@ export class DevicesService
 			this.$mobileHelper.isAndroidPlatform(options.platform)
 		) {
 			result.android = await this.$androidEmulatorServices.getEmulatorImages();
+		}
+
+		if (
+			!options ||
+			!options.platform ||
+			this.$mobileHelper.isHarmonyOSPlatform(options.platform)
+		) {
+			result.harmonyos =
+				await this.resolveEmulatorServices("harmonyos").getEmulatorImages();
 		}
 
 		return result;
@@ -336,6 +347,7 @@ export class DevicesService
 			this.$windowsDeviceDiscovery,
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
+			this.$harmonyOSDeviceDiscovery,
 		].forEach(this.attachToDeviceDiscoveryEvents.bind(this));
 	}
 
@@ -1136,6 +1148,8 @@ export class DevicesService
 			return this.$injector.resolve("iOSEmulatorServices");
 		} else if (this.$mobileHelper.isAndroidPlatform(platform)) {
 			return this.$injector.resolve("androidEmulatorServices");
+		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			return this.$injector.resolve("harmonyOSEmulatorServices");
 		}
 
 		return null;
@@ -1151,8 +1165,8 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
-		// Windows, Linux and Xbox have no emulator to start, only the local
-		// machine or the paired consoles to discover.
+		// Windows, Linux and Xbox have no emulator the CLI starts, only the
+		// local machine or the connected devices to discover.
 		if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			await this.$windowsDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
@@ -1167,6 +1181,13 @@ export class DevicesService
 		}
 		if (this.$mobileHelper.isXboxPlatform(platform)) {
 			await this.$xboxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			await this.startHarmonyOSEmulator(deviceId);
+			await this.$harmonyOSDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
 			);
 			return;
@@ -1201,6 +1222,21 @@ export class DevicesService
 			await this.$iOSSimulatorDiscovery.startLookingForDevices(
 				deviceLookingOptions,
 			);
+		}
+	}
+
+	private async startHarmonyOSEmulator(name?: string): Promise<void> {
+		const services = this.resolveEmulatorServices("harmonyos");
+		const { devices } = await services.getEmulatorImages();
+		const emulator = name
+			? this.$emulatorHelper.getEmulatorByImageIdentifier(name, devices)
+			: undefined;
+		if (name ? !emulator : !devices.length) {
+			return;
+		}
+		const { errors } = await services.startEmulator({ emulator });
+		if (errors.length) {
+			this.$errors.fail(errors.join("\n"));
 		}
 	}
 

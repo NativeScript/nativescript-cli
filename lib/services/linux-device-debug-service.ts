@@ -26,7 +26,7 @@ export class LinuxDeviceDebugService
 	constructor(
 		protected device: Mobile.IDevice,
 		protected $devicesService: Mobile.IDevicesService,
-		private $errors: IErrors,
+		protected $errors: IErrors,
 		private $logger: ILogger,
 	) {
 		super(device, $devicesService);
@@ -41,11 +41,10 @@ export class LinuxDeviceDebugService
 		if (debugOptions.stop) {
 			return result;
 		}
-		const port = (this.device.applicationManager as LinuxApplicationManager)
-			.inspectorPort;
+		const port = await this.inspectorPort();
 		if (!(await this.waitForPort(port, debugOptions))) {
 			this.$errors.fail(
-				`The application ${debugData.applicationIdentifier} is not running with the debugger enabled. Start it with \`ns debug linux\`.`,
+				`The application ${debugData.applicationIdentifier} is not running with the debugger enabled. Start it with \`ns debug ${this.platform}\`.`,
 			);
 		}
 		this.$logger.info("# NativeScript Debugger started #");
@@ -56,8 +55,13 @@ export class LinuxDeviceDebugService
 		return result;
 	}
 
+	protected async inspectorPort(): Promise<number> {
+		return (this.device.applicationManager as LinuxApplicationManager)
+			.inspectorPort;
+	}
+
 	/** `/<id>` of the inspector's target, from `/json/list`. */
-	private targetPath(port: number): Promise<string | null> {
+	protected targetPath(port: number): Promise<string | null> {
 		return new Promise((resolve) => {
 			const request = http.get(
 				{ host: "127.0.0.1", port, path: "/json/list", timeout: 2000 },
@@ -101,7 +105,7 @@ export class LinuxDeviceDebugService
 		return true;
 	}
 
-	private isListening(port: number): Promise<boolean> {
+	protected isListening(port: number): Promise<boolean> {
 		return new Promise<boolean>((resolve) => {
 			const socket = net.connect({ host: "127.0.0.1", port });
 			const done = (listening: boolean) => {

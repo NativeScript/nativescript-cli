@@ -12,7 +12,7 @@ import { DevServerOriginService } from "../../contracts/internal/dev-server-orig
 /**
  * Live sync into a build the CLI stages in the platform folder: the app runs from it
  * on the dev machine itself (Windows, Linux), or the device file system uploads it
- * (Xbox). The CLI delivers the app's `dev-server.json` there after every sync.
+ * (Xbox, HarmonyOS). The CLI delivers the app's `dev-server.json` there after every sync.
  */
 export abstract class HostLiveSyncServiceBase extends PlatformLiveSyncServiceBase {
 	private devServerOriginService = inject(DevServerOriginService);
@@ -71,9 +71,25 @@ export abstract class HostLiveSyncServiceBase extends PlatformLiveSyncServiceBas
 	}
 
 	/**
-	 * Writes the app's `dev-server.json` next to `bundle.mjs`. The runtime loads the
-	 * prepared app beside `bin` when it exists and `bin/app` otherwise, so both get it.
+	 * The runtime loads the prepared app beside `bin` when it exists and `bin/app`
+	 * otherwise, so both get the file.
 	 */
+	protected async getDevServerFileDirs(
+		deviceAppData: Mobile.IDeviceAppData,
+		projectData: IProjectData,
+	): Promise<string[]> {
+		return [
+			path.join(
+				this.$platformsDataService.getPlatformData(
+					deviceAppData.platform,
+					projectData,
+				).appDestinationDirectoryPath,
+				APP_FOLDER_NAME,
+			),
+			await deviceAppData.getDeviceProjectRootPath(),
+		];
+	}
+
 	private async writeDevServerFile(
 		deviceAppData: Mobile.IDeviceAppData,
 		projectData: IProjectData,
@@ -89,17 +105,9 @@ export abstract class HostLiveSyncServiceBase extends PlatformLiveSyncServiceBas
 			suffix: ".json",
 		});
 		this.$fs.writeFile(localPath, content);
-		const preparedAppDir = path.join(
-			this.$platformsDataService.getPlatformData(
-				deviceAppData.platform,
-				projectData,
-			).appDestinationDirectoryPath,
-			APP_FOLDER_NAME,
+		const appDirs = new Set(
+			await this.getDevServerFileDirs(deviceAppData, projectData),
 		);
-		const appDirs = new Set([
-			preparedAppDir,
-			await deviceAppData.getDeviceProjectRootPath(),
-		]);
 		for (const appDir of appDirs) {
 			await deviceAppData.device.fileSystem.putFile(
 				localPath,

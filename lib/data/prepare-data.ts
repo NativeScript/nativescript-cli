@@ -70,7 +70,14 @@ export class IOSPrepareData extends PrepareData {
 
 export class AndroidPrepareData extends PrepareData {}
 
-export class LinuxPrepareData extends PrepareData {}
+export class LinuxPrepareData extends PrepareData {
+	public arch?: string;
+
+	constructor(projectDir: string, platform: string, data: any) {
+		super(projectDir, platform, data);
+		this.arch = data.arch ?? data._device?.arch;
+	}
+}
 
 export class WindowsPrepareData extends PrepareData {
 	public packageFamilyName?: string;

@@ -657,6 +657,13 @@ export class ProjectDataService implements IProjectDataService {
 						constants.SCOPED_XBOX_QUICKJS_RUNTIME_NAME,
 						constants.SCOPED_XBOX_HERMES_RUNTIME_NAME,
 					].includes(d.name);
+				} else if (platform === constants.PlatformTypes.harmonyos) {
+					return [
+						constants.SCOPED_HARMONYOS_RUNTIME_NAME,
+						constants.SCOPED_HARMONYOS_HERMES_RUNTIME_NAME,
+						constants.SCOPED_HARMONYOS_QUICKJS_RUNTIME_NAME,
+						constants.SCOPED_HARMONYOS_JSVM_RUNTIME_NAME,
+					].includes(d.name);
 				}
 			});
 
@@ -733,6 +740,11 @@ export class ProjectDataService implements IProjectDataService {
 		} else if (platform === constants.PlatformTypes.xbox) {
 			return {
 				name: constants.SCOPED_XBOX_RUNTIME_NAME,
+				version: null,
+			};
+		} else if (platform === constants.PlatformTypes.harmonyos) {
+			return {
+				name: constants.SCOPED_HARMONYOS_RUNTIME_NAME,
 				version: null,
 			};
 		}

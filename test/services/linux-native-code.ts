@@ -73,7 +73,7 @@ function fakeProcess(
 				fs.writeFileSync(args[1], "filtered");
 				return { exitCode: 0, stdout: "1 of 2 declarations", stderr: "" };
 			}
-			if (command.endsWith("metadata-generator")) {
+			if (/metadata-generator(\.exe)?$/.test(command)) {
 				fs.writeFileSync(output("-output-bin"), "bin");
 				fs.mkdirSync(output("-output-typescript"), { recursive: true });
 				fs.writeFileSync(
@@ -165,6 +165,35 @@ describe("linuxNativeCode", () => {
 		assert.isTrue(fs.existsSync(path.join(options.typingsDir, "c!app.d.ts")));
 	});
 
+	it("builds for another system with its toolchain", async () => {
+		const app = unit({ "src/hello.cpp": "", "src/hello.h": "" });
+		const proc = fakeProcess();
+		await new LinuxNativeCodeBuilder(<any>proc, new stubs.LoggerStub()).build(
+			[app],
+			{
+				...options,
+				toolchain: {
+					cc: "/sdk/clang",
+					cxx: "/sdk/clang++",
+					cmake: "/sdk/cmake",
+					cflags: ["--target=aarch64-linux-ohos"],
+					generatorFlags: ["--sysroot=/sdk"],
+					ldflags: ["-static-libstdc++"],
+					cmakeArgs: [],
+				},
+			},
+		);
+		const cxx = proc.calls.find((c) => c.command === "/sdk/clang++");
+		assert.includeMembers(cxx.args, [
+			"--target=aarch64-linux-ohos",
+			"-static-libstdc++",
+		]);
+		const generator = proc.calls.find((c) =>
+			c.command.endsWith("metadata-generator"),
+		);
+		assert.include(generator.args, "--sysroot=/sdk");
+	});
+
 	it("reuses the previous build when nothing changed", async () => {
 		const app = unit({ "src/hello.c": "", "src/hello.h": "" });
 		const proc = fakeProcess();
@@ -201,6 +230,75 @@ describe("linuxNativeCode", () => {
 		);
 		assert.include(modulemap, `umbrella "${path.join(app.dir, "include")}"`);
 		assert.include(modulemap, 'link "libfoo.so.1"');
+	});
+
+	it("warns about libraries that are only there for another architecture", async () => {
+		const app = unit({ "lib/arm64/libfoo.so": "elf" });
+		const logger = new stubs.LoggerStub();
+		await new LinuxNativeCodeBuilder(<any>fakeProcess(), logger).build(
+			[app],
+			options,
+		);
+		assert.include(logger.warnOutput, "app has no libraries for x64");
+	});
+
+	it("runs the .exe tools on Windows", async () => {
+		const input = path.join(root, "metadata.bin");
+		const whitelist = path.join(root, "whitelist.mdg");
+		const tool = path.join(options.generatorDir, "ns-metadata-filter.exe");
+		for (const file of [input, whitelist, tool]) {
+			fs.writeFileSync(file, "");
+		}
+		const calls: string[] = [];
+		const proc = {
+			spawnFromEvent: async (command: string, args: string[]) => {
+				calls.push(command);
+				fs.writeFileSync(args[1], "filtered");
+				return { exitCode: 0, stdout: "", stderr: "" };
+			},
+		};
+		const platform = Object.getOwnPropertyDescriptor(process, "platform");
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		try {
+			await new LinuxNativeCodeBuilder(
+				<any>proc,
+				new stubs.LoggerStub(),
+			).filterMetadata(input, path.join(root, "out.bin"), {
+				toolsDir: options.generatorDir,
+				cacheDir: path.join(root, "cache"),
+				whitelist,
+				blacklist: path.join(root, "blacklist.mdg"),
+			});
+		} finally {
+			Object.defineProperty(process, "platform", platform);
+		}
+		assert.deepEqual(calls, [tool]);
+	});
+
+	it("writes paths for clang on Windows without backslashes", async () => {
+		const dir = path.join(root, "my\\plugin");
+		fs.mkdirSync(path.join(dir, "include"), { recursive: true });
+		fs.writeFileSync(path.join(dir, "include", "a.h"), "");
+		fs.writeFileSync(
+			path.join(options.generatorDir, "metadata-generator.exe"),
+			"",
+		);
+		const platform = Object.getOwnPropertyDescriptor(process, "platform");
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		try {
+			await new LinuxNativeCodeBuilder(
+				<any>fakeProcess(),
+				new stubs.LoggerStub(),
+			).build([{ name: "plugin", dir }], options);
+		} finally {
+			Object.defineProperty(process, "platform", platform);
+		}
+		const gen = path.join(options.workDir, "plugin", "gen");
+		for (const file of ["module.modulemap", "umbrella.h"]) {
+			const text = fs.readFileSync(path.join(gen, file), "utf8");
+			assert.include(text, "my/plugin/include");
+			assert.notInclude(text, "\\");
+		}
 	});
 
 	it("copies SDK metadata unless there are filters", async () => {
@@ -431,7 +529,7 @@ describe("linuxNativeCode", () => {
 		const configure = proc.calls.find(
 			(c) => c.command === "cmake" && c.args[0] === "-S",
 		);
-		const build = path.join(options.workDir, "app.cmake/debug");
+		const build = path.join(options.workDir, "app.cmake/debug-x64");
 		assert.includeMembers(configure.args, [
 			app.dir,
 			build,

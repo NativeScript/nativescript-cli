@@ -7,6 +7,7 @@ import { DevServerOriginService } from "../../../lib/contracts/internal/dev-serv
 import { WindowsLiveSyncService } from "../../../lib/services/livesync/windows-livesync-service";
 import { LinuxLiveSyncService } from "../../../lib/services/livesync/linux-livesync-service";
 import { XboxLiveSyncService } from "../../../lib/services/livesync/xbox-livesync-service";
+import { HarmonyOSLiveSyncService } from "../../../lib/services/livesync/harmonyos-livesync-service";
 import { PlatformLiveSyncServiceBase } from "../../../lib/services/livesync/platform-livesync-service-base";
 import { LoggerStub } from "../../stubs";
 
@@ -19,11 +20,15 @@ for (const [Service, platform] of [
 	[WindowsLiveSyncService, "Windows"],
 	[LinuxLiveSyncService, "Linux"],
 	[XboxLiveSyncService, "Xbox"],
+	[HarmonyOSLiveSyncService, "HarmonyOS"],
 ] as const) {
 	describe(`${Service.name} dev-server.json delivery`, () => {
 		let sandbox: sinon.SinonSandbox;
 		let service:
-			WindowsLiveSyncService | LinuxLiveSyncService | XboxLiveSyncService;
+			| WindowsLiveSyncService
+			| LinuxLiveSyncService
+			| XboxLiveSyncService
+			| HarmonyOSLiveSyncService;
 		let devServerFiles: Record<string, string>;
 		let written: Record<string, string>;
 		let putFiles: { localPath: string; devicePath: string; appId: string }[];
@@ -34,6 +39,7 @@ for (const [Service, platform] of [
 				windows: appIdentifier,
 				linux: appIdentifier,
 				xbox: appIdentifier,
+				harmonyos: appIdentifier,
 			},
 		};
 
@@ -108,18 +114,19 @@ for (const [Service, platform] of [
 		const expectedDelivery = () => {
 			assert.deepEqual(written, { "/tmp/dev-server.json": devServerFile });
 			// The runtime loads the prepared app beside bin\ first, and bin\app otherwise.
-			assert.deepEqual(putFiles, [
-				{
+			// On HarmonyOS only the synced app can be written.
+			const appDirs =
+				platform === "HarmonyOS"
+					? [appRoot]
+					: [path.join(preparedApp, "app"), appRoot];
+			assert.deepEqual(
+				putFiles,
+				appDirs.map((dir) => ({
 					localPath: "/tmp/dev-server.json",
-					devicePath: path.join(preparedApp, "app", "dev-server.json"),
+					devicePath: path.join(dir, "dev-server.json"),
 					appId: appIdentifier,
-				},
-				{
-					localPath: "/tmp/dev-server.json",
-					devicePath: path.join(appRoot, "dev-server.json"),
-					appId: appIdentifier,
-				},
-			]);
+				})),
+			);
 		};
 
 		it("writes the file into the synced app after a full sync", async () => {
