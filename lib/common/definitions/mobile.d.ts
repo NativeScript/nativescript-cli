@@ -424,7 +424,10 @@ declare global {
 			 * Whether the installed app runs from `directory` (Windows debug builds are registered in
 			 * place from their build output). Platforms that copy the app onto the device don't have it.
 			 */
-			isRegisteredFrom?(appIdentifier: string, directory: string): Promise<boolean>;
+			isRegisteredFrom?(
+				appIdentifier: string,
+				directory: string,
+			): Promise<boolean>;
 			installApplication(
 				packageFilePath: string,
 				appIdentifier?: string,
@@ -662,6 +665,7 @@ declare global {
 		interface IListEmulatorsOutput extends IDictionary<IEmulatorImagesOutput> {
 			ios: IEmulatorImagesOutput;
 			android: IEmulatorImagesOutput;
+			harmonyos?: IEmulatorImagesOutput;
 		}
 
 		interface IEmulatorImagesOutput {

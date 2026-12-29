@@ -105,8 +105,7 @@ export class HarmonyOSDeviceFileSystem implements Mobile.IDeviceFileSystem {
 		);
 	}
 
-	public async updateHashesOnDevice(): Promise<void> {
-	}
+	public async updateHashesOnDevice(): Promise<void> {}
 
 	/** `hdc` merges a folder into the app's. */
 	private async send(

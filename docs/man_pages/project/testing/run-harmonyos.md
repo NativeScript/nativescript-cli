@@ -18,7 +18,7 @@ Run on a selected connected device | `$ ns run harmonyos --device <Device ID> [-
 
 ### Options
 
-* `--device` - Specifies a connected device or emulator. `<Device ID>` is the index or `Device Identifier` as listed by the `$ ns device harmonyos` command.
+* `--device` - Specifies a connected device or emulator. `<Device ID>` is the index or `Device Identifier` as listed by the `$ ns device harmonyos` command, or the name of an emulator from `$ ns device harmonyos --available-devices`, which is started if needed.
 * `--justlaunch` - If set, does not print the application output in the console.
 * `--release` - If set, produces a release build. Otherwise, produces a debug build.
 * `--no-hmr` - Disables Hot Module Replacement (HMR). When a change in the code is applied, CLI will transfer the modified files and restart the application.
@@ -35,7 +35,7 @@ Run on a selected connected device | `$ ns run harmonyos --device <Device ID> [-
 
 ### Command Limitations
 
-* The command doesn't start emulators, start one in DevEco Studio first.
+* When no device is connected, the newest emulator created in DevEco Studio's Device Manager is started.
 
 ### Related Commands
 

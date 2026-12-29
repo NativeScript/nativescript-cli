@@ -16,6 +16,8 @@ export interface HarmonyOSDeviceProperties {
 	type: string;
 	status: string;
 	isEmulator: boolean;
+	/** DevEco Studio's name for it, if known. */
+	emulator?: string;
 	isWiFi: boolean;
 }
 
@@ -38,6 +40,7 @@ export class HarmonyOSDevice implements Mobile.IDevice {
 		this.isOnlyWiFiConnected = properties.isWiFi;
 		this.deviceInfo = {
 			identifier: hdc.target,
+			imageIdentifier: properties.emulator || undefined,
 			displayName: properties.name,
 			model: properties.model,
 			version: properties.version,
@@ -91,8 +94,7 @@ export class HarmonyOSDevice implements Mobile.IDevice {
 		return forwarded;
 	}
 
-	public async openDeviceLogStream(): Promise<void> {
-	}
+	public async openDeviceLogStream(): Promise<void> {}
 
 	public detach(): void {
 		//

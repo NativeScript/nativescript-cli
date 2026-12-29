@@ -113,6 +113,7 @@ describe("HarmonyOSDeviceDiscovery", () => {
 			new stubs.LoggerStub(),
 			<any>{},
 			<any>{},
+			<any>{ getRunningEmulatorImageIdentifier: async () => "Phone" },
 		);
 		const events: string[] = [];
 		let info: Mobile.IDeviceInfo;
@@ -142,8 +143,13 @@ describe("HarmonyOSDeviceDiscovery", () => {
 			type: "Device",
 			errorHelp: null,
 		});
+		assert.isUndefined(info.imageIdentifier);
 		await look("");
 		assert.deepEqual(events, ["+Unreachable", "-", "+Connected", "-"]);
+
+		targets = "127.0.0.1:5555\t\tTCP\tConnected\tlocalhost\thdc\n";
+		await discovery.startLookingForDevices();
+		assert.include(info, { type: "Emulator", imageIdentifier: "Phone" });
 
 		calls.length = 0;
 		await discovery.startLookingForDevices(<any>{ platform: "android" });

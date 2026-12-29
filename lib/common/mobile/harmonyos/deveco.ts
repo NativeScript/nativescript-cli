@@ -6,6 +6,7 @@ export interface DevEco {
 	sdk: string;
 	native: string;
 	hdc: string;
+	emulator: string;
 	ohpm: string;
 	hvigorw: string;
 	node: string;
@@ -52,6 +53,7 @@ export function findDevEco(
 		sdk,
 		native: path.join(openHarmony, "native"),
 		hdc: path.join(openHarmony, "toolchains", `hdc${executable}`),
+		emulator: path.join(tools, "emulator", `Emulator${executable}`),
 		ohpm: path.join(tools, "ohpm", "bin", `ohpm${script}`),
 		hvigorw: path.join(tools, "hvigor", "bin", `hvigorw${script}`),
 		node:

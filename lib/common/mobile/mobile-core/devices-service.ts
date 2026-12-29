@@ -186,6 +186,15 @@ export class DevicesService
 			result.android = await this.$androidEmulatorServices.getEmulatorImages();
 		}
 
+		if (
+			!options ||
+			!options.platform ||
+			this.$mobileHelper.isHarmonyOSPlatform(options.platform)
+		) {
+			result.harmonyos =
+				await this.resolveEmulatorServices("harmonyos").getEmulatorImages();
+		}
+
 		return result;
 	}
 
@@ -1139,6 +1148,8 @@ export class DevicesService
 			return this.$injector.resolve("iOSEmulatorServices");
 		} else if (this.$mobileHelper.isAndroidPlatform(platform)) {
 			return this.$injector.resolve("androidEmulatorServices");
+		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			return this.$injector.resolve("harmonyOSEmulatorServices");
 		}
 
 		return null;
@@ -1154,7 +1165,7 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
-		// Windows, Linux, Xbox and HarmonyOS have no emulator the CLI starts, only the
+		// Windows, Linux and Xbox have no emulator the CLI starts, only the
 		// local machine or the connected devices to discover.
 		if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			await this.$windowsDeviceDiscovery.startLookingForDevices(
@@ -1175,6 +1186,7 @@ export class DevicesService
 			return;
 		}
 		if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
+			await this.startHarmonyOSEmulator(deviceId);
 			await this.$harmonyOSDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
 			);
@@ -1210,6 +1222,21 @@ export class DevicesService
 			await this.$iOSSimulatorDiscovery.startLookingForDevices(
 				deviceLookingOptions,
 			);
+		}
+	}
+
+	private async startHarmonyOSEmulator(name?: string): Promise<void> {
+		const services = this.resolveEmulatorServices("harmonyos");
+		const { devices } = await services.getEmulatorImages();
+		const emulator = name
+			? this.$emulatorHelper.getEmulatorByImageIdentifier(name, devices)
+			: undefined;
+		if (name ? !emulator : !devices.length) {
+			return;
+		}
+		const { errors } = await services.startEmulator({ emulator });
+		if (errors.length) {
+			this.$errors.fail(errors.join("\n"));
 		}
 	}
 

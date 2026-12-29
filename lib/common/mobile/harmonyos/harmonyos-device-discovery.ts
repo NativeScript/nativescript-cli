@@ -41,6 +41,7 @@ export class HarmonyOSDeviceDiscovery
 		private $logger: ILogger,
 		private $hooksService: IHooksService,
 		private $deviceLogProvider: Mobile.IDeviceLogProvider,
+		private $harmonyOSEmulatorServices: Mobile.IEmulatorPlatformService,
 	) {
 		super();
 	}
@@ -100,6 +101,9 @@ export class HarmonyOSDeviceDiscovery
 						.map((v) => (/fail!/i.test(v) ? "" : v.trim()))
 				: [];
 		const isTcp = target.connection === "TCP";
+		const isEmulator =
+			/emulator/i.test(`${model} ${name}`) ||
+			(isTcp && /^(127\.0\.0\.1|localhost):/.test(target.id));
 		return new HarmonyOSDevice(
 			hdc,
 			{
@@ -109,9 +113,12 @@ export class HarmonyOSDeviceDiscovery
 				version: (system || software).match(/\d+(\.\d+)+/)?.[0] ?? "",
 				type,
 				status: target.status,
-				isEmulator:
-					/emulator/i.test(`${model} ${name}`) ||
-					(isTcp && /^(127\.0\.0\.1|localhost):/.test(target.id)),
+				isEmulator,
+				emulator: isEmulator
+					? await this.$harmonyOSEmulatorServices.getRunningEmulatorImageIdentifier(
+							target.id,
+						)
+					: undefined,
 				isWiFi: isTcp,
 			},
 			this.$logger,
