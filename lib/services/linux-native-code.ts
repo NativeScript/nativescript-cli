@@ -265,6 +265,11 @@ function hostTool(dir: string, name: string): string {
 	return path.join(dir, process.platform === "win32" ? `${name}.exe` : name);
 }
 
+/** Backslashes are escapes in a module map. */
+function clangPath(file: string): string {
+	return process.platform === "win32" ? file.replace(/\\/g, "/") : file;
+}
+
 export class LinuxNativeCodeBuilder {
 	constructor(
 		private $childProcess: IChildProcess,
@@ -614,7 +619,7 @@ export class LinuxNativeCodeBuilder {
 				modulemap,
 				[
 					`module ${unit.name} {`,
-					`  umbrella "${publicDir}"`,
+					`  umbrella "${clangPath(publicDir)}"`,
 					...links.map((l) => `  link "${l}"`),
 					"}",
 					"",
@@ -626,7 +631,7 @@ export class LinuxNativeCodeBuilder {
 		const umbrella = path.join(gen, "umbrella.h");
 		fs.writeFileSync(
 			umbrella,
-			headers.map((h) => `#include "${h}"\n`).join(""),
+			headers.map((h) => `#include "${clangPath(h)}"\n`).join(""),
 		);
 		// only this unit's declarations, not the system headers it includes
 		const whitelist = path.join(gen, "whitelist.txt");

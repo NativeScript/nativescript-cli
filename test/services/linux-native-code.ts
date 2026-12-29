@@ -265,6 +265,32 @@ describe("linuxNativeCode", () => {
 		assert.deepEqual(calls, [tool]);
 	});
 
+	it("writes paths for clang on Windows without backslashes", async () => {
+		const dir = path.join(root, "my\\plugin");
+		fs.mkdirSync(path.join(dir, "include"), { recursive: true });
+		fs.writeFileSync(path.join(dir, "include", "a.h"), "");
+		fs.writeFileSync(
+			path.join(options.generatorDir, "metadata-generator.exe"),
+			"",
+		);
+		const platform = Object.getOwnPropertyDescriptor(process, "platform");
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		try {
+			await new LinuxNativeCodeBuilder(
+				<any>fakeProcess(),
+				new stubs.LoggerStub(),
+			).build([{ name: "plugin", dir }], options);
+		} finally {
+			Object.defineProperty(process, "platform", platform);
+		}
+		const gen = path.join(options.workDir, "plugin", "gen");
+		for (const file of ["module.modulemap", "umbrella.h"]) {
+			const text = fs.readFileSync(path.join(gen, file), "utf8");
+			assert.include(text, "my/plugin/include");
+			assert.notInclude(text, "\\");
+		}
+	});
+
 	it("copies SDK metadata unless there are filters", async () => {
 		const input = path.join(root, "metadata-x86_64.bin");
 		fs.writeFileSync(input, "sdk");
