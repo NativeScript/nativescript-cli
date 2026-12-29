@@ -225,6 +225,7 @@ describe("Project Changes Service Tests", () => {
 				normalizedPlatformName: platform,
 				platformNameLowerCase: platform.toLowerCase(),
 				configurationFileName: "AndroidManifest.xml",
+				platformProjectService: { checkForChanges: (): void => undefined },
 			};
 			const projectData: any = {
 				projectDir,
@@ -232,12 +233,16 @@ describe("Project Changes Service Tests", () => {
 				nsConfig,
 			};
 
-			const { nativeChanged, nsConfigChanged, changesRequireBuild } =
-				await projectChangesService.checkForChanges(
-					platformData,
-					projectData,
-					<any>{},
-				);
+			const {
+				nativeChanged,
+				nsConfigChanged,
+				changesRequireBuild,
+				changesRequirePrepare,
+			} = await projectChangesService.checkForChanges(
+				platformData,
+				projectData,
+				<any>{},
+			);
 			// A file as old as the prepare info counts as changed.
 			await delay(20);
 			await projectChangesService.savePrepareInfo(
@@ -245,7 +250,12 @@ describe("Project Changes Service Tests", () => {
 				projectData,
 				<any>{},
 			);
-			return { nativeChanged, nsConfigChanged, changesRequireBuild };
+			return {
+				nativeChanged,
+				nsConfigChanged,
+				changesRequireBuild,
+				changesRequirePrepare,
+			};
 		};
 
 		const getNativeChanged = async (nsConfig: any, platform?: string) =>
@@ -269,11 +279,13 @@ describe("Project Changes Service Tests", () => {
 				nativeChanged: true,
 				nsConfigChanged: true,
 				changesRequireBuild: true,
+				changesRequirePrepare: true,
 			};
 			const unchanged = {
 				nativeChanged: false,
 				nsConfigChanged: false,
 				changesRequireBuild: false,
+				changesRequirePrepare: false,
 			};
 
 			assert.deepStrictEqual(await prepare(a), changed);

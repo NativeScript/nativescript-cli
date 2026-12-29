@@ -82,7 +82,11 @@ class ProjectChangesInfo implements IProjectChangesInfo {
 	}
 
 	public get changesRequirePrepare(): boolean {
-		return this.appResourcesChanged || this.signingChanged;
+		// The bundle ids of extensions and watch apps, and the native sources added
+		// to the project, come from the config.
+		return (
+			this.appResourcesChanged || this.signingChanged || this.nsConfigChanged
+		);
 	}
 }
 
