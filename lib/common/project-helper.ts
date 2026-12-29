@@ -3,7 +3,12 @@ import * as _ from "lodash";
 import { IErrors, IFileSystem, IProjectHelper } from "./declarations";
 import { IOptions } from "../declarations";
 import { injector } from "./yok";
-import { SCOPED_TNS_CORE_MODULES, TNS_CORE_MODULES_NAME } from "../constants";
+import {
+	CONFIG_FILE_NAME_JS,
+	CONFIG_FILE_NAME_TS,
+	SCOPED_TNS_CORE_MODULES,
+	TNS_CORE_MODULES_NAME,
+} from "../constants";
 
 export class ProjectHelper implements IProjectHelper {
 	constructor(
@@ -32,7 +37,8 @@ export class ProjectHelper implements IProjectHelper {
 
 			if (
 				this.$fs.exists(projectFilePath) &&
-				this.isProjectFileCorrect(projectFilePath)
+				(this.isProjectFileCorrect(projectFilePath) ||
+					this.hasConfigFile(projectDir))
 			) {
 				this.$logger.trace("Project directory is '%s'.", projectDir);
 				this.cachedProjectDir = projectDir;
@@ -71,6 +77,32 @@ export class ProjectHelper implements IProjectHelper {
 			/[a-zA-Z0-9]/.test(c)
 		).join("");
 		return sanitizedName;
+	}
+
+	private hasConfigFile(dir: string): boolean {
+		const configNames = [CONFIG_FILE_NAME_TS, CONFIG_FILE_NAME_JS];
+
+		// The same custom name ProjectConfigService.detectProjectConfigs reads.
+		const customName: unknown =
+			process.env.NATIVESCRIPT_CONFIG_NAME ?? this.$options.config;
+		// A custom name can also be a path, which says where the config is but not
+		// which directory is the project.
+		if (
+			typeof customName === "string" &&
+			customName &&
+			customName !== "false" &&
+			path.dirname(customName) === "."
+		) {
+			configNames.push(
+				...[".ts", ".js", ".json"].map((extension) =>
+					customName.endsWith(extension)
+						? customName
+						: `${customName}${extension}`,
+				),
+			);
+		}
+
+		return configNames.some((name) => this.$fs.exists(path.join(dir, name)));
 	}
 
 	private isProjectFileCorrect(projectFilePath: string): boolean {
