@@ -3,33 +3,67 @@ title: ns hooks
 position: 1
 ---<% } %>
 
-# ns create
+# ns hooks
 
 ### Description
 
-Manages lifecycle hooks from installed plugins.
+Manages the lifecycle hooks of plugins.
 
 ### Commands
 
 Usage | Synopsis
 ---------|---------
+List | `$ ns hooks [list]`
+Add | `$ ns hooks add [<Plugin>...]`
 Install | `$ ns hooks install`
-List | `$ ns hooks list`
 Lock | `$ ns hooks lock`
 Verify | `$ ns hooks verify`
 
-#### Install
-
-Installs hooks from each installed plugin dependency.
-
 #### List
 
-Lists the plugins which have hooks and which scripts they install
+Lists the hooks of the app's plugins, the script each one runs, and whether it runs. Includes plugins declared by a `package.json` above the project, such as the root of a monorepo. Installs nothing.
+
+* **enabled**: `hooks` in the `nativescript.config` lists it.
+* **disabled**: `hooks` in the `nativescript.config` has an entry for the plugin that leaves it out.
+* **runs from hooks/**: the plugin's install script, or `ns hooks install`, put it in the project's `hooks` folder.
+* **doesn't run**: none of these. Preparing the project warns about the ones of its own plugins.
+
+#### Add
+
+Adds the hooks of plugins to `hooks` in the `nativescript.config`. See [ns hooks add](hooks-add.html).
+
+#### Install
+
+Puts the hooks of the plugins in `dependencies` in the project's `hooks` folder, as their install scripts do when the package manager runs them. Skips the plugins that `hooks` in the `nativescript.config` has an entry for, and installs nothing when `cli.autoHooks` is false.
 
 #### Lock
 
-Generates a `hooks-lock.json` containing the hooks that are in the current versions of the plugins.
+Writes a hash of the script of each plugin hook to `nativescript-lock.json`: the enabled ones and, unless `cli.autoHooks` is false, the ones of the other plugins in `dependencies`. From then on, when a plugin in the file has an enabled hook that is new, or whose script changed, the command fails instead of running it. Run `ns hooks lock --no-hooks` to accept it. Files the script loads are not covered.
 
 #### Verify
 
-Verifies that the hooks contained in the installed plugins match those listed in the `hooks-lock.json` file.
+Checks the same hooks against `nativescript-lock.json`, and fails when one changed or isn't there.
+
+### Notes
+
+* `cli.autoHooks: false` in the `nativescript.config` ignores the project's `hooks` folder, so only the hooks listed in `hooks` run. To run a script of your own, keep it outside that folder, which `ns clean` deletes, and list it:
+
+	```ts
+	export default defineConfig({
+	  cli: { autoHooks: false },
+	  hooks: [
+	    { from: '@scope/plugin' },
+	    { type: 'before-prepare', script: './tools/generate.js' },
+	  ],
+	});
+	```
+* `--no-hooks` runs a command without any hooks.
+
+<% if(isHtml) { %>
+
+### Related Commands
+
+Command | Description
+----------|----------
+[hooks add](hooks-add.html) | Adds the hooks of plugins to the ones the project runs.
+<% } %>

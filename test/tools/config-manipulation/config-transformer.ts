@@ -270,4 +270,53 @@ export default { id: 'org.nativescript.myapp', android } as NativeScriptConfig;`
 			);
 		});
 	});
+
+	describe("addToArray", () => {
+		const add = (content: string, value: any = { from: "a" }) =>
+			new ConfigTransformer(content).addToArray("hooks", [value]);
+
+		it("keeps what the array has as it is written", () => {
+			const updated = add(`const type = 'after-prepare';
+
+export default defineConfig({
+  hooks: [
+    // generates the icons
+    { type, script: './tools/icons.js' },
+  ],
+});`);
+
+			assert.match(
+				updated,
+				/\/\/ generates the icons\s+{ type, script: '.\/tools\/icons.js' },\s+{[^}]*from: 'a'[^}]*}\s*]/,
+			);
+		});
+
+		it("creates the array", () => {
+			const updated = add(`export default { id: 'x' };`);
+
+			assert.deepStrictEqual(new ConfigTransformer(updated).getValue("hooks"), [
+				{ from: "a" },
+			]);
+		});
+
+		it("escapes what it writes", () => {
+			const from = 'it\'s "a\\b"\n${c}';
+			const updated = add(`module.exports = {};`, { from });
+
+			const config: any = {};
+			new Function("module", updated)(config);
+			assert.deepStrictEqual(config.exports, { hooks: [{ from }] });
+		});
+
+		it("refuses an array it can't see", () => {
+			for (const content of [
+				`export default { hooks: getHooks() };`,
+				`const hooks = []; export default { hooks };`,
+				`export default { ...shared };`,
+				`export default defineConfig(() => ({ hooks: [] }));`,
+			]) {
+				assert.throws(() => add(content), UneditableConfigError);
+			}
+		});
+	});
 });

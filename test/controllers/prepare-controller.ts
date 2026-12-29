@@ -1,9 +1,17 @@
 import { assert } from "chai";
 import * as _ from "lodash";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
+import { FileSystem } from "../../lib/common/file-system";
 import { PrepareController } from "../../lib/controllers/prepare-controller";
 import { MobileHelper } from "../../lib/common/mobile/mobile-helper";
-import { InjectorStub, TempServiceStub } from "../stubs";
+import {
+	InjectorStub,
+	LoggerStub,
+	TempServiceStub,
+	writePluginWithHooks,
+} from "../stubs";
 import { PREPARE_READY_EVENT_NAME } from "../../lib/constants";
 import { IInjector } from "../../lib/common/definitions/yok";
 
@@ -328,6 +336,57 @@ describe("prepareController", () => {
 			await prepareController.stopWatchers(projectDir, "ios");
 
 			assert.lengthOf(attached, 0);
+		});
+	});
+
+	describe("plugin hooks", () => {
+		let hooksProjectDir: string;
+
+		beforeEach(() => {
+			hooksProjectDir = fs.realpathSync(
+				fs.mkdtempSync(path.join(os.tmpdir(), "ns-prepare-hooks-")),
+			);
+		});
+
+		afterEach(() =>
+			fs.rmSync(hooksProjectDir, { recursive: true, force: true }),
+		);
+
+		const setup = (nsConfig: any, hooks = true) => {
+			const injector = createTestInjector({ hasNativeChanges: false });
+			const plugin = writePluginWithHooks(hooksProjectDir, "plugin", [
+				{ type: "before-prepare", script: "before.js" },
+			]);
+			injector.resolve("options").hooks = hooks;
+			injector.register("fs", new FileSystem(injector));
+			injector.resolve(
+				"nodeModulesDependenciesBuilder",
+			).getProductionDependencies = () => [{ directory: plugin }];
+			const controller: any = injector.resolve(PrepareController);
+			return {
+				logger: injector.resolve<LoggerStub>("logger"),
+				check: () =>
+					controller.checkPluginHooks({
+						projectDir: hooksProjectDir,
+						nsConfig,
+					}),
+			};
+		};
+
+		it("names the ones that don't run once", () => {
+			const { check, logger } = setup({});
+
+			check();
+			check();
+
+			assert.lengthOf(logger.warnOutput.match(/plugin: before-prepare/g), 1);
+		});
+
+		it("fails when a listed plugin isn't installed", () => {
+			const config = { hooks: [{ from: "gone" }] };
+
+			assert.throws(() => setup(config).check(), /Could not find gone/);
+			assert.doesNotThrow(() => setup(config, false).check());
 		});
 	});
 

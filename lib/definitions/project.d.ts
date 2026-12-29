@@ -113,7 +113,6 @@ interface INsConfigIOS extends ConfigTypes.IOSConfig {}
 interface INSConfigVisionOS extends ConfigTypes.VisionOSConfig {}
 interface INSConfigTvOS extends ConfigTypes.TvOSConfig {}
 interface INsConfigAndroid extends ConfigTypes.AndroidConfig {}
-interface INsConfigHooks extends ConfigTypes.HookConfig {}
 
 interface INsConfig extends ConfigTypes.NativeScriptConfig {
 	/**
@@ -239,6 +238,13 @@ interface IProjectConfigService {
 	 * @param value
 	 */
 	setValue(key: string, value: SupportedConfigValues): Promise<boolean>;
+
+	/**
+	 * Adds values to the end of an array in the config file, and leaves what is
+	 * there as it is written.
+	 * @returns false when the file can only be edited by hand.
+	 */
+	addToArray(key: string, values: SupportedConfigValues[]): Promise<boolean>;
 
 	/**
 	 * Whether `wrapConfigInDefineConfig` would change the config.

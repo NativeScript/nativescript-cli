@@ -14,6 +14,12 @@ import { cache, performanceLog } from "../common/decorators";
 import { hook } from "../common/helpers";
 import { injector } from "../common/yok";
 import { IOS_LOG_FORMAT } from "../common/mobile/ios/ios-log-entry";
+import {
+	getMissingPlugins,
+	getMissingPluginsMessage,
+	getPluginHookWarnings,
+	selectPluginHooks,
+} from "../helpers/plugin-hooks";
 import { getRuntimePackageJson } from "../helpers/runtime-package-json";
 import {
 	AnalyticsEventLabelDelimiter,
@@ -67,6 +73,7 @@ export class PrepareController
 	private isInitialPrepareReady = false;
 	private persistedData: IFilesChangeEventData[] = [];
 	private pausedFileWatch: boolean = false;
+	private shownPluginHookWarnings = new Set<string>();
 
 	constructor(
 		private $platformController: IPlatformController,
@@ -97,6 +104,7 @@ export class PrepareController
 			prepareData.projectDir,
 		);
 		await this.$pluginsService.ensureAllDependenciesAreInstalled(projectData);
+		this.checkPluginHooks(projectData);
 
 		if (this.$mobileHelper.isAndroidPlatform(prepareData.platform)) {
 			await this.$markingModeService.handleMarkingModeFullDeprecation({
@@ -105,6 +113,37 @@ export class PrepareController
 		}
 
 		return this.prepareCore(prepareData, projectData);
+	}
+
+	private checkPluginHooks(projectData: IProjectData): void {
+		if (!this.$options.hooks) {
+			return;
+		}
+
+		const { projectDir, nsConfig } = projectData;
+		const missing = getMissingPlugins(
+			selectPluginHooks(this.$fs, projectDir, nsConfig?.hooks),
+		);
+		if (missing.length) {
+			this.$errors.fail(getMissingPluginsMessage(missing));
+		}
+
+		const warnings = getPluginHookWarnings(
+			this.$fs,
+			projectDir,
+			this.$nodeModulesDependenciesBuilder.getProductionDependencies(
+				projectDir,
+				projectData.ignoredDependencies,
+				nsConfig?.nativeDependencies,
+			),
+			nsConfig,
+		);
+		for (const warning of warnings) {
+			if (!this.shownPluginHookWarnings.has(warning)) {
+				this.shownPluginHookWarnings.add(warning);
+				this.$logger.warn(warning);
+			}
+		}
 	}
 
 	public async stopWatchers(

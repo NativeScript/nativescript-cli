@@ -1,119 +1,150 @@
-import { IPluginData } from "../../definitions/plugins";
-import { IFileSystem } from "../../common/declarations";
+import { inject } from "../../common/di";
 import { CommandContext } from "../../common/define-command";
-import path = require("path");
-import * as crypto from "crypto";
+import { NodeModulesDependenciesBuilder } from "../../contracts/internal/node-modules-dependencies-builder";
+import { FileSystem } from "../../contracts/file-system";
+import { Logger } from "../../contracts/logger";
+import { ProjectData } from "../../contracts/project-data";
+import { IPluginsService } from "../../definitions/plugins";
+import {
+	checkLockedHook,
+	getHooksLockPath,
+	LOCK_FILE_NAME,
+	LockedPlugin,
+	readHooksLock,
+} from "../../helpers/hooks-lock";
+import {
+	findPluginsWithHooks,
+	getMissingPlugins,
+	getMissingPluginsMessage,
+	getPluginHookStates,
+	PluginHookState,
+	PluginWithHooks,
+	readPluginHooks,
+	selectPluginHooks,
+} from "../../helpers/plugin-hooks";
 
-export const LOCK_FILE_NAME = "nativescript-lock.json";
-export interface OutputHook {
-	type: string;
-	hash: string;
+/**
+ * The hooks of the plugins the config's `hooks` lists, of the ones the app uses,
+ * and of the ones a package.json above it lists. Installs nothing.
+ */
+export function findPluginHookStates(): PluginHookState[] {
+	const fs = inject(FileSystem);
+	const { projectDir, ignoredDependencies, nsConfig } = inject(ProjectData);
+	const packaged = inject(
+		NodeModulesDependenciesBuilder,
+	).getProductionDependencies(
+		projectDir,
+		ignoredDependencies,
+		nsConfig?.nativeDependencies,
+	);
+
+	const listed = [
+		...selectPluginHooks(fs, projectDir, nsConfig?.hooks).values(),
+	]
+		.map(({ plugin }) => plugin)
+		.filter(Boolean);
+
+	return getPluginHookStates(
+		fs,
+		projectDir,
+		findPluginsWithHooks(fs, projectDir, [...listed, ...packaged], {
+			upwards: true,
+		}),
+		nsConfig,
+	);
 }
 
-export interface OutputPlugin {
-	name: string;
-	hooks: OutputHook[];
+export interface ProjectPluginHooks {
+	/** The hooks the config's `hooks` enables. */
+	enabled: PluginWithHooks[];
+	/**
+	 * The plugins in the project's `dependencies` that have no entry there, and
+	 * so can run from the `hooks` folder. Empty when the project doesn't use it.
+	 */
+	automatic: PluginWithHooks[];
 }
 
-export function getPluginsWithHooks(plugins: IPluginData[]): IPluginData[] {
-	const pluginsWithHooks: IPluginData[] = [];
-	for (const plugin of plugins) {
-		if (plugin.nativescript?.hooks?.length > 0) {
-			pluginsWithHooks.push(plugin);
-		}
+export async function getProjectPluginHooks(
+	context: CommandContext<any>,
+): Promise<ProjectPluginHooks> {
+	const fs = inject(FileSystem);
+	const projectData = inject(ProjectData);
+	const pluginsService = inject<IPluginsService>("pluginsService");
+	const { projectDir, nsConfig } = projectData;
+
+	const installed =
+		nsConfig?.cli?.autoHooks === false
+			? []
+			: await pluginsService.getAllInstalledPlugins(projectData);
+
+	const selection = selectPluginHooks(fs, projectDir, nsConfig?.hooks);
+	const missing = getMissingPlugins(selection);
+	if (missing.length) {
+		context.fail(getMissingPluginsMessage(missing), { help: false });
 	}
 
-	return pluginsWithHooks;
+	const selected = [...selection.values()];
+	return {
+		enabled: selected
+			.map(({ plugin, hooks }) => ({ ...plugin, hooks }))
+			.filter(({ hooks }) => hooks.length),
+		automatic: installed
+			.map(({ fullPath }) => readPluginHooks(fs, fullPath))
+			.filter(
+				({ name, hooks }) =>
+					hooks.length && !selected.some(({ plugin }) => plugin.name === name),
+			),
+	};
 }
 
-export async function verifyHooksLock(
-	context: CommandContext,
-	plugins: IPluginData[],
-	hooksLockPath: string,
-): Promise<void> {
-	const $fs = context.injector.get<IFileSystem>("fs");
-	const $logger = context.injector.get<ILogger>("logger");
+/** Fails the command when a hook of `plugins` isn't the one in the lock file. */
+export function verifyHooksLock(
+	context: CommandContext<any>,
+	plugins: PluginWithHooks[],
+	projectDir: string,
+): void {
+	const fs = context.injector.get(FileSystem);
+	const logger = context.injector.get(Logger);
 
-	let lockFileContent: string;
-	let hooksLock: OutputPlugin[];
-
+	let lock: LockedPlugin[];
 	try {
-		lockFileContent = $fs.readText(hooksLockPath, "utf8");
-		hooksLock = JSON.parse(lockFileContent);
+		lock = readHooksLock(fs, projectDir);
 	} catch (err) {
+		context.fail(`❌ ${err.message}`, { help: false });
+	}
+	if (!lock) {
 		context.fail(
-			`❌ Failed to read or parse ${LOCK_FILE_NAME} at ${hooksLockPath}`,
+			`❌ There is no ${LOCK_FILE_NAME} at ${getHooksLockPath(projectDir)}. Run \`ns hooks lock\` to create it.`,
 			{ help: false },
 		);
 	}
 
-	const lockMap = new Map<string, Map<string, string>>(); // pluginName -> hookType -> hash
-
-	for (const plugin of hooksLock) {
-		const hookMap = new Map<string, string>();
-		for (const hook of plugin.hooks) {
-			hookMap.set(hook.type, hook.hash);
-		}
-		lockMap.set(plugin.name, hookMap);
-	}
-
 	let isValid = true;
-
 	for (const plugin of plugins) {
-		const pluginLockHooks = lockMap.get(plugin.name);
-
-		if (!pluginLockHooks) {
-			$logger.error(
-				`❌ Plugin '${plugin.name}' not found in ${LOCK_FILE_NAME}`,
-			);
-			isValid = false;
-			continue;
-		}
-
-		for (const hook of plugin.nativescript?.hooks || []) {
-			const expectedHash = pluginLockHooks.get(hook.type);
-
-			if (!expectedHash) {
-				$logger.error(
-					`❌ Missing hook '${hook.type}' for plugin '${plugin.name}' in ${LOCK_FILE_NAME}`,
-				);
-				isValid = false;
-				continue;
+		for (const hook of plugin.hooks) {
+			const where = `'${hook.script}' (${hook.type} in ${plugin.name})`;
+			let problem: string;
+			if (!hook.fullPath) {
+				problem = `Cannot find the script ${where}`;
+			} else {
+				const state = checkLockedHook(fs, lock, plugin.name, hook);
+				problem =
+					state === "changed"
+						? `Hash mismatch for ${where}`
+						: state === "unlisted"
+							? `Missing ${where} in ${LOCK_FILE_NAME}`
+							: undefined;
 			}
 
-			let fileContent: string | Buffer<ArrayBufferLike>;
-
-			try {
-				fileContent = $fs.readFile(path.join(plugin.fullPath, hook.script));
-			} catch (err) {
-				$logger.error(
-					`❌ Cannot read script file '${hook.script}' for hook '${hook.type}' in plugin '${plugin.name}'`,
-				);
-				isValid = false;
-				continue;
-			}
-
-			const actualHash = crypto
-				.createHash("sha256")
-				.update(fileContent)
-				.digest("hex");
-
-			if (actualHash !== expectedHash) {
-				$logger.error(
-					`❌ Hash mismatch for '${hook.script}' (${hook.type} in ${plugin.name}):`,
-				);
-				$logger.error(`   Expected: ${expectedHash}`);
-				$logger.error(`   Actual:   ${actualHash}`);
+			if (problem) {
+				logger.error(`❌ ${problem}`);
 				isValid = false;
 			}
 		}
 	}
 
-	if (isValid) {
-		$logger.info("✅ All hooks verified successfully. No issues found.");
-	} else {
-		context.fail("❌ One or more hooks failed verification.", {
-			help: false,
-		});
+	if (!isValid) {
+		context.fail("❌ One or more hooks failed verification.", { help: false });
 	}
+	logger.info("✅ All hooks verified successfully. No issues found.");
 }

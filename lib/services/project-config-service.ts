@@ -374,6 +374,32 @@ export default defineConfig({
 		}
 	}
 
+	public async addToArray(
+		key: string,
+		values: SupportedConfigValues[],
+	): Promise<boolean> {
+		const { usingNSConfig, TSConfigPath, JSConfigPath } =
+			this.detectProjectConfigs();
+		const filePath = TSConfigPath || JSConfigPath;
+		if (usingNSConfig || !filePath || !this.$fs.exists(filePath)) {
+			return false;
+		}
+
+		let content: string;
+		try {
+			content = new ConfigTransformer(this.$fs.readText(filePath)).addToArray(
+				key,
+				values,
+			);
+		} catch (error) {
+			this.$logger.trace(`Could not add to ${key} in ${filePath}.`, error);
+			return false;
+		}
+
+		this.$fs.writeFile(filePath, await this.formatConfig(content));
+		return true;
+	}
+
 	/**
 	 * Rewrites a config that exports a plain object to export
 	 * `defineConfig({...})` from the CLI.

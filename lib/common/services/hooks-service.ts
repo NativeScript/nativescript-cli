@@ -6,7 +6,11 @@ import { reportDeprecation } from "../deprecation";
 import { createHookInvocation, isHookDefinition } from "../define-hook";
 import type { HookMiddleware, HookDefinition } from "../define-hook";
 import { runInInjectionContext } from "../di/inject";
-import { AnalyticsEventLabelDelimiter } from "../../constants";
+import {
+	AnalyticsEventLabelDelimiter,
+	CONFIG_FILE_NAME_DISPLAY,
+	HOOKS_DIR_NAME,
+} from "../../constants";
 import { IOptions, IPerformanceService } from "../../declarations";
 import {
 	IHook,
@@ -19,10 +23,21 @@ import {
 	IStringDictionary,
 	IHookExecutionOptions,
 } from "../declarations";
+import { INsConfig, IProjectConfigService } from "../../definitions/project";
 import {
-	INsConfigHooks,
-	IProjectConfigService,
-} from "../../definitions/project";
+	hasEntryFor,
+	isPluginHooksEntry,
+	isSameHookType,
+	parseGeneratedHook,
+	PluginHook,
+	PluginHookSelection,
+	selectPluginHooks,
+} from "../../helpers/plugin-hooks";
+import {
+	checkLockedHook,
+	LOCK_FILE_NAME,
+	readHooksLock,
+} from "../../helpers/hooks-lock";
 import { IInjector } from "../definitions/yok";
 import { injector } from "../yok";
 import { color } from "../../color";
@@ -32,6 +47,8 @@ class Hook implements IHook {
 	constructor(
 		public name: string,
 		public fullPath: string,
+		/** Unset when the script itself decides. */
+		public inProcess?: boolean,
 	) {}
 }
 
@@ -41,6 +58,8 @@ export class HooksService implements IHooksService {
 	private cachedHooks: IDictionary<IHook[]>;
 
 	private hooksDirectories: string[];
+
+	private shownWarnings = new Set<string>();
 
 	constructor(
 		private $childProcess: IChildProcess,
@@ -145,6 +164,14 @@ export class HooksService implements IHooksService {
 		this.$logger.trace(traceMessage);
 		const results: any[] = [];
 		try {
+			const configHooks: INsConfig["hooks"] =
+				this.$projectConfigService.getValue("hooks", []);
+			const pluginHooks = selectPluginHooks(
+				this.$fs,
+				this.$projectHelper.projectDir,
+				configHooks,
+			);
+
 			for (const hooksDirectory of this.hooksDirectories) {
 				results.push(
 					await this.executeHooksInDirectory(
@@ -152,16 +179,19 @@ export class HooksService implements IHooksService {
 						hookName,
 						hookArguments,
 						consumesMiddlewares,
+						pluginHooks,
 					),
 				);
 			}
 
-			const customHooks = this.getCustomHooksByName(hookName);
-
-			for (const hook of customHooks) {
+			for (const { directory, hook } of this.getConfigHooksByName(
+				hookName,
+				configHooks,
+				pluginHooks,
+			)) {
 				results.push(
 					await this.executeHook(
-						this.$projectHelper.projectDir,
+						directory,
 						hookName,
 						hook,
 						hookArguments,
@@ -185,7 +215,7 @@ export class HooksService implements IHooksService {
 	private async executeHook(
 		directoryPath: string,
 		hookName: string,
-		hook: IHook,
+		hook: Hook,
 		hookArguments: IDictionary<any>,
 		consumesMiddlewares: boolean,
 	): Promise<any> {
@@ -199,8 +229,14 @@ export class HooksService implements IHooksService {
 			AnalyticsEventLabelDelimiter,
 		);
 		const isESM = this.isESModule(hook);
-		let command = this.getSheBangInterpreter(hook);
+		let command: string;
 		let inProc = false;
+		if (hook.inProcess === undefined) {
+			command = this.getSheBangInterpreter(hook);
+		} else {
+			command = process.argv[0];
+			inProc = hook.inProcess;
+		}
 		if (!command) {
 			command = hook.fullPath;
 			if (
@@ -428,10 +464,15 @@ export class HooksService implements IHooksService {
 		hookName: string,
 		hookArguments: IDictionary<any>,
 		consumesMiddlewares: boolean,
+		pluginHooks: PluginHookSelection,
 	): Promise<any[]> {
 		hookArguments = hookArguments || {};
 		const results: any[] = [];
-		const hooks = this.getHooksByName(directoryPath, hookName);
+		const hooks = this.getFolderHooksToRun(
+			directoryPath,
+			hookName,
+			pluginHooks,
+		);
 
 		for (let i = 0; i < hooks.length; ++i) {
 			const hook = hooks[i];
@@ -454,34 +495,94 @@ export class HooksService implements IHooksService {
 		return _.flatten(results);
 	}
 
-	private getCustomHooksByName(hookName: string): IHook[] {
-		const hooks: IHook[] = [];
-		const customHooks: INsConfigHooks[] = this.$projectConfigService.getValue(
-			"hooks",
-			[],
-		);
+	private *getConfigHooksByName(
+		hookName: string,
+		configHooks: INsConfig["hooks"],
+		pluginHooks: PluginHookSelection,
+	): Generator<{ directory: string; hook: Hook }> {
+		const projectDir = this.$projectHelper.projectDir;
 
-		for (const cHook of customHooks) {
-			if (cHook.type === hookName) {
-				const fullPath = path.join(
-					this.$projectHelper.projectDir,
-					cHook.script,
-				);
-				const isFile = this.$fs.getFsStats(fullPath).isFile();
-
-				if (isFile) {
-					const fileNameParts = cHook.script.split("/");
-					hooks.push(
-						new Hook(
-							this.getBaseFilename(fileNameParts[fileNameParts.length - 1]),
+		for (const entry of configHooks) {
+			if (isPluginHooksEntry(entry)) {
+				const { plugin, hooks = [] } = pluginHooks.get(entry) ?? {};
+				for (const hook of hooks) {
+					if (isSameHookType(hook.type, hookName)) {
+						this.checkPluginHook(plugin.name, hook);
+						yield {
+							directory: plugin.directory,
+							hook: new Hook(hookName, hook.fullPath, hook.inProcess),
+						};
+					}
+				}
+			} else if (entry.type === hookName) {
+				const fullPath = path.join(projectDir, entry.script);
+				if (this.$fs.getFsStats(fullPath).isFile()) {
+					yield {
+						directory: projectDir,
+						hook: new Hook(
+							this.getBaseFilename(path.basename(fullPath)),
 							fullPath,
 						),
-					);
+					};
 				}
 			}
 		}
+	}
 
-		return hooks;
+	private checkPluginHook(pluginName: string, hook: PluginHook): void {
+		if (!hook.fullPath) {
+			throw new Error(
+				`The ${hook.type} hook of ${pluginName} has no script at ${hook.script}.`,
+			);
+		}
+
+		const lock = readHooksLock(this.$fs, this.$projectHelper.projectDir);
+		const state = lock && checkLockedHook(this.$fs, lock, pluginName, hook);
+		const isLockedPlugin = lock?.some(({ name }) => name === pluginName);
+		if (state === "changed" || (state === "unlisted" && isLockedPlugin)) {
+			throw new Error(
+				`The ${hook.type} hook of ${pluginName} is not the one in ${LOCK_FILE_NAME}. Review ${hook.fullPath}, then run \`ns hooks lock --no-hooks\` to accept it.`,
+			);
+		}
+		if (state === "unlisted") {
+			this.warnOnce(
+				`The ${hook.type} hook of ${pluginName} is not in ${LOCK_FILE_NAME}. Run \`ns hooks lock\` to add it.`,
+			);
+		}
+	}
+
+	private warnOnce(message: string): void {
+		if (!this.shownWarnings.has(message)) {
+			this.shownWarnings.add(message);
+			this.$logger.warn(message);
+		}
+	}
+
+	private getFolderHooksToRun(
+		directoryPath: string,
+		hookName: string,
+		pluginHooks: PluginHookSelection,
+	): IHook[] {
+		const hooks = this.getHooksByName(directoryPath, hookName);
+		if (!hooks.length) {
+			return hooks;
+		}
+
+		const usesFolder =
+			this.$projectConfigService.getValue("cli.autoHooks", true) !== false;
+		if (usesFolder && !pluginHooks.size) {
+			return hooks;
+		}
+
+		return hooks.filter((hook) => {
+			const generated = parseGeneratedHook(this.$fs.readText(hook.fullPath));
+			if (!usesFolder && !generated) {
+				this.warnOnce(
+					`${hook.fullPath} will NOT be executed because cli.autoHooks is false in the ${CONFIG_FILE_NAME_DISPLAY}. To run it, move it out of the ${HOOKS_DIR_NAME} folder, which \`ns clean\` deletes, and add it to \`hooks\` in the config.`,
+				);
+			}
+			return usesFolder && !(generated && hasEntryFor(pluginHooks, generated));
+		});
 	}
 
 	private getHooksByName(directoryPath: string, hookName: string): IHook[] {
