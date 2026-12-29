@@ -13,11 +13,12 @@ Builds the project for HarmonyOS with DevEco Studio's tools. The output is a `.h
 
 Usage | Synopsis
 ---|---
-Build for HarmonyOS | `$ ns build harmonyos [--release] [--env.*]`
+Build for HarmonyOS | `$ ns build harmonyos [--release] [--arch <arm64|x64>] [--env.*]`
 
 ### Options
 
 * `--release` - If set, produces a release build and the `.app` package for AppGallery. Otherwise, produces a debug build.
+* `--arch` - `arm64`, the default, for devices and the emulator on Apple silicon, or `x64` for DevEco Studio's emulator on Intel and AMD computers.
 * `--env.*` - Specifies additional flags that the bundler may process. Can be passed multiple times.
 * `--force` - If set, skips the application compatibility checks and forces `npm i` to ensure all dependencies are installed.
 
@@ -37,10 +38,6 @@ Devices only install signed packages. There are two ways to sign them:
 ### App_Resources/HarmonyOS
 
 Its files are laid over the DevEco Studio project in `platforms/harmonyos`, for example `entry/src/main/module.json5` for permissions. ArkTS files in `entry/src/main/ets` can be loaded from JavaScript. C and C++ code goes to `src`.
-
-### Command Limitations
-
-* Packages are built for arm64, which HarmonyOS devices use. They don't run in the x86_64 emulator that DevEco Studio has on Intel and AMD computers.
 
 ### Related Commands
 

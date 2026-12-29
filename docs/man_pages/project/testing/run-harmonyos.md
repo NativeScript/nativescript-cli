@@ -22,6 +22,7 @@ Run on a selected connected device | `$ ns run harmonyos --device <Device ID> [-
 * `--justlaunch` - If set, does not print the application output in the console.
 * `--release` - If set, produces a release build. Otherwise, produces a debug build.
 * `--no-hmr` - Disables Hot Module Replacement (HMR). When a change in the code is applied, CLI will transfer the modified files and restart the application.
+* `--arch` - `arm64` or `x64`. Defaults to the architecture of the device.
 * `--env.*` - Specifies additional flags that the bundler may process. Can be passed multiple times.
 * `--force` - If set, skips the application compatibility checks and forces `npm i` to ensure all dependencies are installed.
 

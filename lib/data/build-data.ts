@@ -54,7 +54,7 @@ export class LinuxBuildData extends BuildData {
 
 	constructor(projectDir: string, platform: string, data: any) {
 		super(projectDir, platform, data);
-		this.arch = data.arch;
+		this.arch = data.arch ?? data._device?.arch;
 		this.sourceProtect = data.sourceProtect;
 		this.sourceProtectKeyHex = data.sourceProtectKeyHex;
 	}

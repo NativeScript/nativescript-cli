@@ -293,6 +293,12 @@ export class LinuxNativeCodeBuilder {
 		const prebuilt = fs.existsSync(prebuiltDir)
 			? fs.readdirSync(prebuiltDir).sort()
 			: [];
+		const libraries = path.dirname(prebuiltDir);
+		if (!prebuilt.length && walk(libraries, SHARED_LIBRARY).length) {
+			this.$logger.warn(
+				`${unit.name} has no libraries for ${options.arch} in ${libraries}, so its native code won't work in this app.`,
+			);
+		}
 		// Node-API addons (.node) are shared libraries too, loaded by path from lib/
 		const bundled = new Map(
 			prebuilt
@@ -432,7 +438,7 @@ export class LinuxNativeCodeBuilder {
 		const build = path.join(
 			options.workDir,
 			`${unit.name}.cmake`,
-			options.release ? "release" : "debug",
+			`${options.release ? "release" : "debug"}-${options.arch}`,
 		);
 		const output = path.join(build, "ns-lib");
 		this.$logger.info(`Building native code with CMake: ${unit.name}`);

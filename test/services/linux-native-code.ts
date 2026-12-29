@@ -232,6 +232,16 @@ describe("linuxNativeCode", () => {
 		assert.include(modulemap, 'link "libfoo.so.1"');
 	});
 
+	it("warns about libraries that are only there for another architecture", async () => {
+		const app = unit({ "lib/arm64/libfoo.so": "elf" });
+		const logger = new stubs.LoggerStub();
+		await new LinuxNativeCodeBuilder(<any>fakeProcess(), logger).build(
+			[app],
+			options,
+		);
+		assert.include(logger.warnOutput, "app has no libraries for x64");
+	});
+
 	it("runs the .exe tools on Windows", async () => {
 		const input = path.join(root, "metadata.bin");
 		const whitelist = path.join(root, "whitelist.mdg");
@@ -519,7 +529,7 @@ describe("linuxNativeCode", () => {
 		const configure = proc.calls.find(
 			(c) => c.command === "cmake" && c.args[0] === "-S",
 		);
-		const build = path.join(options.workDir, "app.cmake/debug");
+		const build = path.join(options.workDir, "app.cmake/debug-x64");
 		assert.includeMembers(configure.args, [
 			app.dir,
 			build,

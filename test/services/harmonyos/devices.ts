@@ -12,6 +12,7 @@ import {
 	HARMONYOS_FILES_DIR,
 	HarmonyOSDeviceFileSystem,
 } from "../../../lib/common/mobile/harmonyos/harmonyos-device-file-system";
+import { HarmonyOSDevice } from "../../../lib/common/mobile/harmonyos/harmonyos-device";
 import { HarmonyOSApplicationManager } from "../../../lib/common/mobile/harmonyos/harmonyos-application-manager";
 import { HarmonyOSDeviceDebugService } from "../../../lib/services/harmonyos-device-debug-service";
 import { DeviceDiscoveryEventNames } from "../../../lib/common/constants";
@@ -104,7 +105,7 @@ describe("HarmonyOSDeviceDiscovery", () => {
 			[/^list targets/, () => targets],
 			[
 				/param get/,
-				"SGT-AL00\nMate\nSGT-AL00 5.0.0.102(C00E100)\nGet parameter fail! errNum\nphone\n",
+				"SGT-AL00\nMate\nSGT-AL00 5.0.0.102(C00E100)\nGet parameter fail! errNum\nphone\narm64-v8a\n",
 			],
 		]);
 		const discovery = new HarmonyOSDeviceDiscovery(
@@ -117,10 +118,12 @@ describe("HarmonyOSDeviceDiscovery", () => {
 		);
 		const events: string[] = [];
 		let info: Mobile.IDeviceInfo;
+		let arch: string;
 		discovery.on(
 			DeviceDiscoveryEventNames.DEVICE_FOUND,
 			(device: Mobile.IDevice) => {
 				info = device.deviceInfo;
+				arch = (device as HarmonyOSDevice).arch;
 				events.push(`+${info.status}`);
 			},
 		);
@@ -144,6 +147,7 @@ describe("HarmonyOSDeviceDiscovery", () => {
 			errorHelp: null,
 		});
 		assert.isUndefined(info.imageIdentifier);
+		assert.equal(arch, "arm64");
 		await look("");
 		assert.deepEqual(events, ["+Unreachable", "-", "+Connected", "-"]);
 

@@ -38,8 +38,12 @@ import {
 	writeTypingsIndex,
 } from "./linux-native-code";
 
-const ARCH = "arm64";
-const LIBS = path.join("entry", "libs", "arm64-v8a");
+const ARCHITECTURES: Record<string, { abi: string; triple: string }> = {
+	arm64: { abi: "arm64-v8a", triple: "aarch64-linux-ohos" },
+	x64: { abi: "x86_64", triple: "x86_64-linux-ohos" },
+};
+const DEFAULT_ARCH = "arm64";
+const LIBS = path.join("entry", "libs");
 const RESFILE = path.join("entry", "src", "main", "resources", "resfile");
 const ARKTS = "entry/src/main/ets/";
 
@@ -246,16 +250,25 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 
 	public async checkForChanges(
 		changesInfo: IProjectChangesInfo,
-		_prepareData: any,
+		prepareData: any,
 		projectData: IProjectData,
 	): Promise<void> {
 		const { projectRoot } = this.getPlatformData(projectData);
-		const staged = path.join(projectRoot, LIBS, RUNTIME_LIBRARY);
-		const installed = path.join(this.runtimeDir(projectData), RUNTIME_LIBRARY);
+		const arch = this.arch(prepareData);
+		const staged = path.join(
+			projectRoot,
+			LIBS,
+			ARCHITECTURES[arch].abi,
+			RUNTIME_LIBRARY,
+		);
+		const installed = path.join(
+			this.runtimeDir(projectData, arch),
+			RUNTIME_LIBRARY,
+		);
 		if (
-			fs.existsSync(staged) &&
+			fs.existsSync(path.join(projectRoot, LIBS)) &&
 			fs.existsSync(installed) &&
-			!sameFile(staged, installed)
+			!(fs.existsSync(staged) && sameFile(staged, installed))
 		) {
 			changesInfo.nativeChanged = true;
 		}
@@ -280,7 +293,11 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 			}
 		}
 		for (const file of listFiles(resources)) {
-			if (!INPUTS.includes(file.split("/")[0]) && !GENERATED.includes(file)) {
+			if (
+				!INPUTS.includes(file.split("/")[0]) &&
+				!GENERATED.includes(file) &&
+				!file.startsWith(`${toPosix(LIBS)}/`)
+			) {
 				sources.set(file, path.join(resources, file));
 			}
 		}
@@ -304,7 +321,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 	): Promise<void> {
 		const release = !!buildConfig?.release;
 		const deveco = requireDevEco();
-		await this.stageRuntime(projectData, deveco, release);
+		await this.stageRuntime(projectData, release, this.arch(buildConfig));
 		const packages = await this.stagePackages(projectData);
 		this.writeProjectFiles(projectData, deveco, packages);
 		await this.installPackages(projectRoot, deveco);
@@ -351,6 +368,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		stage: string,
 		release: boolean,
 		typingsDir?: string,
+		arch = this.arch(),
 	): Promise<void> {
 		const units = this.nativeUnits(projectData);
 		if (!units.length) {
@@ -365,7 +383,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		await new LinuxNativeCodeBuilder(this.$childProcess, this.$logger).build(
 			units,
 			{
-				arch: ARCH,
+				arch,
 				release,
 				stage,
 				workDir: path.join(projectRoot, constants.BUILD_DIR, "native"),
@@ -379,7 +397,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 					(this.$fs.exists(projectTypings)
 						? projectTypings
 						: path.join(projectRoot, constants.BUILD_DIR, "typings")),
-				toolchain: this.toolchain(requireDevEco()),
+				toolchain: this.toolchain(requireDevEco(), ARCHITECTURES[arch]),
 			},
 		);
 		if (!typingsDir && this.$fs.exists(projectTypings)) {
@@ -457,22 +475,22 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 
 	private async stageRuntime(
 		projectData: IProjectData,
-		deveco: DevEco,
 		release: boolean,
+		arch: string,
 	): Promise<void> {
 		const { projectRoot } = this.getPlatformData(projectData);
 		// the installed package's, so upgrading it needs no `ns platform clean harmonyos`
-		const runtime = this.runtimeDir(projectData);
+		const runtime = this.runtimeDir(projectData, arch);
 		const library = path.join(runtime, RUNTIME_LIBRARY);
 		if (!fs.existsSync(library)) {
 			throw new Error(
-				`The HarmonyOS runtime was not found at ${library}. Install the project's packages again.`,
+				`The HarmonyOS runtime for ${arch} was not found at ${library}. Install the project's packages again.`,
 			);
 		}
 		const build = path.join(projectRoot, constants.BUILD_DIR);
 		const stage = path.join(build, "stage");
 		fs.rmSync(stage, { recursive: true, force: true });
-		await this.buildNativeCode(projectData, stage, release);
+		await this.buildNativeCode(projectData, stage, release, undefined, arch);
 
 		const libs = path.join(stage, "libs");
 		fs.mkdirSync(libs, { recursive: true });
@@ -487,12 +505,21 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 			}
 			fs.copyFileSync(path.join(stage, "lib", file), path.join(libs, name));
 		}
-		const ownLibs = path.join(this.resourcesDir(projectData), LIBS);
+		const { abi } = ARCHITECTURES[arch];
+		const ownLibs = path.join(this.resourcesDir(projectData), LIBS, abi);
 		if (fs.existsSync(ownLibs)) {
 			fs.cpSync(ownLibs, libs, { recursive: true });
 		}
 		fs.copyFileSync(library, path.join(libs, RUNTIME_LIBRARY));
-		mirror(libs, path.join(projectRoot, LIBS));
+		for (const other of Object.values(ARCHITECTURES)) {
+			if (other.abi !== abi) {
+				fs.rmSync(path.join(projectRoot, LIBS, other.abi), {
+					recursive: true,
+					force: true,
+				});
+			}
+		}
+		mirror(libs, path.join(projectRoot, LIBS, abi));
 
 		const metadata = path.join(stage, "metadata.bin");
 		const list = (name: string) => path.join(projectRoot, name);
@@ -778,14 +805,17 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		}
 	}
 
-	private toolchain(deveco: DevEco): NativeToolchain {
+	private toolchain(
+		deveco: DevEco,
+		{ abi, triple }: { abi: string; triple: string },
+	): NativeToolchain {
 		const { native } = deveco;
 		const exe = process.platform === "win32" ? ".exe" : "";
 		const bin = (name: string) =>
 			path.join(native, "llvm", "bin", `${name}${exe}`);
 		const tools = path.join(native, "build-tools", "cmake", "bin");
 		const include = path.join(native, "sysroot", "usr", "include");
-		const target = "--target=aarch64-linux-ohos";
+		const target = `--target=${triple}`;
 		return {
 			cc: bin("clang"),
 			cxx: bin("clang++"),
@@ -794,7 +824,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 			generatorFlags: [
 				target,
 				"-isystem",
-				path.join(include, "aarch64-linux-ohos"),
+				path.join(include, triple),
 				"-isystem",
 				include,
 			],
@@ -804,7 +834,7 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 				"-GNinja",
 				`-DCMAKE_MAKE_PROGRAM=${path.join(tools, `ninja${exe}`)}`,
 				`-DCMAKE_TOOLCHAIN_FILE=${path.join(native, "build", "cmake", "ohos.toolchain.cmake")}`,
-				"-DOHOS_ARCH=arm64-v8a",
+				`-DOHOS_ARCH=${abi}`,
 				"-DOHOS_STL=c++_static",
 			],
 		};
@@ -840,8 +870,18 @@ export class HarmonyOSProjectService extends PlatformProjectServiceBase {
 		].filter(({ dir }) => hasNativeCode(dir));
 	}
 
-	private runtimeDir(projectData: IProjectData): string {
-		return path.join(this.frameworkDir(projectData), "runtime", ARCH);
+	private arch(buildData?: { arch?: string }): string {
+		const arch = buildData?.arch ?? this.$options.arch ?? DEFAULT_ARCH;
+		if (!ARCHITECTURES[arch]) {
+			throw new Error(
+				`Unsupported HarmonyOS architecture '${arch}', expected ${Object.keys(ARCHITECTURES).join(" or ")}.`,
+			);
+		}
+		return arch;
+	}
+
+	private runtimeDir(projectData: IProjectData, arch: string): string {
+		return path.join(this.frameworkDir(projectData), "runtime", arch);
 	}
 
 	private toolsDir(projectData: IProjectData): string {

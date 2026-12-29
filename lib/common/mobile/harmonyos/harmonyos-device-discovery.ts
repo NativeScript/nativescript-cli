@@ -27,6 +27,7 @@ const PROPERTIES = [
 	"const.product.software.version",
 	"const.ohos.fullname",
 	"const.product.devicetype",
+	"const.product.cpu.abilist",
 ];
 
 export class HarmonyOSDeviceDiscovery
@@ -88,7 +89,14 @@ export class HarmonyOSDeviceDiscovery
 	}
 
 	private async device(hdc: Hdc, target: HdcTarget): Promise<HarmonyOSDevice> {
-		const [model = "", name = "", software = "", system = "", type = ""] =
+		const [
+			model = "",
+			name = "",
+			software = "",
+			system = "",
+			type = "",
+			abis = "",
+		] =
 			target.status === "Connected"
 				? (
 						await hdc.tryRun([
@@ -120,6 +128,11 @@ export class HarmonyOSDeviceDiscovery
 						)
 					: undefined,
 				isWiFi: isTcp,
+				arch: /arm64/.test(abis)
+					? "arm64"
+					: /x86_64/.test(abis)
+						? "x64"
+						: undefined,
 			},
 			this.$logger,
 			this.$hooksService,

@@ -74,6 +74,8 @@ describe("HarmonyOSProjectService", () => {
 			"project/hvigor/hvigor-config.json5": {},
 			"runtime/arm64/libnativescript.so": "runtime",
 			"runtime/arm64/metadata.bin": "metadata",
+			"runtime/x64/libnativescript.so": "runtime x64",
+			"runtime/x64/metadata.bin": "metadata x64",
 			"App_Resources/HarmonyOS/AppScope/app.json5":
 				"{ app: { versionCode: 7 } }",
 		});
@@ -134,9 +136,9 @@ describe("HarmonyOSProjectService", () => {
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
-	const build = (release = false) => {
+	const build = (release = false, arch?: string) => {
 		service.prepareAppResources(project);
-		return service.buildProject(platform, project, { release });
+		return service.buildProject(platform, project, { release, arch });
 	};
 
 	it("adds default App_Resources, and writes the app's values into the project", async () => {
@@ -286,6 +288,35 @@ describe("HarmonyOSProjectService", () => {
 		assert.equal(read(`${ets}/New.ets`), "new");
 		assert.equal(read("entry/src/main/module.json5"), "newer");
 		assert.isFalse(fs.existsSync(path.join(platform, ets, "Old.ets")));
+	});
+
+	it("builds for one architecture at a time", async () => {
+		const read = (file: string) =>
+			fs.readFileSync(path.join(platform, file), "utf8");
+		const metadata = "entry/src/main/resources/resfile/metadata.bin";
+		write(resources, {
+			"entry/libs/arm64-v8a/libown.so": "own",
+			"entry/libs/x86_64/libown.so": "own x64",
+		});
+		await build();
+		assert.deepEqual(fs.readdirSync(path.join(platform, "entry/libs")), [
+			"arm64-v8a",
+		]);
+		assert.equal(read("entry/libs/arm64-v8a/libown.so"), "own");
+		assert.equal(read(metadata), "metadata");
+
+		const changes: any = {};
+		await service.checkForChanges(changes, { arch: "arm64" }, project);
+		assert.isUndefined(changes.nativeChanged);
+		await service.checkForChanges(changes, { arch: "x64" }, project);
+		assert.isTrue(changes.nativeChanged);
+
+		await build(false, "x64");
+		assert.isFalse(fs.existsSync(path.join(platform, "entry/libs/arm64-v8a")));
+		assert.equal(read("entry/libs/x86_64/libnativescript.so"), "runtime x64");
+		assert.equal(read("entry/libs/x86_64/libown.so"), "own x64");
+		assert.equal(read(metadata), "metadata x64");
+		assert.include(await failure(build(false, "x86")), "expected arm64 or x64");
 	});
 
 	it("builds again when another runtime is installed", async () => {
