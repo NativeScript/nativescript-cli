@@ -73,7 +73,7 @@ function fakeProcess(
 				fs.writeFileSync(args[1], "filtered");
 				return { exitCode: 0, stdout: "1 of 2 declarations", stderr: "" };
 			}
-			if (command.endsWith("metadata-generator")) {
+			if (/metadata-generator(\.exe)?$/.test(command)) {
 				fs.writeFileSync(output("-output-bin"), "bin");
 				fs.mkdirSync(output("-output-typescript"), { recursive: true });
 				fs.writeFileSync(
