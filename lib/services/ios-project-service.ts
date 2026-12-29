@@ -24,7 +24,10 @@ import {
 	IosProjectConstants,
 } from "../constants";
 import { hook } from "../common/helpers";
-import { removePluginFromPbxProject } from "../helpers/pbxproj-removal";
+import {
+	removePbxGroupWithFiles,
+	removePluginFromPbxProject,
+} from "../helpers/pbxproj-removal";
 import {
 	IPlatformData,
 	IValidBuildOutputData,
@@ -89,6 +92,8 @@ export const VisionDevicePlatformSdkName = "xros";
 export const VisionSimulatorPlatformSdkName = "xrsimulator";
 export const TvDevicePlatformSdkName = "appletvos";
 export const TvSimulatorPlatformSdkName = "appletvsimulator";
+
+const ADDED_NATIVE_SOURCES_FILE_NAME = ".ns-native-sources.json";
 
 const FRAMEWORK_EXTENSIONS = [".framework", ".xcframework"];
 
@@ -975,6 +980,8 @@ export class IOSProjectService
 				[],
 			);
 
+			this.removeOldNativeSources(nativeSource ?? [], projectData);
+
 			if (nativeSource?.length) {
 				for (const source of nativeSource) {
 					await this.prepareNativeSourceCode(
@@ -1731,6 +1738,38 @@ export class IOSProjectService
 			path.join(fileRootLocation, oldFileName),
 			path.join(fileRootLocation, newFileName),
 		);
+	}
+
+	/**
+	 * Takes out of the Xcode project the `NativeSource` entries that an earlier
+	 * prepare added and the config no longer has.
+	 */
+	private removeOldNativeSources(
+		nativeSource: { name: string; path: string }[],
+		projectData: IProjectData,
+	): void {
+		const current = nativeSource.map((source) =>
+			_.pick(source, "name", "path"),
+		);
+		const addedSourcesPath = path.join(
+			this.getPlatformData(projectData).projectRoot,
+			ADDED_NATIVE_SOURCES_FILE_NAME,
+		);
+		const added: typeof current = this.$fs.exists(addedSourcesPath)
+			? this.$fs.readJson(addedSourcesPath)
+			: [];
+
+		const old = _.differenceWith(added, current, _.isEqual);
+		if (old.length) {
+			const project = this.createPbxProj(projectData);
+			old.forEach((source) =>
+				removePbxGroupWithFiles(project, source.name, source.path),
+			);
+			this.savePbxProj(project, projectData);
+		}
+		if (!_.isEqual(added, current)) {
+			this.$fs.writeJson(addedSourcesPath, current);
+		}
 	}
 
 	private async prepareNativeSourceCode(

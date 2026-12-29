@@ -2,6 +2,7 @@ import { assert } from "chai";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
+import * as xcode from "nativescript-dev-xcode";
 import { FileSystem } from "../lib/common/file-system";
 import { IOSProjectService } from "../lib/services/ios-project-service";
 
@@ -169,5 +170,109 @@ describe("iOSProjectService getRootGroup", () => {
 			]);
 			assert.deepEqual(warnings, []);
 		});
+	});
+});
+
+describe("iOSProjectService removeOldNativeSources", () => {
+	const one = { name: "One", path: "native/one" };
+	const two = { name: "Two", path: "native/two" };
+	let projectDir: string;
+	let projectRoot: string;
+	let pbxProjPath: string;
+
+	const service = (): any => ({
+		$fs: new FileSystem(<any>{}),
+		$logger: { warn: () => {} },
+		getPlatformData: () => ({ projectRoot }),
+		createPbxProj: () => {
+			const project = new xcode.project(pbxProjPath);
+			project.parseSync();
+			return project;
+		},
+		savePbxProj: (project: any) =>
+			fs.writeFileSync(pbxProjPath, project.writeSync({})),
+		getRootGroup: (<any>IOSProjectService.prototype).getRootGroup,
+	});
+	const addGroup = (name: string, directory: string) =>
+		(<any>IOSProjectService.prototype).prepareNativeSourceCode.call(
+			service(),
+			name,
+			directory,
+			{ projectDir },
+		);
+	const prepare = async (...sources: (typeof one)[]) => {
+		(<any>IOSProjectService.prototype).removeOldNativeSources.call(
+			service(),
+			sources,
+			{ projectDir },
+		);
+		for (const { name, path: directory } of sources) {
+			await addGroup(name, directory);
+		}
+	};
+	/** The paths of the native sources that are compiled. */
+	const getCompiled = (): string[] => {
+		const { objects } = service().createPbxProj().hash.project;
+		return Object.values<any>(objects.PBXSourcesBuildPhase)
+			.flatMap(({ files }) => files ?? [])
+			.map(({ value }) => {
+				const buildFile = objects.PBXBuildFile[value];
+				assert.isDefined(buildFile, "a build phase has a missing file");
+				return String(objects.PBXFileReference[buildFile.fileRef].path);
+			})
+			.filter((file) => file.includes("native/"))
+			.map((file) => file.replace(/^"|"$/g, "").replace("../../", ""))
+			.sort();
+	};
+
+	beforeEach(() => {
+		projectDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "old-native-source-")),
+		);
+		projectRoot = path.join(projectDir, "platforms", "ios");
+		pbxProjPath = path.join(projectRoot, "app.xcodeproj", "project.pbxproj");
+		fs.mkdirSync(path.dirname(pbxProjPath), { recursive: true });
+		fs.copyFileSync(
+			path.join(__dirname, "files", "project.pbxproj"),
+			pbxProjPath,
+		);
+		for (const file of ["one/a.m", "one/sub/b.m", "two/a.m", "plugin/a.m"]) {
+			const filePath = path.join(projectDir, "native", file);
+			fs.mkdirSync(path.dirname(filePath), { recursive: true });
+			fs.writeFileSync(filePath, "");
+		}
+	});
+
+	afterEach(() => fs.rmSync(projectDir, { recursive: true, force: true }));
+
+	it("stops compiling an entry the config no longer has", async () => {
+		await prepare(one, two);
+		assert.deepEqual(getCompiled(), [
+			"native/one/a.m",
+			"native/one/sub/b.m",
+			"native/two/a.m",
+		]);
+
+		await prepare(two);
+		assert.deepEqual(getCompiled(), ["native/two/a.m"]);
+		assert.notInclude(fs.readFileSync(pbxProjPath, "utf8"), "native/one");
+
+		await prepare();
+		assert.isEmpty(getCompiled());
+	});
+
+	it("only compiles the new location of an entry that moved", async () => {
+		await prepare(one);
+		await prepare({ ...one, path: two.path });
+
+		assert.deepEqual(getCompiled(), ["native/two/a.m"]);
+	});
+
+	it("keeps a plugin's file with the same name", async () => {
+		await addGroup("plugin", "native/plugin");
+		await prepare(two);
+		await prepare();
+
+		assert.deepEqual(getCompiled(), ["native/plugin/a.m"]);
 	});
 });
