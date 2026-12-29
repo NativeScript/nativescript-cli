@@ -232,6 +232,39 @@ describe("linuxNativeCode", () => {
 		assert.include(modulemap, 'link "libfoo.so.1"');
 	});
 
+	it("runs the .exe tools on Windows", async () => {
+		const input = path.join(root, "metadata.bin");
+		const whitelist = path.join(root, "whitelist.mdg");
+		const tool = path.join(options.generatorDir, "ns-metadata-filter.exe");
+		for (const file of [input, whitelist, tool]) {
+			fs.writeFileSync(file, "");
+		}
+		const calls: string[] = [];
+		const proc = {
+			spawnFromEvent: async (command: string, args: string[]) => {
+				calls.push(command);
+				fs.writeFileSync(args[1], "filtered");
+				return { exitCode: 0, stdout: "", stderr: "" };
+			},
+		};
+		const platform = Object.getOwnPropertyDescriptor(process, "platform");
+		Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+		try {
+			await new LinuxNativeCodeBuilder(
+				<any>proc,
+				new stubs.LoggerStub(),
+			).filterMetadata(input, path.join(root, "out.bin"), {
+				toolsDir: options.generatorDir,
+				cacheDir: path.join(root, "cache"),
+				whitelist,
+				blacklist: path.join(root, "blacklist.mdg"),
+			});
+		} finally {
+			Object.defineProperty(process, "platform", platform);
+		}
+		assert.deepEqual(calls, [tool]);
+	});
+
 	it("copies SDK metadata unless there are filters", async () => {
 		const input = path.join(root, "metadata-x86_64.bin");
 		fs.writeFileSync(input, "sdk");

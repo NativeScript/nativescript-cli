@@ -261,6 +261,10 @@ export function writeTypingsIndex(dir: string): void {
 	);
 }
 
+function hostTool(dir: string, name: string): string {
+	return path.join(dir, process.platform === "win32" ? `${name}.exe` : name);
+}
+
 export class LinuxNativeCodeBuilder {
 	constructor(
 		private $childProcess: IChildProcess,
@@ -517,7 +521,7 @@ export class LinuxNativeCodeBuilder {
 		const hash = crypto.createHash("sha1");
 		hash.update(`${options.arch}|${options.release}\n`);
 		hash.update(readIfExists(options.blacklist));
-		const generator = path.join(options.generatorDir, "metadata-generator");
+		const generator = hostTool(options.generatorDir, "metadata-generator");
 		for (const file of [
 			generator,
 			...NATIVE_ENTRIES.flatMap((e) => this.files(path.join(dir, e))),
@@ -593,7 +597,7 @@ export class LinuxNativeCodeBuilder {
 		work: string,
 		options: LinuxNativeBuildOptions,
 	): Promise<void> {
-		const generator = path.join(options.generatorDir, "metadata-generator");
+		const generator = hostTool(options.generatorDir, "metadata-generator");
 		if (!fs.existsSync(generator)) {
 			this.$logger.warn(
 				`The metadata generator is not part of this runtime package, ${unit.name}'s C APIs won't be available from JavaScript.`,
@@ -669,7 +673,7 @@ export class LinuxNativeCodeBuilder {
 	): Promise<void> {
 		const { toolsDir, cacheDir, whitelist, blacklist } = options;
 		const filters = [whitelist, blacklist].filter((f) => fs.existsSync(f));
-		const tool = path.join(toolsDir, "ns-metadata-filter");
+		const tool = hostTool(toolsDir, "ns-metadata-filter");
 		if (!filters.length || !fs.existsSync(tool)) {
 			if (filters.length) {
 				this.$logger.warn(
