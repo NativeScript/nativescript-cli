@@ -94,7 +94,7 @@ export class ProjectHelper implements IProjectHelper {
 			path.dirname(customName) === "."
 		) {
 			configNames.push(
-				...[".ts", ".js"].map((extension) =>
+				...[".ts", ".js", ".json"].map((extension) =>
 					customName.endsWith(extension)
 						? customName
 						: `${customName}${extension}`,

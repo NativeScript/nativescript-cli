@@ -150,6 +150,22 @@ describe("projectHelper", () => {
 				});
 			}
 
+			for (const config of ["staging.config", "staging.config.json"]) {
+				it(`finds a project with a JSON config by --config ${config}`, () => {
+					assert.equal(
+						getProjectDir(
+							{
+								"package.json": coreDependency,
+								"apps/mobile/package.json": "{}",
+								"apps/mobile/staging.config.json": "{}",
+							},
+							{ config },
+						),
+						appDir,
+					);
+				});
+			}
+
 			it("finds a project by NATIVESCRIPT_CONFIG_NAME, which wins over --config", () => {
 				process.env[CONFIG_NAME_VARIABLE] = "staging.config";
 
