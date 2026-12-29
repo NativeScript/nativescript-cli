@@ -87,8 +87,9 @@ export function removePbxGroupWithFiles(
 	groupPath: string,
 ): void {
 	const projectRoot = path.dirname(path.dirname(project.filepath));
-	const tracker = project.getPbxGroupTracker(projectRoot);
-	const groupUuid = tracker.findEntryGuid(name, groupPath);
+	const groupUuid = project
+		.getPbxGroupTracker(projectRoot)
+		.findEntryGuid(name, groupPath);
 	if (!groupUuid) {
 		return;
 	}
@@ -120,8 +121,9 @@ export function removePbxGroupWithFiles(
 		}
 	}
 
+	// The tracker keeps its entries: the library saves it before the project, so
+	// without them a failed save couldn't be retried. It ignores missing groups.
 	removePbxObjects(project, removed);
-	removed.forEach((uuid) => tracker.removeEntry(uuid));
 }
 
 /**

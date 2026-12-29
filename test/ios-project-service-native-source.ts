@@ -180,7 +180,9 @@ describe("iOSProjectService removeOldNativeSources", () => {
 	let projectRoot: string;
 	let pbxProjPath: string;
 
+	const defaultPath = "App_Resources/iOS/src";
 	const service = (): any => ({
+		__proto__: IOSProjectService.prototype,
 		$fs: new FileSystem(<any>{}),
 		$logger: { warn: () => {} },
 		getPlatformData: () => ({ projectRoot }),
@@ -191,25 +193,15 @@ describe("iOSProjectService removeOldNativeSources", () => {
 		},
 		savePbxProj: (project: any) =>
 			fs.writeFileSync(pbxProjPath, project.writeSync({})),
-		getRootGroup: (<any>IOSProjectService.prototype).getRootGroup,
 	});
-	const addGroup = (name: string, directory: string) =>
-		(<any>IOSProjectService.prototype).prepareNativeSourceCode.call(
-			service(),
-			name,
-			directory,
-			{ projectDir },
-		);
-	const prepare = async (...sources: (typeof one)[]) => {
-		(<any>IOSProjectService.prototype).removeOldNativeSources.call(
-			service(),
-			sources,
-			{ projectDir },
-		);
-		for (const { name, path: directory } of sources) {
-			await addGroup(name, directory);
-		}
-	};
+	const prepare = (...sources: (typeof one)[]) =>
+		service().prepareAppNativeSources(defaultPath, sources, { projectDir });
+	const getSearchPaths = (): string[] =>
+		Object.values<any>(
+			service().createPbxProj().pbxXCBuildConfigurationSection(),
+		)
+			.flatMap(({ buildSettings }) => buildSettings?.HEADER_SEARCH_PATHS ?? [])
+			.map((value) => value.replace(/["\\]/g, ""));
 	/** The paths of the native sources that are compiled. */
 	const getCompiled = (): string[] => {
 		const { objects } = service().createPbxProj().hash.project;
@@ -269,10 +261,42 @@ describe("iOSProjectService removeOldNativeSources", () => {
 	});
 
 	it("keeps a plugin's file with the same name", async () => {
-		await addGroup("plugin", "native/plugin");
+		await service().prepareNativeSourceCode("plugin", "native/plugin", {
+			projectDir,
+		});
 		await prepare(two);
 		await prepare();
 
 		assert.deepEqual(getCompiled(), ["native/plugin/a.m"]);
+	});
+
+	it("keeps the search path of the default sources when an entry overlapped them", async () => {
+		const header = path.join(projectDir, defaultPath, "a.h");
+		fs.mkdirSync(path.dirname(header), { recursive: true });
+		fs.writeFileSync(header, "");
+		const searchPath = `$(SRCROOT)/../../${defaultPath}`;
+
+		await prepare({ name: "Headers", path: `${defaultPath}/*.h` });
+		assert.include(getSearchPaths(), searchPath);
+		await prepare();
+		assert.include(getSearchPaths(), searchPath);
+	});
+
+	it("removes an entry after a prepare that couldn't save the project", async () => {
+		await prepare(one, two);
+		const failing = Object.assign(service(), {
+			savePbxProj: (project: any) => {
+				project.writeSync({});
+				throw new Error("disk full");
+			},
+		});
+		assert.throws(
+			() => failing.removeOldNativeSources([two], { projectDir }),
+			"disk full",
+		);
+
+		await prepare(two);
+
+		assert.deepEqual(getCompiled(), ["native/two/a.m"]);
 	});
 });

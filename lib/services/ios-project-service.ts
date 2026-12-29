@@ -969,28 +969,16 @@ export class IOSProjectService
 				);
 			}
 
-			await this.prepareNativeSourceCode(
-				constants.TNS_NATIVE_SOURCE_GROUP_NAME,
-				resourcesNativeCodePath,
-				projectData,
-			);
-
 			const nativeSource = this.$projectConfigService.getValue(
 				`${this._platformData.platformNameLowerCase}.NativeSource`,
 				[],
 			);
 
-			this.removeOldNativeSources(nativeSource ?? [], projectData);
-
-			if (nativeSource?.length) {
-				for (const source of nativeSource) {
-					await this.prepareNativeSourceCode(
-						source.name,
-						source.path,
-						projectData,
-					);
-				}
-			}
+			await this.prepareAppNativeSources(
+				resourcesNativeCodePath,
+				nativeSource ?? [],
+				projectData,
+			);
 		}
 
 		const addedWatchApp = await this.$iOSWatchAppService.addWatchAppFromPath({
@@ -1738,6 +1726,24 @@ export class IOSProjectService
 			path.join(fileRootLocation, oldFileName),
 			path.join(fileRootLocation, newFileName),
 		);
+	}
+
+	private async prepareAppNativeSources(
+		resourcesNativeCodePath: string,
+		nativeSource: { name: string; path: string }[],
+		projectData: IProjectData,
+	): Promise<void> {
+		// Before anything is added: it can remove a search path others use too.
+		this.removeOldNativeSources(nativeSource, projectData);
+
+		await this.prepareNativeSourceCode(
+			constants.TNS_NATIVE_SOURCE_GROUP_NAME,
+			resourcesNativeCodePath,
+			projectData,
+		);
+		for (const source of nativeSource) {
+			await this.prepareNativeSourceCode(source.name, source.path, projectData);
+		}
 	}
 
 	/**
