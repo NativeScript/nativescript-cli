@@ -18,7 +18,7 @@ export enum VersionInformationType {
 	NotInstalled = "NotInstalled",
 }
 
-class VersionsService implements IVersionsService {
+export class VersionsService implements IVersionsService {
 	private static UP_TO_DATE_MESSAGE = "up to date";
 	private static UPDATE_AVAILABLE_MESSAGE = "Update available";
 	private static NOT_INSTALLED_MESSAGE = "not installed";
@@ -76,10 +76,10 @@ class VersionsService implements IVersionsService {
 				constants.TNS_CORE_MODULES_NAME
 			);
 
-			const dependsOnNonScopedPackage = !!this.projectData.dependencies[
+			const dependsOnNonScopedPackage = !!this.projectData.dependencies?.[
 				constants.TNS_CORE_MODULES_NAME
 			];
-			const dependsOnScopedPackage = !!this.projectData.dependencies[
+			const dependsOnScopedPackage = !!this.projectData.dependencies?.[
 				constants.SCOPED_TNS_CORE_MODULES
 			];
 
