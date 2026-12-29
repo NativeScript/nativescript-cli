@@ -40,7 +40,7 @@ Its files are laid over the DevEco Studio project in `platforms/harmonyos`, for 
 
 ### Command Limitations
 
-* Packages are built for 64-bit ARM devices and emulators.
+* Packages are built for arm64, which HarmonyOS devices use. They don't run in the x86_64 emulator that DevEco Studio has on Intel and AMD computers.
 
 ### Related Commands
 
