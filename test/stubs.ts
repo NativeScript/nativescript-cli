@@ -9,7 +9,7 @@ import { Yok } from "./../lib/common/yok";
 import { HostInfo } from "./../lib/common/host-info";
 import { DevicePlatformsConstants } from "./../lib/common/mobile/device-platforms-constants";
 import { PrepareData } from "../lib/data/prepare-data";
-import { mkdtempSync } from "fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import * as path from "path";
 import {
@@ -615,6 +615,14 @@ export class ProjectConfigServiceStub implements IProjectConfigService {
 
 	setValue(key: string, value: SupportedConfigValues): any {
 		return _.set(this.readConfig(), key, value);
+	}
+
+	async addToArray(
+		key: string,
+		values: SupportedConfigValues[],
+	): Promise<boolean> {
+		this.setValue(key, [...this.getValue(key, []), ...values]);
+		return true;
 	}
 
 	readConfig(projectDir?: string): INsConfig {
@@ -1590,4 +1598,25 @@ export class TempServiceStub implements ITempService {
 		const name = `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}${suffix}`;
 		return path.join(dir, name);
 	}
+}
+
+/** Installs a plugin that publishes `hooks` in the node_modules of `directory`. */
+export function writePluginWithHooks(
+	directory: string,
+	name: string,
+	hooks: { type: string; script: string; inject?: boolean }[],
+	source = "module.exports = () => undefined;",
+): string {
+	const pluginDir = path.join(directory, "node_modules", name);
+	mkdirSync(pluginDir, { recursive: true });
+	writeFileSync(
+		path.join(pluginDir, "package.json"),
+		JSON.stringify({ name, version: "1.0.0", nativescript: { hooks } }),
+	);
+	for (const { script } of hooks) {
+		const file = path.join(pluginDir, script);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(path.extname(file) ? file : `${file}.js`, source);
+	}
+	return pluginDir;
 }

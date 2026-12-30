@@ -270,4 +270,87 @@ export default { id: 'org.nativescript.myapp', android } as NativeScriptConfig;`
 			);
 		});
 	});
+
+	it("finds properties with quoted names", () => {
+		for (const [content, key] of [
+			[`export default { 'id': 'x' };`, "id"],
+			[`export default { "id": 'x' };`, "id"],
+			[`export default { ['id']: 'x' };`, "id"],
+			[`export default { 'android': { "v8Flags": 'x' } };`, "android.v8Flags"],
+		]) {
+			assert.strictEqual(new ConfigTransformer(content).getValue(key), "x");
+			assert.strictEqual(
+				new ConfigTransformer(content).setValue(key, "y"),
+				content.replace("'x'", "'y'"),
+			);
+		}
+	});
+
+	describe("addToArray", () => {
+		const add = (content: string, value: any = { from: "a" }) =>
+			new ConfigTransformer(content).addToArray("hooks", [value]);
+
+		it("keeps what the array has as it is written", () => {
+			const updated = add(`const type = 'after-prepare';
+
+export default defineConfig({
+  hooks: [
+    // generates the icons
+    { type, script: './tools/icons.js' },
+  ],
+});`);
+
+			assert.match(
+				updated,
+				/\/\/ generates the icons\s+{ type, script: '.\/tools\/icons.js' },\s+{[^}]*from: 'a'[^}]*}\s*]/,
+			);
+		});
+
+		it("creates the array", () => {
+			const updated = add(`export default { id: 'x' };`);
+
+			assert.deepStrictEqual(new ConfigTransformer(updated).getValue("hooks"), [
+				{ from: "a" },
+			]);
+		});
+
+		it("escapes what it writes", () => {
+			const from = 'it\'s "a\\b"\n${c}';
+			const updated = add(`module.exports = {};`, { from });
+
+			const config: any = {};
+			new Function("module", updated)(config);
+			assert.deepStrictEqual(config.exports, { hooks: [{ from }] });
+		});
+
+		it("refuses an array it can't see", () => {
+			for (const content of [
+				`export default { hooks: getHooks() };`,
+				`const hooks = []; export default { hooks };`,
+				`export default { ...shared };`,
+				`export default { hooks: [], ...shared };`,
+				`export default defineConfig(() => ({ hooks: [] }));`,
+			]) {
+				assert.throws(() => add(content), UneditableConfigError);
+			}
+		});
+
+		it("adds to an array with a quoted name", () => {
+			const updated = add(`module.exports = { 'hooks': [{ from: 'b' }] };`);
+
+			const config: any = {};
+			new Function("module", updated)(config);
+			assert.deepStrictEqual(config.exports, {
+				hooks: [{ from: "b" }, { from: "a" }],
+			});
+		});
+
+		it("adds to an array that replaces the one of a spread object", () => {
+			const updated = add(`export default { ...shared, hooks: [] };`);
+
+			assert.deepStrictEqual(new ConfigTransformer(updated).getValue("hooks"), [
+				{ from: "a" },
+			]);
+		});
+	});
 });

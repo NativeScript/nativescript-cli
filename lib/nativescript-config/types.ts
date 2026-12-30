@@ -109,8 +109,18 @@ export interface NativeScriptConfig {
 	ignoredNativeDependencies?: string[];
 	/** CLI settings for this project. */
 	cli?: CLIConfig;
-	/** Hooks to run for this project. */
-	hooks?: HookConfig[];
+	/**
+	 * Hooks to run for this project: its own scripts, and the hooks of plugins.
+	 * They run in this order, after the ones in the `hooks` folder.
+	 *
+	 * ```ts
+	 * hooks: [
+	 *   { type: 'before-prepare', script: './tools/generate.js' },
+	 *   { from: '@scope/plugin' },
+	 * ],
+	 * ```
+	 */
+	hooks?: (HookConfig | PluginHooksConfig)[];
 	/** @deprecated Use `runtimeOptions.security`. */
 	security?: SecurityConfig;
 }
@@ -400,6 +410,12 @@ export interface CLIConfig {
 	pathsToClean?: string[];
 	/** Paths `ns clean` removes in addition to the default ones. */
 	additionalPathsToClean?: string[];
+	/**
+	 * Run the files in the project's `hooks` folder, where the install scripts
+	 * of plugins put theirs. Defaults to true. With false, only the hooks listed
+	 * in the config's `hooks` run.
+	 */
+	autoHooks?: boolean;
 }
 
 export interface HookConfig {
@@ -410,6 +426,25 @@ export interface HookConfig {
 	type: HookType;
 	/** Path to the hook script. */
 	script: string;
+}
+
+/**
+ * Runs the hooks a plugin publishes in the `nativescript.hooks` of its
+ * `package.json`. It decides for the whole plugin: files the plugin's install
+ * script put in the `hooks` folder don't run on their own. With several entries
+ * for one plugin, such as after `mergeConfig`, the last one counts.
+ */
+export interface PluginHooksConfig {
+	/**
+	 * The plugin: a package name, resolved from the project directory upwards,
+	 * or the path of a package relative to it.
+	 */
+	from: string;
+	/**
+	 * The hooks to run, such as `['before-prepare']`. Defaults to all of them.
+	 * An empty list runs none.
+	 */
+	types?: HookType[];
 }
 
 export type HookEvent =

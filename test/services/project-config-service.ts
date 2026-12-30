@@ -525,6 +525,27 @@ export default defineConfig(() => ({ id: 'io.test.app' }));`,
 			);
 			assert.isEmpty(writes);
 		});
+
+		it("adds to an array, or says that it can't", async () => {
+			const editable = setup(createProjectDir());
+			const callback = setup(
+				createProjectDir(),
+				`export default (() => ({ hooks: [] }));`,
+			);
+			const hooks = [{ from: "a" }];
+
+			assert.isTrue(
+				await editable.projectConfigService.addToArray("hooks", hooks),
+			);
+			assert.deepStrictEqual(
+				editable.projectConfigService.getValue("hooks"),
+				hooks,
+			);
+			assert.isFalse(
+				await callback.projectConfigService.addToArray("hooks", hooks),
+			);
+			assert.isEmpty(callback.writes);
+		});
 	});
 
 	describe("wrapConfigInDefineConfig", () => {

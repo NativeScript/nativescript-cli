@@ -59,6 +59,17 @@ Set a value | `$ ns config set <key> <value>`
 	  ],
 	}));
 	```
+* `hooks` lists the hooks to run: scripts of the project, as `{ type, script }`, and the hooks of a plugin, as `{ from }` with the package's name or path. `types` limits a plugin's to some of them, and an empty list runs none. `ns hooks add` adds plugins to it. The files in the project's `hooks` folder run first, unless `cli.autoHooks` is false:
+
+	```ts
+	export default defineConfig({
+	  cli: { autoHooks: false },
+	  hooks: [
+	    { from: '@nativescript/unit-test-runner', types: ['after-prepare'] },
+	    { type: 'before-prepare', script: './tools/generate.js' },
+	  ],
+	});
+	```
 * Tools that read the config call `loadConfig({ projectDir, env })` from `nativescript` instead of evaluating the file. In a process started by the CLI, such as the bundler, `env` defaults to the running command.
 * Values are parsed as JSON when possible. Use quotes for strings with spaces.
 

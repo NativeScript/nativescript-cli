@@ -27,6 +27,13 @@ export interface IConfigTransformer {
 	 * @returns {string} the updated content
 	 */
 	setValue(path: string, value: SupportedConfigValues): string;
+
+	/**
+	 * Adds `values` to the end of the array at `path`, creating it if needed.
+	 * @returns {string} the updated content
+	 * @throws UneditableConfigError when the array isn't written out in the config.
+	 */
+	addToArray(path: string, values: SupportedConfigValues[]): string;
 }
 
 /**
@@ -258,7 +265,12 @@ export class ConfigTransformer implements IConfigTransformer {
 
 		// if we have a parent, we are reading the property from it
 		if (parent) {
-			return parent.getProperty(key);
+			// ts-morph's names keep the quotes of 'key' and ['key'].
+			return parent.getProperty(
+				(property) =>
+					!Node.isSpreadAssignment(property) &&
+					property.getName().replace(/^\[?(["'])(.*)\1\]?$/, "$2") === key,
+			);
 		}
 
 		// otherwise we just read it from the root exports object
@@ -304,9 +316,17 @@ export class ConfigTransformer implements IConfigTransformer {
 		return this.addProperty(key, value, this.getDefaultExportValue());
 	}
 
+	private createStringLiteral(value: string): string {
+		const escaped = JSON.stringify(value)
+			.slice(1, -1)
+			.replace(/\\"/g, '"')
+			.replace(/'/g, "\\'");
+		return `'${escaped}'`;
+	}
+
 	private createInitializer(value: SupportedConfigValues): any {
 		if (typeof value === "string") {
-			return `'${value}'`;
+			return this.createStringLiteral(value);
 		} else if (typeof value === "number" || typeof value === "boolean") {
 			return `${value}`;
 		} else if (Array.isArray(value)) {
@@ -534,6 +554,43 @@ export class ConfigTransformer implements IConfigTransformer {
 			this.setPropertyValue(property, value);
 		}
 
+		return this.getFullText();
+	}
+
+	public addToArray(key: string, values: SupportedConfigValues[]): string {
+		const property = this.getProperty(key);
+		if (property) {
+			const array = Node.isPropertyAssignment(property)
+				? property.getInitializer()
+				: undefined;
+			if (!Node.isArrayLiteralExpression(array)) {
+				throw new UneditableConfigError(
+					`${key} isn't an array literal, so it can only be edited by hand.`,
+				);
+			}
+			if (
+				[property, ...property.getAncestors()]
+					.filter(Node.isPropertyAssignment)
+					.some((node) => node.getNextSiblings().some(Node.isSpreadAssignment))
+			) {
+				throw new UneditableConfigError(
+					`The config spreads another object after ${key}, so it can only be edited by hand.`,
+				);
+			}
+			array.addElements(values.map((value) => this.createInitializer(value)));
+			return this.getFullText();
+		}
+
+		// A spread object may set the key, and a new property would replace it.
+		if (
+			this.getDefaultExportValue().getProperties().some(Node.isSpreadAssignment)
+		) {
+			throw new UneditableConfigError(
+				`The config spreads another object, so ${key} can only be added by hand.`,
+			);
+		}
+
+		this.addProperty(key, values);
 		return this.getFullText();
 	}
 }

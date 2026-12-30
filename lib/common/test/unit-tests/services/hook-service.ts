@@ -9,6 +9,7 @@ import {
 	PerformanceService,
 	ProjectConfigServiceStub,
 	ProjectHelperStub,
+	writePluginWithHooks,
 } from "../../../../../test/stubs";
 import * as FileSystemLib from "../../../file-system";
 import * as ChildProcessLib from "../../../child-process";
@@ -322,4 +323,182 @@ describe("hooks-service", () => {
 			"javascript file did not run",
 		);
 	});
+
+	describe("plugin hooks from the config", () => {
+		const type = "before-prepare";
+		const log = (message: string) =>
+			`module.exports = function ($logger) { $logger.info("${message}"); };`;
+		let projectDir: string;
+		let pluginDir: string;
+
+		const writeFolderHook = (name: string, source: string) => {
+			const directory = path.join(projectDir, "hooks", type);
+			fs.mkdirSync(directory, { recursive: true });
+			fs.writeFileSync(path.join(directory, name), source);
+		};
+		const create = (config: any) => {
+			const testInjector = createTestInjector({ projectDir });
+			testInjector.register(
+				"projectConfigService",
+				ProjectConfigServiceStub.initWithConfig(config),
+			);
+			const hooksService: IHooksService = testInjector.resolve("hooksService");
+			const logger: LoggerStub = testInjector.resolve("logger");
+			return {
+				logger,
+				run: async () => {
+					await hooksService.executeBeforeHooks("prepare", { hookArgs: {} });
+					return logger.output.split("\n").filter(Boolean);
+				},
+			};
+		};
+		const run = (config: any) => create(config).run();
+
+		beforeEach(() => {
+			projectDir = fs.realpathSync(
+				mkdtempSync(path.join(tmpdir(), "ns-plugin-hooks-")),
+			);
+			pluginDir = writePluginWithHooks(
+				projectDir,
+				"plugin",
+				[
+					{ type, script: "before.js", inject: true },
+					{ type: "after-prepare", script: "after.js", inject: true },
+				],
+				log("plugin"),
+			);
+		});
+
+		afterEach(() => fs.rmSync(projectDir, { recursive: true, force: true }));
+
+		it("runs the entries in order, after the hooks folder", async () => {
+			writeFolderHook("own.js", log("folder"));
+			fs.writeFileSync(path.join(projectDir, "own.js"), log("script"));
+
+			assert.deepEqual(
+				await run({
+					hooks: [{ from: "plugin" }, { type, script: "own.js" }],
+				}),
+				["folder", "plugin", "script"],
+			);
+		});
+
+		it("only runs the listed types", async () => {
+			assert.isEmpty(
+				await run({ hooks: [{ from: "plugin", types: ["after-prepare"] }] }),
+			);
+		});
+
+		it("lets the entry decide on the file of the plugin in the hooks folder", async () => {
+			writeFolderHook(
+				"plugin.js",
+				'module.exports = require("plugin/before.js");',
+			);
+
+			assert.deepEqual(await run({}), ["plugin"]);
+			assert.deepEqual(await run({ hooks: [{ from: "plugin" }] }), ["plugin"]);
+			assert.isEmpty(await run({ hooks: [{ from: "plugin", types: [] }] }));
+		});
+
+		it("lets the entry decide on files for scripts the plugin no longer publishes", async () => {
+			fs.writeFileSync(path.join(pluginDir, "old.js"), log("old"));
+			writeFolderHook(
+				"plugin.js",
+				'module.exports = require("plugin/old.js");',
+			);
+
+			assert.deepEqual(await run({}), ["old"]);
+			assert.isEmpty(await run({ hooks: [{ from: "plugin", types: [] }] }));
+		});
+
+		it("runs an entry that merged configs share once, where it is last", async () => {
+			fs.writeFileSync(path.join(projectDir, "own.js"), log("script"));
+			const shared = { from: "plugin" };
+
+			assert.deepEqual(
+				await run({ hooks: [shared, { type, script: "own.js" }, shared] }),
+				["script", "plugin"],
+			);
+		});
+
+		it("ignores the hooks folder with autoHooks: false, and names the project's own files once", async () => {
+			writeFolderHook("own.js", log("folder"));
+			writeFolderHook(
+				"plugin.js",
+				'module.exports = require("plugin/before.js");',
+			);
+			const { logger, run } = create({ cli: { autoHooks: false } });
+
+			await run();
+			assert.isEmpty(await run());
+
+			assert.lengthOf(logger.warnOutput.match(/will NOT be executed/g), 1);
+			assert.include(logger.warnOutput, "own.js");
+			assert.notInclude(logger.warnOutput, "plugin.js");
+		});
+
+		it("runs a script without inject as a child process", async () => {
+			writePluginWithHooks(
+				projectDir,
+				"spawned",
+				[{ type, script: "write.js" }],
+				`require("fs").writeFileSync("ran.txt", String(process.pid));
+				module.exports = () => { throw new Error("called"); };`,
+			);
+
+			await run({ hooks: [{ from: "spawned" }] });
+
+			assert.notEqual(
+				fs.readFileSync(path.join(projectDir, "ran.txt"), "utf8"),
+				String(process.pid),
+			);
+		});
+
+		it("runs without a listed plugin that isn't installed yet", async () => {
+			assert.deepEqual(
+				await run({ hooks: [{ from: "gone" }, { from: "plugin" }] }),
+				["plugin"],
+			);
+		});
+
+		it("fails when the plugin doesn't have the script", async () => {
+			fs.rmSync(path.join(pluginDir, "before.js"));
+
+			await expectRejection(
+				run({ hooks: [{ from: "plugin" }] }),
+				"has no script at before.js",
+			);
+		});
+
+		it("doesn't run a script that changed since it was locked", async () => {
+			const lock = (plugins: any[]) =>
+				fs.writeFileSync(
+					path.join(projectDir, "nativescript-lock.json"),
+					JSON.stringify(plugins),
+				);
+
+			for (const script of ["before.js", "renamed.js"]) {
+				lock([{ name: "plugin", hooks: [{ type, script, hash: "other" }] }]);
+				const changed = create({ hooks: [{ from: "plugin" }] });
+				await expectRejection(changed.run(), "is not the one in");
+				assert.isEmpty(changed.logger.output);
+			}
+
+			lock([]);
+			const unlisted = create({ hooks: [{ from: "plugin" }] });
+			assert.deepEqual(await unlisted.run(), ["plugin"]);
+			assert.include(unlisted.logger.warnOutput, "ns hooks lock");
+		});
+	});
 });
+
+async function expectRejection(
+	promise: Promise<unknown>,
+	message: string,
+): Promise<void> {
+	const error = await promise.then(
+		(): void => undefined,
+		(err) => err,
+	);
+	assert.include(error?.message, message);
+}

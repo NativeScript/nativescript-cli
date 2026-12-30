@@ -508,6 +508,12 @@ registerBuiltInCommand<
 	() => require("./commands/hooks/hooks").hooksListCommandDefinition,
 );
 registerBuiltInCommand<
+	typeof import("./commands/hooks/hooks-add").hooksAddCommandDefinition
+>(
+	"hooks|add",
+	() => require("./commands/hooks/hooks-add").hooksAddCommandDefinition,
+);
+registerBuiltInCommand<
 	typeof import("./commands/hooks/hooks").hooksInstallCommandDefinition
 >(
 	"hooks|install",

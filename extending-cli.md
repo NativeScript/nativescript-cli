@@ -61,6 +61,47 @@ Your hooks must conform to the following naming and placement conventions:
 
 > **NOTE:** When multiple hooks are attached to a single event (i.e. multiple hooks are stored in dedicated subdirectories), at the specified time, the CLI executes each hook one by one. However, the order of hook execution is not strict and might change over command executions.
 
+### List hooks in the config
+
+`hooks` in the `nativescript.config.ts` lists hooks to run in addition to the files in the `hooks` subdirectory. An entry is a script of your project, or the hooks of a plugin:
+
+```ts
+import { defineConfig } from 'nativescript';
+
+export default defineConfig({
+  hooks: [
+    { type: 'before-prepare', script: './tools/generate.js' },
+    { from: '@scope/plugin' },
+    { from: '@scope/other', types: ['after-prepare'] },
+    { from: '@scope/declined', types: [] },
+  ],
+});
+```
+
+* `from` is a package name, found from the project directory upwards, or a path relative to it. The CLI reads the hooks from `nativescript.hooks` in the `package.json` of the plugin, so the plugin's install script doesn't have to run. This also works for plugins declared at the root of a monorepo.
+* `types` selects some of the plugin's hooks. Without it, all of them run. With an empty list, none do.
+* The files in the `hooks` subdirectory run first, then the entries in order. A plugin with an entry runs only from it, even if its install script also put a file in the `hooks` subdirectory.
+* Set `cli.autoHooks` to `false` to ignore the `hooks` subdirectory. Plugins can still write to it, but only the hooks in the config run.
+* Keep the scripts you list outside of the `hooks` subdirectory, because `ns clean` deletes it.
+
+When you prepare the project, the CLI warns about plugins with hooks that don't run. `ns hooks` shows the state of each hook, `ns hooks add` lets you choose the ones to run, and `ns hooks lock` records their contents. After that, a plugin hook listed in the config doesn't run once its script changes, until you accept it. Hooks that run from the `hooks` subdirectory aren't checked when they run. `ns hooks verify` checks the scripts that the installed plugins publish, but not the files in that subdirectory.
+
+### Publish hooks in a plugin
+
+List the hooks in the `package.json` of the plugin. `inject` says that the script exports the hook, to run [in-process](#execute-hooks-in-process). Without it, a `.js` script runs as a child process.
+
+```json
+{
+  "nativescript": {
+    "hooks": [
+      { "type": "before-prepare", "script": "hooks/before-prepare.js", "inject": true }
+    ]
+  }
+}
+```
+
+Apps select them with `from`. To also install them in the `hooks` subdirectory of the app, call `@nativescript/hook` from the plugin's `postinstall` script. Package managers may not run that script, and it doesn't find the app when the plugin is hoisted to the root of a monorepo.
+
 Execute Hooks as Child Process
 ========================
 
