@@ -1591,6 +1591,83 @@ describe("tvOS App_Resources defaults", () => {
 	});
 });
 
+describe("plugin xcframeworks without a tvOS library", () => {
+	async function prepare(
+		platformOverride: string,
+		...copies: string[][]
+	): Promise<{ added: string[]; warnings: string[] }> {
+		const added: string[] = [];
+		const warnings: string[] = [];
+		const testInjector = createTestInjector(
+			mkdtempSync(path.join(tmpdir(), "tvosXcframework-")),
+			"myTestProjectName",
+		);
+		testInjector.register("hostInfo", { isWindows: false, isDarwin: true });
+		testInjector.register("plistParser", {
+			parseFileSync: (plistPath: string) => ({
+				AvailableLibraries: copies[
+					Number(plistPath.match(/copy-(\d+)/)[1])
+				].map((SupportedPlatform) => ({
+					SupportedPlatform,
+					LibraryIdentifier: SupportedPlatform,
+					LibraryPath: "Plugin.framework",
+				})),
+			}),
+		});
+		testInjector.resolve("options").platformOverride = platformOverride;
+		testInjector.resolve("logger").warn = (message: string) =>
+			warnings.push(message);
+
+		const iOSProjectService = testInjector.resolve("iOSProjectService");
+		iOSProjectService.validateFramework = (): void => undefined;
+		iOSProjectService.savePbxProj = (): void => undefined;
+		iOSProjectService.createPbxProj = () => ({
+			addFramework: (frameworkPath: string) =>
+				added.push(basename(frameworkPath)),
+		});
+		iOSProjectService.getAllLibsForPluginWithFileExtension = () => [
+			"Plugin.xcframework",
+		];
+
+		for (const index of copies.keys()) {
+			await iOSProjectService.prepareFrameworks(
+				`/copy-${index}/platforms/ios`,
+				{ name: "plugin" },
+				testInjector.resolve("projectData"),
+			);
+		}
+		return { added, warnings };
+	}
+
+	it("are skipped with a warning when preparing tvOS", async () => {
+		const { added, warnings } = await prepare("tvos", ["ios", "xros"]);
+
+		assert.deepStrictEqual(added, []);
+		assert.lengthOf(warnings, 1);
+		assert.include(warnings[0], "Plugin.xcframework");
+	});
+
+	it("are added when preparing iOS", async () => {
+		const { added, warnings } = await prepare(undefined, ["ios", "xros"]);
+
+		assert.deepStrictEqual(added, ["Plugin.xcframework"]);
+		assert.deepStrictEqual(warnings, []);
+	});
+
+	it("do not block a same-named xcframework that has a tvOS library", async () => {
+		const { added } = await prepare("tvos", ["ios"], ["ios", "tvos"]);
+
+		assert.deepStrictEqual(added, ["Plugin.xcframework"]);
+	});
+
+	it("are added for tvOS when they do ship a tvOS library", async () => {
+		const { added, warnings } = await prepare("tvos", ["ios", "tvos"]);
+
+		assert.deepStrictEqual(added, ["Plugin.xcframework"]);
+		assert.deepStrictEqual(warnings, []);
+	});
+});
+
 describe("workspace DerivedData location", () => {
 	const projectName = "myTestProjectName";
 	const settingsFile = (workspacePath: string) =>
