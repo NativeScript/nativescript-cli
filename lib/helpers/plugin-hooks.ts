@@ -243,18 +243,13 @@ export function parseGeneratedHook(
 	return undefined;
 }
 
-/** Whether an entry of the config's `hooks` decides on a generated file. */
+/** Whether an entry of the config's `hooks` decides on a plugin's files. */
 export function hasEntryFor(
 	selection: PluginHookSelection,
-	generated: { packageName: string; script: string },
+	packageName: string,
 ): boolean {
-	return [...selection].some(([{ from }, { plugin }]) =>
-		plugin
-			? plugin.name === generated.packageName &&
-				plugin.hooks.some(
-					({ script }) => normalizeScript(script) === generated.script,
-				)
-			: from === generated.packageName,
+	return [...selection].some(
+		([{ from }, { plugin }]) => (plugin?.name ?? from) === packageName,
 	);
 }
 

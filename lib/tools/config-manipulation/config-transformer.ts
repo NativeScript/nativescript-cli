@@ -563,6 +563,15 @@ export class ConfigTransformer implements IConfigTransformer {
 					`${key} isn't an array literal, so it can only be edited by hand.`,
 				);
 			}
+			if (
+				[property, ...property.getAncestors()]
+					.filter(Node.isPropertyAssignment)
+					.some((node) => node.getNextSiblings().some(Node.isSpreadAssignment))
+			) {
+				throw new UneditableConfigError(
+					`The config spreads another object after ${key}, so it can only be edited by hand.`,
+				);
+			}
 			array.addElements(values.map((value) => this.createInitializer(value)));
 			return this.getFullText();
 		}

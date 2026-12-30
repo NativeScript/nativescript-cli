@@ -84,7 +84,7 @@ export default defineConfig({
 * Set `cli.autoHooks` to `false` to ignore the `hooks` subdirectory. Plugins can still write to it, but only the hooks in the config run.
 * Keep the scripts you list outside of the `hooks` subdirectory, because `ns clean` deletes it.
 
-When you prepare the project, the CLI warns about plugins with hooks that don't run. `ns hooks` shows the state of each hook, `ns hooks add` lets you choose the ones to run, and `ns hooks lock` records their contents, so that a changed script doesn't run until you accept it.
+When you prepare the project, the CLI warns about plugins with hooks that don't run. `ns hooks` shows the state of each hook, `ns hooks add` lets you choose the ones to run, and `ns hooks lock` records their contents. After that, a plugin hook listed in the config doesn't run once its script changes, until you accept it. Hooks that run from the `hooks` subdirectory aren't checked when they run; use `ns hooks verify` to check those.
 
 ### Publish hooks in a plugin
 

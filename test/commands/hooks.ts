@@ -167,6 +167,32 @@ describe("hooks commands", () => {
 			]);
 		});
 
+		it("offers scripts of the same type as one choice", async () => {
+			writePluginWithHooks(projectDir, "two", [
+				{ type: "before-prepare", script: "a.js" },
+				{ type: "before-prepare", script: "b.js" },
+				{ type: "after-prepare", script: "c.js" },
+			]);
+			config = { hooks: [{ from: "one" }] };
+			choose = (titles) => {
+				assert.deepEqual(titles, [
+					"two: before-prepare (a.js, b.js)",
+					"two: after-prepare (c.js)",
+				]);
+				return [0];
+			};
+
+			const output = await run(hooksAddCommandDefinition);
+
+			assert.deepEqual(config.hooks, [
+				{ from: "one" },
+				{ from: "two", types: ["before-prepare"] },
+			]);
+			assert.include(output, "a.js");
+			assert.include(output, "b.js");
+			assert.notInclude(output, "c.js");
+		});
+
 		it("uses the path of a plugin its name doesn't find", async () => {
 			const directory = writePluginWithHooks(
 				path.join(projectDir, "libs"),

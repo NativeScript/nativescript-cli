@@ -400,6 +400,27 @@ describe("hooks-service", () => {
 			assert.isEmpty(await run({ hooks: [{ from: "plugin", types: [] }] }));
 		});
 
+		it("lets the entry decide on files for scripts the plugin no longer publishes", async () => {
+			fs.writeFileSync(path.join(pluginDir, "old.js"), log("old"));
+			writeFolderHook(
+				"plugin.js",
+				'module.exports = require("plugin/old.js");',
+			);
+
+			assert.deepEqual(await run({}), ["old"]);
+			assert.isEmpty(await run({ hooks: [{ from: "plugin", types: [] }] }));
+		});
+
+		it("runs an entry that merged configs share once, where it is last", async () => {
+			fs.writeFileSync(path.join(projectDir, "own.js"), log("script"));
+			const shared = { from: "plugin" };
+
+			assert.deepEqual(
+				await run({ hooks: [shared, { type, script: "own.js" }, shared] }),
+				["script", "plugin"],
+			);
+		});
+
 		it("ignores the hooks folder with autoHooks: false, and names the project's own files once", async () => {
 			writeFolderHook("own.js", log("folder"));
 			writeFolderHook(

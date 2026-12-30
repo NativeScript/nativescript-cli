@@ -9,6 +9,7 @@ import { Prompter } from "../../contracts/prompter";
 import { IProjectConfigService } from "../../definitions/project";
 import {
 	getPluginReference,
+	isSameHookType,
 	PluginHook,
 	PluginWithHooks,
 	readPluginHooks,
@@ -71,9 +72,23 @@ async function promptForPlugins(
 	const prompter = inject(Prompter);
 	const { projectDir } = inject(ProjectData);
 
-	const candidates = findPluginHookStates().filter(
-		({ status }) => status === "undecided" || status === "hooks-folder",
-	);
+	// An entry selects hooks by type, so scripts of the same type go together.
+	const candidates: { plugin: PluginWithHooks; hooks: PluginHook[] }[] = [];
+	for (const { plugin, hook, status } of findPluginHookStates()) {
+		if (status !== "undecided" && status !== "hooks-folder") {
+			continue;
+		}
+		const sameType = candidates.find(
+			(candidate) =>
+				candidate.plugin === plugin &&
+				isSameHookType(candidate.hooks[0].type, hook.type),
+		);
+		if (sameType) {
+			sameType.hooks.push(hook);
+		} else {
+			candidates.push({ plugin, hooks: [hook] });
+		}
+	}
 	if (!candidates.length) {
 		logger.info("There are no more plugin hooks to add.");
 		return [];
@@ -84,8 +99,8 @@ async function promptForPlugins(
 
 	const chosen = (await prompter.promptForChoice(
 		"Choose the hooks to run",
-		candidates.map(({ plugin, hook }, index) => ({
-			title: `${plugin.name}: ${hook.type} (${hook.script})`,
+		candidates.map(({ plugin, hooks }, index) => ({
+			title: `${plugin.name}: ${hooks[0].type} (${hooks.map(({ script }) => script).join(", ")})`,
 			value: `${index}`,
 		})),
 		true,
@@ -93,12 +108,12 @@ async function promptForPlugins(
 
 	const plugins = new Map<string, HooksToAdd>();
 	for (const index of chosen) {
-		const { plugin, hook } = candidates[Number(index)];
-		const hooks = plugins.get(plugin.name)?.hooks ?? [];
+		const { plugin, hooks } = candidates[Number(index)];
+		const others = plugins.get(plugin.name)?.hooks ?? [];
 		plugins.set(plugin.name, {
 			from: getPluginReference(fs, projectDir, plugin),
 			plugin,
-			hooks: [...hooks, hook],
+			hooks: [...others, ...hooks],
 		});
 	}
 	return [...plugins.values()];

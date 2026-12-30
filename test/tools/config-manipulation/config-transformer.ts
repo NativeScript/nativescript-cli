@@ -313,10 +313,19 @@ export default defineConfig({
 				`export default { hooks: getHooks() };`,
 				`const hooks = []; export default { hooks };`,
 				`export default { ...shared };`,
+				`export default { hooks: [], ...shared };`,
 				`export default defineConfig(() => ({ hooks: [] }));`,
 			]) {
 				assert.throws(() => add(content), UneditableConfigError);
 			}
+		});
+
+		it("adds to an array that replaces the one of a spread object", () => {
+			const updated = add(`export default { ...shared, hooks: [] };`);
+
+			assert.deepStrictEqual(new ConfigTransformer(updated).getValue("hooks"), [
+				{ from: "a" },
+			]);
 		});
 	});
 });

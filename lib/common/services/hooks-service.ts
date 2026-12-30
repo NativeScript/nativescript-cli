@@ -502,8 +502,12 @@ export class HooksService implements IHooksService {
 	): Generator<{ directory: string; hook: Hook }> {
 		const projectDir = this.$projectHelper.projectDir;
 
-		for (const entry of configHooks) {
+		for (const [index, entry] of configHooks.entries()) {
 			if (isPluginHooksEntry(entry)) {
+				// Merged configs can share one entry object.
+				if (configHooks.lastIndexOf(entry) !== index) {
+					continue;
+				}
 				const { plugin, hooks = [] } = pluginHooks.get(entry) ?? {};
 				for (const hook of hooks) {
 					if (isSameHookType(hook.type, hookName)) {
@@ -581,7 +585,10 @@ export class HooksService implements IHooksService {
 					`${hook.fullPath} will NOT be executed because cli.autoHooks is false in the ${CONFIG_FILE_NAME_DISPLAY}. To run it, move it out of the ${HOOKS_DIR_NAME} folder, which \`ns clean\` deletes, and add it to \`hooks\` in the config.`,
 				);
 			}
-			return usesFolder && !(generated && hasEntryFor(pluginHooks, generated));
+			return (
+				usesFolder &&
+				!(generated && hasEntryFor(pluginHooks, generated.packageName))
+			);
 		});
 	}
 
