@@ -1,0 +1,160 @@
+/**
+ * A generated-code location found in a device log line.
+ */
+export interface ILogFrameLocation {
+	/** Offset of the first character the remapped location replaces. */
+	start: number;
+	/** Offset just past the last character it replaces. */
+	end: number;
+	url: string;
+	/** 1-based. */
+	line: number;
+	/** 0-based. */
+	column: number;
+}
+
+// `<url>:<line>:<column>`, or the `<url>', line: <n>, column: <m>` form of old
+// Android runtimes. The URL stops at whitespace, parentheses and quotes, which
+// is what separates it from the text around it in every runtime's format.
+const LOCATION_RE =
+	/((?:file|https?):\/\/[^\s()'"<>]+?)(?::(\d+):(\d+)(?!\d)|(['"]?), line: (\d+), column: (\d+))/g;
+
+// `File: (<url>:<line>:<column>)` carries `v8::Message::GetStartColumn()`,
+// which is 0-based; every other location carries a 1-based
+// `v8::StackFrame::GetColumn()`.
+const ZERO_BASED_COLUMN_PREFIX = "File: (";
+
+export function findFrameLocations(line: string): ILogFrameLocation[] {
+	const result: ILogFrameLocation[] = [];
+	if (line.indexOf("://") === -1) {
+		return result;
+	}
+
+	LOCATION_RE.lastIndex = 0;
+	let match: RegExpExecArray;
+	while ((match = LOCATION_RE.exec(line))) {
+		const [whole, url, colonLine, colonColumn, , fieldLine, fieldColumn] =
+			match;
+		const lineNumber = Number(colonLine ?? fieldLine);
+		const columnNumber = Number(colonColumn ?? fieldColumn);
+		const zeroBased =
+			colonLine !== undefined &&
+			line.endsWith(ZERO_BASED_COLUMN_PREFIX, match.index);
+		if (lineNumber < 1) {
+			continue;
+		}
+		result.push({
+			start: match.index,
+			end: match.index + whole.length,
+			url,
+			line: lineNumber,
+			column: zeroBased ? columnNumber : Math.max(columnNumber - 1, 0),
+		});
+	}
+
+	return result;
+}
+
+const SOURCE_MAPPING_URL = "sourceMappingURL=";
+
+/**
+ * The value of the last `//# sourceMappingURL=` or `/*# sourceMappingURL= *\/`
+ * directive (`@` in place of `#` too), or null.
+ */
+export function getSourceMappingUrl(code: string): string | null {
+	let index = code.length;
+	while ((index = code.lastIndexOf(SOURCE_MAPPING_URL, index - 1)) > 3) {
+		const marker = code.slice(index - 4, index);
+		const isLineComment = /^\/\/[#@][ \t]$/.test(marker);
+		const isBlockComment = /^\/\*[#@][ \t]$/.test(marker);
+		if (isLineComment || isBlockComment) {
+			const rest = code.slice(index + SOURCE_MAPPING_URL.length);
+			const value = isBlockComment
+				? /^[^\s*]+/.exec(rest)
+				: /^[^\s'"`]+/.exec(rest);
+			if (value) {
+				return value[0];
+			}
+		}
+		if (index === 0) {
+			break;
+		}
+	}
+
+	return null;
+}
+
+/**
+ * The text of a `data:` URL, base64 or percent-encoded.
+ */
+export function decodeDataUrl(dataUrl: string): string {
+	const comma = dataUrl.indexOf(",");
+	if (!dataUrl.startsWith("data:") || comma === -1) {
+		throw new Error("Not a data: URL");
+	}
+	const meta = dataUrl.slice("data:".length, comma);
+	const payload = dataUrl.slice(comma + 1);
+	return meta.split(";").includes("base64")
+		? Buffer.from(payload, "base64").toString("utf8")
+		: decodeURIComponent(payload);
+}
+
+/**
+ * A least-recently-used cache bounded by entry count and by the summed
+ * weight of its values.
+ */
+export class WeightedLru<K, V> {
+	private entries = new Map<K, { value: V; weight: number }>();
+	private totalWeight = 0;
+
+	constructor(
+		private maxEntries: number,
+		private maxWeight: number,
+	) {}
+
+	public get(key: K): V | undefined {
+		const entry = this.entries.get(key);
+		if (!entry) {
+			return undefined;
+		}
+		this.entries.delete(key);
+		this.entries.set(key, entry);
+		return entry.value;
+	}
+
+	public has(key: K): boolean {
+		return this.entries.has(key);
+	}
+
+	public set(key: K, value: V, weight: number): void {
+		this.delete(key);
+		this.entries.set(key, { value, weight });
+		this.totalWeight += weight;
+		for (const [oldestKey] of this.entries) {
+			if (
+				this.entries.size <= 1 ||
+				(this.entries.size <= this.maxEntries &&
+					this.totalWeight <= this.maxWeight)
+			) {
+				break;
+			}
+			this.delete(oldestKey);
+		}
+	}
+
+	public delete(key: K): void {
+		const entry = this.entries.get(key);
+		if (entry) {
+			this.totalWeight -= entry.weight;
+			this.entries.delete(key);
+		}
+	}
+
+	public deleteWhere(predicate: (key: K) => boolean): void {
+		for (const key of [...this.entries.keys()]) {
+			if (predicate(key)) {
+				this.delete(key);
+			}
+		}
+	}
+}

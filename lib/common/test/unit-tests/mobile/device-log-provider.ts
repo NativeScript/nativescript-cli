@@ -231,10 +231,10 @@ level0_1: {
 						assertData(
 							logger.output,
 							`Trace: console.trace onTap
-at viewModel.onTap file: app/main-view-model.js:39:0
-at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-at ClickListenerImpl.onClick file: node_modules/tns-core-modules/ui/button/button.js:29:0\n`,
+at viewModel.onTap file: app/main-view-model.js:39:1
+at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+at ClickListenerImpl.onClick file: node_modules/tns-core-modules/ui/button/button.js:29:1\n`,
 						);
 					});
 
@@ -309,10 +309,10 @@ System.err: Error: Error in onTap
 System.err: ` +
 								`
 System.err: StackTrace:
-System.err: 	Frame: function:'viewModel.onTap', file:'file: app/main-view-model.js:43:0
-System.err: 	Frame: function:'push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify', file:'file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-System.err: 	Frame: function:'push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit', file:'file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-System.err: 	Frame: function:'ClickListenerImpl.onClick', file:'file: node_modules/tns-core-modules/ui/button/button.js:29:0
+System.err: 	Frame: function:'viewModel.onTap', file:'file: app/main-view-model.js:43:1
+System.err: 	Frame: function:'push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify', file:'file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+System.err: 	Frame: function:'push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit', file:'file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+System.err: 	Frame: function:'ClickListenerImpl.onClick', file:'file: node_modules/tns-core-modules/ui/button/button.js:29:1
 System.err: 	at com.tns.Runtime.callJSMethodNative(Native Method)
 System.err: 	at com.tns.Runtime.dispatchCallJSMethodNative(Runtime.java:1242)
 System.err: 	at com.tns.Runtime.callJSMethodImpl(Runtime.java:1122)
@@ -411,10 +411,10 @@ level0_1: {
 						assertData(
 							logger.output,
 							`Trace: console.trace onTap
-at viewModel.onTap (file: app/main-view-model.js:39:0)
-at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify (file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit (file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-at ClickListenerImpl.onClick (file: node_modules/tns-core-modules/ui/button/button.js:29:0)\n`,
+at viewModel.onTap (file: app/main-view-model.js:39:1)
+at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify (file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit (file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+at ClickListenerImpl.onClick (file: node_modules/tns-core-modules/ui/button/button.js:29:1)\n`,
 						);
 					});
 
@@ -489,10 +489,10 @@ System.err: Error: Error in onTap
 System.err: ` +
 								`
 System.err: StackTrace:
-System.err: 	viewModel.onTap(file: app/main-view-model.js:43:0)
-System.err: 	at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-System.err: 	at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-System.err: 	at ClickListenerImpl.onClick(file: node_modules/tns-core-modules/ui/button/button.js:29:0)
+System.err: 	viewModel.onTap(file: app/main-view-model.js:43:1)
+System.err: 	at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable.notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+System.err: 	at push.../node_modules/tns-core-modules/data/observable/observable.js.Observable._emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+System.err: 	at ClickListenerImpl.onClick(file: node_modules/tns-core-modules/ui/button/button.js:29:1)
 System.err: 	at com.tns.Runtime.callJSMethodNative(Native Method)
 System.err: 	at com.tns.Runtime.dispatchCallJSMethodNative(Runtime.java:1209)
 System.err: 	at com.tns.Runtime.callJSMethodImpl(Runtime.java:1096)
@@ -548,7 +548,7 @@ System.err: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:858)\n`,
 
 							assertData(
 								logger.output,
-								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:0 HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
+								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:1 HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
 							);
 						});
 
@@ -571,7 +571,7 @@ level0_1: {
 							);
 							assertData(
 								logger.output,
-								`CONSOLE LOG file: app/main-view-model.js:20:0\n${dump}\n`,
+								`CONSOLE LOG file: app/main-view-model.js:20:1\n${dump}\n`,
 							);
 						});
 
@@ -587,7 +587,7 @@ level0_1: {
 							assertData(
 								logger.output,
 								[
-									`CONSOLE LOG file: app/main-view-model.js:34:0 multiline`,
+									`CONSOLE LOG file: app/main-view-model.js:34:1 multiline`,
 									`\tmessage`,
 									`\sfrom`,
 									`\t\sconsole.log\n`,
@@ -615,19 +615,19 @@ level0_1: {
 16  promiseReactionJob@:1:11`);
 							assertData(
 								logger.output,
-								`CONSOLE TRACE file: app/main-view-model.js:39:0 console.trace onTap
-1   onTap@file: app/main-view-model.js:39:0
-2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:0
+								`CONSOLE TRACE file: app/main-view-model.js:39:1 console.trace onTap
+1   onTap@file: app/main-view-model.js:39:1
+2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:1
 5   UIApplicationMain@[native code]
-6   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-7   run@file: node_modules/tns-core-modules/application/application.js:305:0
-8   @file: app/app.js:46:0
+6   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+7   run@file: node_modules/tns-core-modules/application/application.js:305:1
+8   @file: app/app.js:46:1
 9   ./app.js@file:///app/bundle.js:172:34
-10  __webpack_require__@file: app/webpack/bootstrap:750:0
-11  checkDeferredModules@file: app/webpack/bootstrap:43:0
-12  webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+10  __webpack_require__@file: app/webpack/bootstrap:750:1
+11  checkDeferredModules@file: app/webpack/bootstrap:43:1
+12  webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 13  anonymous@file:///app/bundle.js:2:61
 14  evaluate@[native code]
 15  moduleEvaluation@:1:11
@@ -752,24 +752,24 @@ Native stack trace:
 18  0x10240863d ffi_call_unix64
 19  0x10fc91100
 JavaScript stack trace:
-1   onTap@file: app/main-view-model.js:43:0
-	2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-	3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-	4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:0
+1   onTap@file: app/main-view-model.js:43:1
+	2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+	3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+	4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:1
 	5   UIApplicationMain@[native code]
-	6   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-	7   run@file: node_modules/tns-core-modules/application/application.js:305:0
-	8   @file: app/app.js:46:0
+	6   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+	7   run@file: node_modules/tns-core-modules/application/application.js:305:1
+	8   @file: app/app.js:46:1
 	9   ./app.js@file:///app/bundle.js:172:34
-	10  __webpack_require__@file: app/webpack/bootstrap:750:0
-	11  checkDeferredModules@file: app/webpack/bootstrap:43:0
-	12  webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+	10  __webpack_require__@file: app/webpack/bootstrap:750:1
+	11  checkDeferredModules@file: app/webpack/bootstrap:43:1
+	12  webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 	13  anonymous@file:///app/bundle.js:2:61
 	14  evaluate@[native code]
 	15  moduleEvaluation@[native code]
 	16  promiseReactionJob@[native code]
 JavaScript error:
-file: app/main-view-model.js:43:0 JS ERROR Error: Error in onTap
+file: app/main-view-model.js:43:1 JS ERROR Error: Error in onTap
 NativeScript caught signal 11.
 Native Stack:
 1   0x101a7384f sig_handler(int)
@@ -800,13 +800,13 @@ Native Stack:
 26  0x10fc91100
 JS Stack:
 1   UIApplicationMain@[native code]
-	2   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-	3   run@file: node_modules/tns-core-modules/application/application.js:305:0
-	4   @file: app/app.js:46:0
+	2   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+	3   run@file: node_modules/tns-core-modules/application/application.js:305:1
+	4   @file: app/app.js:46:1
 	5   ./app.js@file:///app/bundle.js:172:34
-	6   __webpack_require__@file: app/webpack/bootstrap:750:0
-	7   checkDeferredModules@file: app/webpack/bootstrap:43:0
-	8   webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+	6   __webpack_require__@file: app/webpack/bootstrap:750:1
+	7   checkDeferredModules@file: app/webpack/bootstrap:43:1
+	8   webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 	9   anonymous@file:///app/bundle.js:2:61
 	10  evaluate@[native code]
 	11  moduleEvaluation@:1:11
@@ -825,7 +825,7 @@ JS Stack:
 
 							assertData(
 								logger.output,
-								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:0 HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
+								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:1 HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
 							);
 						});
 
@@ -848,7 +848,7 @@ level0_1: {
 							);
 							assertData(
 								logger.output,
-								`CONSOLE LOG file: app/main-view-model.js:20:0\n${dump}\n`,
+								`CONSOLE LOG file: app/main-view-model.js:20:1\n${dump}\n`,
 							);
 						});
 
@@ -864,7 +864,7 @@ level0_1: {
 							assertData(
 								logger.output,
 								[
-									`CONSOLE LOG file: app/main-view-model.js:34:0 multiline`,
+									`CONSOLE LOG file: app/main-view-model.js:34:1 multiline`,
 									`message`,
 									`  from`,
 									`console.log\n`,
@@ -892,19 +892,19 @@ level0_1: {
 16  promiseReactionJob@:1:11`);
 							assertData(
 								logger.output,
-								`CONSOLE TRACE file: app/main-view-model.js:39:0 console.trace onTap
-1   onTap@file: app/main-view-model.js:39:0
-2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:0
+								`CONSOLE TRACE file: app/main-view-model.js:39:1 console.trace onTap
+1   onTap@file: app/main-view-model.js:39:1
+2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:1
 5   UIApplicationMain@[native code]
-6   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-7   run@file: node_modules/tns-core-modules/application/application.js:305:0
-8   @file: app/app.js:46:0
+6   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+7   run@file: node_modules/tns-core-modules/application/application.js:305:1
+8   @file: app/app.js:46:1
 9   ./app.js@file:///app/bundle.js:172:34
-10  __webpack_require__@file: app/webpack/bootstrap:750:0
-11  checkDeferredModules@file: app/webpack/bootstrap:43:0
-12  webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+10  __webpack_require__@file: app/webpack/bootstrap:750:1
+11  checkDeferredModules@file: app/webpack/bootstrap:43:1
+12  webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 13  anonymous@file:///app/bundle.js:2:61
 14  evaluate@[native code]
 15  moduleEvaluation@:1:11
@@ -918,7 +918,7 @@ level0_1: {
 							);
 							assertData(
 								logger.output,
-								"file: app/main-view-model.js:41:0 CONSOLE INFO console.time: 1988.737ms\n",
+								"file: app/main-view-model.js:41:1 CONSOLE INFO console.time: 1988.737ms\n",
 							);
 						});
 
@@ -1034,24 +1034,24 @@ Native stack trace:
 19  0x10d1fe63d ffi_call_unix64
 20  0x123da2c60
 JavaScript stack trace:
-1   onTap@file: app/main-view-model.js:43:0
-2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:0
-3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:0
-4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:0
+1   onTap@file: app/main-view-model.js:43:1
+2   notify@file: node_modules/tns-core-modules/data/observable/observable.js:107:1
+3   _emit@file: node_modules/tns-core-modules/data/observable/observable.js:127:1
+4   tap@file: node_modules/tns-core-modules/ui/button/button.js:216:1
 5   UIApplicationMain@[native code]
-6   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-7   run@file: node_modules/tns-core-modules/application/application.js:305:0
-8   @file: app/app.js:46:0
+6   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+7   run@file: node_modules/tns-core-modules/application/application.js:305:1
+8   @file: app/app.js:46:1
 9   ./app.js@file:///app/bundle.js:172:34
-10  __webpack_require__@file: app/webpack/bootstrap:750:0
-11  checkDeferredModules@file: app/webpack/bootstrap:43:0
-12  webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+10  __webpack_require__@file: app/webpack/bootstrap:750:1
+11  checkDeferredModules@file: app/webpack/bootstrap:43:1
+12  webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 13  anonymous@file:///app/bundle.js:2:61
 14  evaluate@[native code]
 15  moduleEvaluation@[native code]
 16  promiseReactionJob@[native code]
 JavaScript error:
-file: app/main-view-model.js:43:0 JS ERROR Error: Error in onTap
+file: app/main-view-model.js:43:1 JS ERROR Error: Error in onTap
 NativeScript caught signal 11.
 Native Stack:
 1   0x10c86984f sig_handler(int)
@@ -1083,13 +1083,13 @@ Native Stack:
 27  0x123da2c60
 JS Stack:
 1   UIApplicationMain@[native code]
-2   _start@file: node_modules/tns-core-modules/application/application.js:277:0
-3   run@file: node_modules/tns-core-modules/application/application.js:305:0
-4   @file: app/app.js:46:0
+2   _start@file: node_modules/tns-core-modules/application/application.js:277:1
+3   run@file: node_modules/tns-core-modules/application/application.js:305:1
+4   @file: app/app.js:46:1
 5   ./app.js@file:///app/bundle.js:172:34
-6   __webpack_require__@file: app/webpack/bootstrap:750:0
-7   checkDeferredModules@file: app/webpack/bootstrap:43:0
-8   webpackJsonpCallback@file: app/webpack/bootstrap:30:0
+6   __webpack_require__@file: app/webpack/bootstrap:750:1
+7   checkDeferredModules@file: app/webpack/bootstrap:43:1
+8   webpackJsonpCallback@file: app/webpack/bootstrap:30:1
 9   anonymous@file:///app/bundle.js:2:61
 10  evaluate@[native code]
 11  moduleEvaluation@:1:11
@@ -1119,7 +1119,7 @@ JS Stack:
 
 							assertData(
 								logger.output,
-								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:0: HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
+								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:1: HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
 							);
 						});
 
@@ -1142,7 +1142,7 @@ level0_1: {
 							);
 							assertData(
 								logger.output,
-								`CONSOLE LOG file: app/main-view-model.js:20:0:\n${dump}\n`,
+								`CONSOLE LOG file: app/main-view-model.js:20:1:\n${dump}\n`,
 							);
 						});
 
@@ -1158,7 +1158,7 @@ level0_1: {
 							assertData(
 								logger.output,
 								[
-									`CONSOLE LOG file: app/main-view-model.js:34:0: multiline`,
+									`CONSOLE LOG file: app/main-view-model.js:34:1: multiline`,
 									`message`,
 									`  from`,
 									`console.log\n`,
@@ -1186,19 +1186,19 @@ at moduleEvaluation
 at promiseReactionJob`);
 							assertData(
 								logger.output,
-								`CONSOLE TRACE file: app/main-view-model.js:39:0: console.trace onTap
-onTap(file: app/main-view-model.js:39:0)
-at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:0)
+								`CONSOLE TRACE file: app/main-view-model.js:39:1: console.trace onTap
+onTap(file: app/main-view-model.js:39:1)
+at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:1)
 at UIApplicationMain([native code])
-at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-at file: app/app.js:46:0
+at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+at file: app/app.js:46:1
 at ./app.js(file:///app/bundle.js:172:34)
-at __webpack_require__(file: app/webpack/bootstrap:750:0)
-at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+at __webpack_require__(file: app/webpack/bootstrap:750:1)
+at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 at anonymous(file:///app/bundle.js:2:61)
 at evaluate([native code])
 at moduleEvaluation
@@ -1212,7 +1212,7 @@ at promiseReactionJob\n`,
 							);
 							assertData(
 								logger.output,
-								"file: app/main-view-model.js:41:0: CONSOLE INFO console.time: 27523.877ms\n",
+								"file: app/main-view-model.js:41:1: CONSOLE INFO console.time: 27523.877ms\n",
 							);
 						});
 
@@ -1323,24 +1323,24 @@ Native stack trace:
 18  0x10502d20d ffi_call_unix64
 19  0x11085f1e0
 JavaScript stack trace:
-onTap(file: app/main-view-model.js:43:0)
-	at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-	at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-	at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:0)
+onTap(file: app/main-view-model.js:43:1)
+	at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+	at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+	at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:1)
 	at UIApplicationMain([native code])
-	at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-	at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-	at file: app/app.js:46:0
+	at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+	at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+	at file: app/app.js:46:1
 	at ./app.js(file:///app/bundle.js:172:34)
-	at __webpack_require__(file: app/webpack/bootstrap:750:0)
-	at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-	at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+	at __webpack_require__(file: app/webpack/bootstrap:750:1)
+	at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+	at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 	at anonymous(file:///app/bundle.js:2:61)
 	at evaluate([native code])
 	at moduleEvaluation([native code])
 	at promiseReactionJob([native code])
 JavaScript error:
-file: app/main-view-model.js:43:0: JS ERROR Error: Error in onTap
+file: app/main-view-model.js:43:1: JS ERROR Error: Error in onTap
 NativeScript caught signal 11.
 Native Stack:
 1   0x1046941df sig_handler(int)
@@ -1371,13 +1371,13 @@ Native Stack:
 26  0x11085f1e0
 JS Stack:
 UIApplicationMain([native code])
-	at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-	at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-	at file: app/app.js:46:0
+	at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+	at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+	at file: app/app.js:46:1
 	at ./app.js(file:///app/bundle.js:172:34)
-	at __webpack_require__(file: app/webpack/bootstrap:750:0)
-	at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-	at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+	at __webpack_require__(file: app/webpack/bootstrap:750:1)
+	at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+	at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 	at anonymous(file:///app/bundle.js:2:61)
 	at evaluate([native code])
 	at moduleEvaluation
@@ -1396,7 +1396,7 @@ UIApplicationMain([native code])
 
 							assertData(
 								logger.output,
-								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:0: HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
+								"CONSOLE INFO file: node_modules/nativescript-dev-webpack/hot.js:3:1: HMR: Hot Module Replacement Enabled. Waiting for signal.\n",
 							);
 						});
 
@@ -1419,7 +1419,7 @@ level0_1: {
 							);
 							assertData(
 								logger.output,
-								`CONSOLE LOG file: app/main-view-model.js:20:0:\n${dump}\n`,
+								`CONSOLE LOG file: app/main-view-model.js:20:1:\n${dump}\n`,
 							);
 						});
 
@@ -1435,7 +1435,7 @@ level0_1: {
 							assertData(
 								logger.output,
 								[
-									`CONSOLE LOG file: app/main-view-model.js:34:0: multiline`,
+									`CONSOLE LOG file: app/main-view-model.js:34:1: multiline`,
 									`message`,
 									`  from`,
 									`console.log\n`,
@@ -1463,19 +1463,19 @@ at moduleEvaluation
 at promiseReactionJob`);
 							assertData(
 								logger.output,
-								`CONSOLE TRACE file: app/main-view-model.js:39:0: console.trace onTap
-onTap(file: app/main-view-model.js:39:0)
-at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:0)
+								`CONSOLE TRACE file: app/main-view-model.js:39:1: console.trace onTap
+onTap(file: app/main-view-model.js:39:1)
+at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:1)
 at UIApplicationMain([native code])
-at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-at file: app/app.js:46:0
+at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+at file: app/app.js:46:1
 at ./app.js(file:///app/bundle.js:172:34)
-at __webpack_require__(file: app/webpack/bootstrap:750:0)
-at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+at __webpack_require__(file: app/webpack/bootstrap:750:1)
+at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 at anonymous(file:///app/bundle.js:2:61)
 at evaluate([native code])
 at moduleEvaluation
@@ -1489,7 +1489,7 @@ at promiseReactionJob\n`,
 							);
 							assertData(
 								logger.output,
-								"file: app/main-view-model.js:41:0: CONSOLE INFO console.time: 6285.199ms\n",
+								"file: app/main-view-model.js:41:1: CONSOLE INFO console.time: 6285.199ms\n",
 							);
 						});
 
@@ -1604,24 +1604,24 @@ Native stack trace:
 19  0x10bb6d20d ffi_call_unix64
 20  0x12278db10
 JavaScript stack trace:
-onTap(file: app/main-view-model.js:43:0)
-at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:0)
-at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:0)
-at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:0)
+onTap(file: app/main-view-model.js:43:1)
+at notify(file: node_modules/tns-core-modules/data/observable/observable.js:107:1)
+at _emit(file: node_modules/tns-core-modules/data/observable/observable.js:127:1)
+at tap(file: node_modules/tns-core-modules/ui/button/button.js:216:1)
 at UIApplicationMain([native code])
-at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-at file: app/app.js:46:0
+at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+at file: app/app.js:46:1
 at ./app.js(file:///app/bundle.js:172:34)
-at __webpack_require__(file: app/webpack/bootstrap:750:0)
-at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+at __webpack_require__(file: app/webpack/bootstrap:750:1)
+at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 at anonymous(file:///app/bundle.js:2:61)
 at evaluate([native code])
 at moduleEvaluation([native code])
 at promiseReactionJob([native code])
 JavaScript error:
-file: app/main-view-model.js:43:0: JS ERROR Error: Error in onTap
+file: app/main-view-model.js:43:1: JS ERROR Error: Error in onTap
 NativeScript caught signal 11.
 Native Stack:
 1   0x10b1d41df sig_handler(int)
@@ -1653,13 +1653,13 @@ Native Stack:
 27  0x12278db10
 JS Stack:
 UIApplicationMain([native code])
-at _start(file: node_modules/tns-core-modules/application/application.js:277:0)
-at run(file: node_modules/tns-core-modules/application/application.js:305:0)
-at file: app/app.js:46:0
+at _start(file: node_modules/tns-core-modules/application/application.js:277:1)
+at run(file: node_modules/tns-core-modules/application/application.js:305:1)
+at file: app/app.js:46:1
 at ./app.js(file:///app/bundle.js:172:34)
-at __webpack_require__(file: app/webpack/bootstrap:750:0)
-at checkDeferredModules(file: app/webpack/bootstrap:43:0)
-at webpackJsonpCallback(file: app/webpack/bootstrap:30:0)
+at __webpack_require__(file: app/webpack/bootstrap:750:1)
+at checkDeferredModules(file: app/webpack/bootstrap:43:1)
+at webpackJsonpCallback(file: app/webpack/bootstrap:30:1)
 at anonymous(file:///app/bundle.js:2:61)
 at evaluate([native code])
 at moduleEvaluation
@@ -1737,5 +1737,55 @@ at promiseReactionJob\n`,
 
 			assertData(logger.output, "CONSOLE LOG: first\nsecond\n");
 		});
+	});
+});
+
+describe("deviceLogProvider with a source map that has to be fetched", () => {
+	const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+	it("prints a device's lines in order, each once its maps are ready", async () => {
+		const testInjector = createTestInjector();
+		testInjector.register("logFilter", {
+			loggingLevel: "INFO",
+			filterData: (_platform: string, data: string) => data,
+		});
+		let finishFetch: () => void;
+		const fetched = new Promise<void>((resolve) => (finishFetch = resolve));
+		let ready = false;
+		testInjector.register("logSourceMapService", {
+			prepareOriginalFileLocations: (_platform: string, data: string) =>
+				data.includes("http://") && !ready ? fetched : null,
+			replaceWithOriginalFileLocations: (
+				_platform: string,
+				data: string,
+			): string =>
+				ready
+					? data.replace(/http:\/\/[^\s)]+/, "file: src/main.ts:5:8")
+					: data,
+		});
+		const logger = testInjector.resolve<CommonLoggerStub>("logger");
+		const provider =
+			testInjector.resolve<Mobile.IDeviceLogProvider>("deviceLogProvider");
+		provider.setProjectDirForDevice("first", "projectDir");
+		provider.setProjectDirForDevice("second", "projectDir");
+		platform = "ios";
+
+		provider.logData(
+			"at onTap (http://localhost:5173/src/main.ts?t=1:1:2)",
+			"ios",
+			"first",
+		);
+		provider.logData("after the stack", "ios", "first");
+		provider.logData("another device", "ios", "second");
+		assert.equal(logger.output, "another device");
+
+		ready = true;
+		finishFetch();
+		await flush();
+
+		assert.equal(
+			logger.output,
+			"another deviceat onTap (file: src/main.ts:5:8)after the stack",
+		);
 	});
 });

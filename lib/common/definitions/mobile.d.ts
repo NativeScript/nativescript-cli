@@ -361,13 +361,40 @@ declare global {
 		/**
 		 * Replaces file paths in device log with their original location
 		 */
+		interface ILogSourceMapDevServer {
+			https: boolean;
+			/** The dev server's root directory, which its URL paths are relative to. */
+			root: string;
+		}
+
 		interface ILogSourceMapService {
 			/**
-			 * Sets the sourceMapConsumer instance for specified file.
-			 * @param {string} filePath Full path to a local file containing both content and inline source map.
-			 * @return {Promise<void>}
+			 * Drops what is cached for a local generated file, e.g. after it was
+			 * rewritten and transferred to a device. Source maps load lazily, at
+			 * the first log line that references the file.
+			 * @param {string} filePath Full path to a local generated file.
 			 */
 			setSourceMapConsumerForFile(filePath: string): Promise<void>;
+			/**
+			 * Records a dev server this CLI started on `port`, or forgets it when
+			 * `server` is null. Log frames whose URL points at such a port are
+			 * mapped with the module and source map that server serves.
+			 */
+			setDevServer(port: number, server: ILogSourceMapDevServer | null): void;
+			/**
+			 * Loads the source maps `messageData` needs that cannot be read
+			 * synchronously. Null when none are missing; otherwise a promise that
+			 * settles, never rejecting, once they are loaded or given up on.
+			 */
+			prepareOriginalFileLocations(
+				platform: string,
+				messageData: string,
+				loggingOptions: Mobile.IDeviceLogOptions,
+			): Promise<void> | null;
+			/**
+			 * Replaces every generated-code location in `messageData` that a
+			 * source map covers with its original location. Never throws.
+			 */
 			replaceWithOriginalFileLocations(
 				platform: string,
 				messageData: string,

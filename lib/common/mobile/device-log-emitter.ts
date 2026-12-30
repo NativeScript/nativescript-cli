@@ -24,14 +24,14 @@ export class DeviceLogEmitter extends DeviceLogProviderBase {
 		const loggingOptions = this.getDeviceLogOptionsForDevice(
 			deviceIdentifier,
 		) || { logLevel: this.$loggingLevels.info, projectDir: null };
-		let data = this.$logFilter.filterData(platform, line, loggingOptions);
-		data = this.$logSourceMapService.replaceWithOriginalFileLocations(
+		const data = this.$logFilter.filterData(platform, line, loggingOptions);
+		this.remapAndEmit(
 			platform,
 			data,
 			loggingOptions,
+			deviceIdentifier,
+			(remapped) => this.emitData(remapped, platform, deviceIdentifier),
 		);
-
-		this.emitData(data, platform, deviceIdentifier);
 	}
 
 	public logEntry(
@@ -50,14 +50,12 @@ export class DeviceLogEmitter extends DeviceLogProviderBase {
 				),
 			});
 			if (text) {
-				this.emitData(
-					this.$logSourceMapService.replaceWithOriginalFileLocations(
-						platform,
-						text + "\n",
-						loggingOptions,
-					),
+				this.remapAndEmit(
 					platform,
+					text + "\n",
+					loggingOptions,
 					deviceIdentifier,
+					(remapped) => this.emitData(remapped, platform, deviceIdentifier),
 				);
 			}
 		});

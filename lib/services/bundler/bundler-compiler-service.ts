@@ -35,6 +35,7 @@ import {
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
 import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
+import { isDevServerHttps } from "./dev-server-origin-service";
 import { getViteDistRelativeDir } from "./vite-dist-dir";
 import { injector } from "../../common/yok";
 import { inject } from "../../common/di";
@@ -159,6 +160,10 @@ export class BundlerCompilerService
 	implements IBundlerCompilerService
 {
 	private devServerOriginService = inject(DevServerOriginService);
+	private logSourceMapService = inject<Mobile.ILogSourceMapService>(
+		"logSourceMapService",
+		{ optional: true },
+	);
 	private bundlerProcesses: IDictionary<child_process.ChildProcess> = {};
 	// Vite-only: the long-lived `vite serve` dev server the device fetches
 	// modules and HMR updates from. Keyed by platform, managed by this CLI
@@ -1252,6 +1257,10 @@ export class BundlerCompilerService
 			options,
 		);
 		this.viteServeProcesses[key] = childProcess;
+		this.logSourceMapService?.setDevServer(port, {
+			https: isDevServerHttps(process.env),
+			root: projectData.projectDir,
+		});
 		hooks.onSpawn?.(childProcess);
 
 		childProcess.on("message", (message: unknown) => {
@@ -1268,6 +1277,7 @@ export class BundlerCompilerService
 			if (this.viteServeProcesses[key] === childProcess) {
 				delete this.viteServeProcesses[key];
 				this.cancelAppRestart(key);
+				this.logSourceMapService?.setDevServer(port, null);
 			}
 			if (code) {
 				this.$logger.warn(

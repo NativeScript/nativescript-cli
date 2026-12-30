@@ -41,6 +41,7 @@
   ],
   "dependencies": {
     "@foxt/js-srp": "0.0.3-patch2",
+    "@jridgewell/trace-mapping": "0.3.31",
     "@nativescript/doctor": "2.0.20",
     "@nativescript/hook": "3.0.5",
     "@npmcli/arborist": "10.0.5",
@@ -50,7 +51,6 @@
     "chokidar": "^3.6.0",
     "cli-table3": "0.6.5",
     "color": "4.2.3",
-    "convert-source-map": "2.0.0",
     "detect-newline": "3.1.0",
     "email-validator": "2.0.4",
     "font-finder": "1.1.0",
@@ -99,7 +99,6 @@
     "@types/chai": "5.2.2",
     "@types/chai-as-promised": "8.0.2",
     "@types/color": "4.2.0",
-    "@types/convert-source-map": "2.0.3",
     "@types/lodash": "4.17.23",
     "@types/marked-terminal": "^6.1.1",
     "@types/node": "^22.0.0",

@@ -9,6 +9,8 @@ export abstract class DeviceLogProviderBase
 {
 	protected devicesLogOptions: IDictionary<Mobile.IDeviceLogOptions> = {};
 	private iOSLogChunkStitcher = new IOSLogChunkStitcher();
+	/** Per device: the remapped data still waiting on a source map, in log order. */
+	private remapQueues: IDictionary<Promise<void>> = {};
 
 	constructor(
 		protected $logFilter: Mobile.ILogFilter,
@@ -28,6 +30,61 @@ export abstract class DeviceLogProviderBase
 		} catch (err) {
 			this.$logger.trace("Error while trying to set source map file", err);
 		}
+	}
+
+	/**
+	 * Remaps `data` to original source locations and passes the result to
+	 * `emit`. Synchronous unless a source map has to be fetched; a device's
+	 * data is emitted in the order it was logged either way.
+	 */
+	protected remapAndEmit(
+		platform: string,
+		data: string,
+		loggingOptions: Mobile.IDeviceLogOptions,
+		deviceIdentifier: string,
+		emit: (remapped: string) => void,
+	): void {
+		let pending: Promise<void> | null = null;
+		try {
+			pending = this.$logSourceMapService.prepareOriginalFileLocations?.(
+				platform,
+				data,
+				loggingOptions,
+			);
+		} catch (err) {
+			this.$logger.trace("Unable to prepare source maps for a log", err);
+		}
+
+		const remapAndEmitNow = () => {
+			let remapped = data;
+			try {
+				remapped = this.$logSourceMapService.replaceWithOriginalFileLocations(
+					platform,
+					data,
+					loggingOptions,
+				);
+			} catch (err) {
+				this.$logger.trace("Unable to remap a device log", err);
+			}
+			emit(remapped);
+		};
+
+		const queued = this.remapQueues[deviceIdentifier];
+		if (!pending && !queued) {
+			remapAndEmitNow();
+			return;
+		}
+
+		const next = (queued || Promise.resolve())
+			.then(() => pending)
+			.then(remapAndEmitNow)
+			.catch((err) => this.$logger.trace("Unable to emit a device log", err))
+			.then(() => {
+				if (this.remapQueues[deviceIdentifier] === next) {
+					delete this.remapQueues[deviceIdentifier];
+				}
+			});
+		this.remapQueues[deviceIdentifier] = next;
 	}
 
 	public abstract logData(

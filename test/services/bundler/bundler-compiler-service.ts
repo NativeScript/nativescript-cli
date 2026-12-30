@@ -567,6 +567,39 @@ describe("BundlerCompilerService", () => {
 			assert.equal(await devServerStdin(), "inherit");
 		});
 
+		it("registers the dev server for log source maps while it runs", async () => {
+			testInjector = createTestInjector();
+			const devServers: [number, unknown][] = [];
+			testInjector.register("logSourceMapService", {
+				setDevServer: (port: number, server: unknown) =>
+					devServers.push([port, server]),
+			});
+			const child = fakeChildProcess(321);
+			testInjector.resolve("childProcess").spawn = () => child;
+			const service = <any>testInjector.resolve(BundlerCompilerService);
+			service.getBundler = () => "vite";
+			service.buildEnvData = () => ({});
+			service.buildEnvCommandLineParams = async (): Promise<string[]> => [];
+			service.getBundlerExecutablePath = () => "/project/vite.js";
+			service.waitForPort = async () => true;
+			useStdin(false);
+
+			await service.startViteDevServer(
+				{ platformNameLowerCase: "ios" },
+				{
+					projectDir: "/project",
+					bundlerConfigPath: "/project/vite.config.ts",
+				},
+				{ watch: true, hmr: true },
+			);
+			assert.deepEqual(devServers, [
+				[5173, { https: false, root: "/project" }],
+			]);
+
+			child.emit("exit", 0);
+			assert.deepEqual(devServers[1], [5173, null]);
+		});
+
 		it("evaluates the dev server's config for the platform it serves", async () => {
 			useStdin(false);
 			await devServerStdin();

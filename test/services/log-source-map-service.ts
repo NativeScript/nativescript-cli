@@ -1,6 +1,11 @@
 import { Yok } from "../../lib/common/yok";
 import { assert } from "chai";
+import * as fs from "fs";
+import * as http from "http";
+import { AddressInfo } from "net";
+import * as os from "os";
 import * as path from "path";
+import { pathToFileURL } from "url";
 import * as _ from "lodash";
 import { LogSourceMapService } from "../../lib/services/log-source-map-service";
 import { DevicePlatformsConstants } from "../../lib/common/mobile/device-platforms-constants";
@@ -40,7 +45,7 @@ function createTestInjector(): IInjector {
 					"..",
 					"files",
 					"sourceMapBundle",
-					platform.toLowerCase()
+					platform.toLowerCase(),
 				),
 				frameworkPackageName: `tns-${platform.toLowerCase()}`,
 			};
@@ -75,16 +80,16 @@ const testCases: IDictionary<
 			message:
 				"JS: at module.exports.push../main-view-model.ts.HelloWorldModel.onTap (file:///data/data/org.nativescript.sourceMap/files/app/bundle.js:303:17)",
 			expected: `JS: at module.exports.push../main-view-model.ts.HelloWorldModel.onTap file: ${toPlatformSep(
-				"src/main-view-model.ts"
-			)}:30:16\n`,
+				"src/main-view-model.ts",
+			)}:30:17\n`,
 		},
 		{
 			caseName: "error message",
 			message:
 				"System.err: 	Frame: function:'module.exports.push../main-view-model.ts.HelloWorldModel.onTap', file:'file:///data/data/org.nativescript.sourceMap/files/app/bundle.js', line: 304, column: 15",
 			expected: `System.err: 	Frame: function:'module.exports.push../main-view-model.ts.HelloWorldModel.onTap', file:'file: ${toPlatformSep(
-				"src/main-view-model.ts"
-			)}:31:14\n`,
+				"src/main-view-model.ts",
+			)}:31:15\n`,
 		},
 		{
 			caseName: "error message no match",
@@ -106,16 +111,16 @@ const testCases: IDictionary<
 			message:
 				"JS: at onTap (file:///data/data/org.nativescript.sourceMap/files/app/external.js:12:22)",
 			expected: `JS: at onTap file: ${toPlatformSep(
-				"src/external-test.js"
-			)}:3:4\n`,
+				"src/external-test.js",
+			)}:3:19\n`,
 		},
 		{
 			caseName: "error message (external map)",
 			message:
 				"System.err: 	Frame: function:'./external-test.js.onTap', file:'file:///data/data/org.nativescript.sourceMap/files/app/external.js', line: 13, column: 32",
 			expected: `System.err: 	Frame: function:'./external-test.js.onTap', file:'file: ${toPlatformSep(
-				"src/external-test.js"
-			)}:4:4\n`,
+				"src/external-test.js",
+			)}:4:5\n`,
 		},
 	],
 	ios: [
@@ -123,29 +128,29 @@ const testCases: IDictionary<
 			caseName: "console message",
 			message: "CONSOLE LOG file:///app/bundle.js:294:20: Test.",
 			expected: `CONSOLE LOG file: ${toPlatformSep(
-				"src/main-view-model.ts"
+				"src/main-view-model.ts",
 			)}:29:20 Test.\n`,
 		},
 		{
 			caseName: "trace message",
 			message: "CONSOLE TRACE file:///app/bundle.js:295:22: Test",
 			expected: `CONSOLE TRACE file: ${toPlatformSep(
-				"src/main-view-model.ts"
+				"src/main-view-model.ts",
 			)}:30:22 Test\n`,
 		},
 		{
 			caseName: "error message",
 			message: "file:///app/bundle.js:296:32: JS ERROR Error: Test",
 			expected: `file: ${toPlatformSep(
-				"src/main-view-model.ts"
-			)}:31:31 JS ERROR Error: Test\n`,
+				"src/main-view-model.ts",
+			)}:31:32 JS ERROR Error: Test\n`,
 		},
 		{
 			caseName: "error stack trace",
 			message: "onTap@file:///app/bundle.js:296:32",
 			expected: `onTap@file: ${toPlatformSep(
-				"src/main-view-model.ts"
-			)}:31:31\n`,
+				"src/main-view-model.ts",
+			)}:31:32\n`,
 		},
 		{
 			caseName: "error message no match",
@@ -157,35 +162,35 @@ const testCases: IDictionary<
 			runtimeVersion: "6.1.0",
 			message: "onTap(file:///app/bundle.js:296:22)",
 			expected: `onTap(file: ${toPlatformSep(
-				"src/main-view-model.ts"
-			)}:31:18)\n`,
+				"src/main-view-model.ts",
+			)}:31:19)\n`,
 		},
 		// External maps
 		{
 			caseName: "console message (external map)",
 			message: "CONSOLE LOG file:///app/external.js:11:20: Test.",
 			expected: `CONSOLE LOG file: ${toPlatformSep(
-				"src/external-test.js"
-			)}:2:16 Test.\n`,
+				"src/external-test.js",
+			)}:2:17 Test.\n`,
 		},
 		{
 			caseName: "trace message (external map)",
 			message: "CONSOLE TRACE file:///app/external.js:12:22: Test",
 			expected: `CONSOLE TRACE file: ${toPlatformSep(
-				"src/external-test.js"
-			)}:3:4 Test\n`,
+				"src/external-test.js",
+			)}:3:19 Test\n`,
 		},
 		{
 			caseName: "error message (external map)",
 			message: "file:///app/external.js:13:32: JS ERROR Error: Test",
 			expected: `file: ${toPlatformSep(
-				"src/external-test.js"
-			)}:4:4 JS ERROR Error: Test\n`,
+				"src/external-test.js",
+			)}:4:5 JS ERROR Error: Test\n`,
 		},
 		{
 			caseName: "error stack trace (external map)",
 			message: "onTap@file:///app/external.js:13:32",
-			expected: `onTap@file: ${toPlatformSep("src/external-test.js")}:4:4\n`,
+			expected: `onTap@file: ${toPlatformSep("src/external-test.js")}:4:5\n`,
 		},
 	],
 };
@@ -202,7 +207,7 @@ describe("log-source-map-service", () => {
 				__dirname,
 				"..",
 				"files",
-				"sourceMapBundle"
+				"sourceMapBundle",
 			);
 			const fs = testInjector.resolve<IFileSystem>("fs");
 			const files = fs.enumerateFilesInDirectorySync(originalFilesLocation);
@@ -226,12 +231,811 @@ describe("log-source-map-service", () => {
 						const result = logSourceMapService.replaceWithOriginalFileLocations(
 							platform.toLowerCase(),
 							testCase.message,
-							{ logLevel: "info", projectDir: "test" }
+							{ logLevel: "info", projectDir: "test" },
 						);
 						assert.equal(result, testCase.expected);
 					});
 				});
 			});
+		});
+	});
+});
+
+const BASE64 =
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+function vlq(value: number): string {
+	let rest = value < 0 ? (-value << 1) | 1 : value << 1;
+	let out = "";
+	do {
+		let digit = rest & 31;
+		rest >>>= 5;
+		if (rest > 0) {
+			digit |= 32;
+		}
+		out += BASE64[digit];
+	} while (rest > 0);
+	return out;
+}
+
+interface ITokenLocation {
+	/** 1-based. */
+	line: number;
+	/** 0-based. */
+	column: number;
+}
+
+function locate(code: string, token: string): ITokenLocation {
+	const index = code.indexOf(token);
+	if (index === -1) {
+		throw new Error(`${token} is not in the fixture`);
+	}
+	const before = code.slice(0, index).split("\n");
+	return { line: before.length, column: before[before.length - 1].length };
+}
+
+interface IOriginal {
+	/** The path the map lists. */
+	source: string;
+	code: string;
+}
+
+/**
+ * A source map that maps the first occurrence of each generated token to the
+ * first occurrence of its original token in `sources[sourceIndex]`.
+ */
+function createMap(
+	generatedCode: string,
+	sources: IOriginal[],
+	tokens: Array<[string, string, number]>,
+): string {
+	const segments = tokens
+		.map(([generated, original, source]) => ({
+			generated: locate(generatedCode, generated),
+			source,
+			original: locate(sources[source].code, original),
+		}))
+		.sort(
+			(a, b) =>
+				a.generated.line - b.generated.line ||
+				a.generated.column - b.generated.column,
+		);
+
+	const lines: string[] = [];
+	let lineSegments: string[] = [];
+	let currentLine = 1;
+	let previousColumn = 0;
+	let previous = { source: 0, line: 0, column: 0 };
+	for (const segment of segments) {
+		while (currentLine < segment.generated.line) {
+			lines.push(lineSegments.join(","));
+			lineSegments = [];
+			currentLine++;
+			previousColumn = 0;
+		}
+		lineSegments.push(
+			vlq(segment.generated.column - previousColumn) +
+				vlq(segment.source - previous.source) +
+				vlq(segment.original.line - 1 - previous.line) +
+				vlq(segment.original.column - previous.column),
+		);
+		previousColumn = segment.generated.column;
+		previous = {
+			source: segment.source,
+			line: segment.original.line - 1,
+			column: segment.original.column,
+		};
+	}
+	lines.push(lineSegments.join(","));
+
+	return JSON.stringify({
+		version: 3,
+		sources: sources.map((s) => s.source),
+		sourcesContent: sources.map((s) => s.code),
+		names: [],
+		mappings: lines.join(";"),
+	});
+}
+
+function writeFile(filePath: string, content: string): void {
+	fs.mkdirSync(path.dirname(filePath), { recursive: true });
+	fs.writeFileSync(filePath, content);
+}
+
+function base64DataUrl(map: string): string {
+	return `data:application/json;charset=utf-8;base64,${Buffer.from(map).toString("base64")}`;
+}
+
+const MAIN_TS = `import { helper } from "./util";
+
+export function onTap() {
+	console.log("tapped");
+	throw new Error("boom");
+}
+`;
+
+const UTIL_TS = `export function helper() {
+	return missing.value;
+}
+`;
+
+// What a bundler makes of util.ts and main.ts: both on one line.
+const BUNDLE_JS = `"use strict";
+function helper(){return missing.value}function onTap(){console.log("tapped");throw new Error("boom")}
+`;
+
+const BUNDLE_TOKENS: Array<[string, string, number]> = [
+	["function helper", "export function helper", 0],
+	["return", "return", 0],
+	["missing", "missing", 0],
+	["function onTap", "export function onTap", 1],
+	["console", "console", 1],
+	["throw", "throw", 1],
+	["new", "new", 1],
+];
+
+/** A V8 frame location (1-based line and column) of a token in BUNDLE_JS. */
+function v8Location(token: string): string {
+	const { line, column } = locate(BUNDLE_JS, token);
+	return `${line}:${column + 1}`;
+}
+
+/** The remapped location of a token, 1-based, as the CLI prints it. */
+function originalLocation(file: string, code: string, token: string): string {
+	const { line, column } = locate(code, token);
+	return `file: ${toPlatformSep(file)}:${line}:${column + 1}`;
+}
+
+const inMain = (token: string) =>
+	originalLocation("src/main.ts", MAIN_TS, token);
+const inUtil = (token: string) =>
+	originalLocation("src/util.ts", UTIL_TS, token);
+
+const APP_ID = "org.nativescript.logmaps";
+
+describe("log-source-map-service resolution", () => {
+	let projectDir: string;
+	let testInjector: IInjector;
+	let service: Mobile.ILogSourceMapService;
+	let platformDataThrows: boolean;
+
+	const appFile = (platform: string, file: string) =>
+		path.join(projectDir, "platforms", platform, "app", file);
+	const viteFile = (platform: string, file: string) =>
+		path.join(projectDir, ".ns-vite-build", platform, file);
+
+	const remap = (platform: string, message: string) =>
+		service.replaceWithOriginalFileLocations(platform, message, {
+			logLevel: "info",
+			projectDir,
+		});
+
+	const webpackSources: IOriginal[] = [
+		{ source: "webpack://logmaps/./src/util.ts", code: UTIL_TS },
+		{ source: "webpack://logmaps/./src/main.ts", code: MAIN_TS },
+	];
+
+	beforeEach(() => {
+		projectDir = fs.realpathSync(
+			fs.mkdtempSync(path.join(os.tmpdir(), "ns-log-source-maps-")),
+		);
+		writeFile(path.join(projectDir, "src", "main.ts"), MAIN_TS);
+		writeFile(path.join(projectDir, "src", "util.ts"), UTIL_TS);
+		platformDataThrows = false;
+
+		testInjector = new Yok();
+		testInjector.register("projectDataService", {
+			getProjectData: () => ({
+				getAppDirectoryRelativePath: () => "src",
+				projectIdentifiers: { android: APP_ID, ios: APP_ID },
+				projectDir,
+			}),
+			getRuntimePackage: () => ({ version: "9.0.0" }),
+		});
+		testInjector.register("platformsDataService", {
+			getPlatformData: (platform: string) => {
+				if (platformDataThrows) {
+					throw new Error("no platform data");
+				}
+				return {
+					appDestinationDirectoryPath: path.join(
+						projectDir,
+						"platforms",
+						platform.toLowerCase(),
+					),
+					platformNameLowerCase: platform.toLowerCase(),
+				};
+			},
+		});
+		testInjector.register("fs", FileSystem);
+		testInjector.register("devicePlatformsConstants", DevicePlatformsConstants);
+		testInjector.register("logger", LoggerStub);
+		testInjector.register("logSourceMapService", LogSourceMapService);
+		testInjector.register("options", { hostProjectModuleName: "app" });
+		service = testInjector.resolve("logSourceMapService");
+	});
+
+	afterEach(() => {
+		fs.rmSync(projectDir, { recursive: true, force: true });
+	});
+
+	describe("local generated files", () => {
+		it("maps a webpack bundle with a linked map that was never transferred this session", () => {
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}//# sourceMappingURL=bundle.js.map\n`,
+			);
+			writeFile(
+				appFile("ios", "bundle.js.map"),
+				createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS),
+			);
+
+			assert.equal(
+				remap(
+					"ios",
+					`    at onTap (file:///app/bundle.js:${v8Location("new")})`,
+				),
+				`    at onTap (${inMain("new")})\n`,
+			);
+		});
+
+		it("maps an inline base64 map", () => {
+			const map = createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS);
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}//# sourceMappingURL=${base64DataUrl(map)}\n`,
+			);
+
+			assert.equal(
+				remap("ios", `onTap@file:///app/bundle.js:${v8Location("throw")}`),
+				`onTap@${inMain("throw")}\n`,
+			);
+		});
+
+		it("maps an inline URL-encoded map in a block comment", () => {
+			const map = createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS);
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}/*# sourceMappingURL=data:application/json,${encodeURIComponent(map)} */\n`,
+			);
+
+			assert.equal(
+				remap(
+					"ios",
+					`at helper (file:///app/bundle.js:${v8Location("missing")})`,
+				),
+				`at helper (${inUtil("missing")})\n`,
+			);
+		});
+
+		it("uses the last sourceMappingURL directive", () => {
+			const code = BUNDLE_JS.replace(
+				'"use strict";',
+				'"use strict";var s="//# sourceMappingURL=wrong.js.map";',
+			);
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${code}//# sourceMappingURL=wrong.js.map\n//# sourceMappingURL=right.js.map\n`,
+			);
+			writeFile(appFile("ios", "wrong.js.map"), "{ not json");
+			writeFile(
+				appFile("ios", "right.js.map"),
+				createMap(code, webpackSources, BUNDLE_TOKENS),
+			);
+
+			const { line, column } = locate(code, "new");
+			assert.equal(
+				remap("ios", `at onTap (file:///app/bundle.js:${line}:${column + 1})`),
+				`at onTap (${inMain("new")})\n`,
+			);
+		});
+
+		it("maps a Vite build whose sourceMappingURL is an absolute file:// URL on the host", () => {
+			const map = createMap(
+				BUNDLE_JS,
+				[
+					{ source: "../../src/util.ts", code: UTIL_TS },
+					{ source: "../../src/main.ts", code: MAIN_TS },
+				],
+				BUNDLE_TOKENS,
+			);
+			const directive = `//# sourceMappingURL=${pathToFileURL(viteFile("ios", "bundle.mjs.map")).href}\n`;
+			writeFile(viteFile("ios", "bundle.mjs.map"), map);
+			writeFile(viteFile("ios", "bundle.mjs"), BUNDLE_JS + directive);
+			writeFile(appFile("ios", "bundle.mjs"), BUNDLE_JS + directive);
+
+			assert.equal(
+				remap(
+					"ios",
+					`CONSOLE ERROR file:///app/bundle.mjs:${v8Location("console")}: tapped`,
+				),
+				`CONSOLE ERROR ${inMain("console")}: tapped\n`,
+			);
+		});
+
+		it("falls back to the Vite staging directory for a file the platform app folder lacks", () => {
+			writeFile(
+				viteFile("android", "assets/chunk.mjs"),
+				`${BUNDLE_JS}//# sourceMappingURL=chunk.mjs.map\n`,
+			);
+			writeFile(
+				viteFile("android", "assets/chunk.mjs.map"),
+				createMap(
+					BUNDLE_JS,
+					[
+						{ source: "../../../src/util.ts", code: UTIL_TS },
+						{ source: "../../../src/main.ts", code: MAIN_TS },
+					],
+					BUNDLE_TOKENS,
+				),
+			);
+
+			assert.equal(
+				remap(
+					"android",
+					`JS: at onTap (file:///data/data/${APP_ID}/files/app/assets/chunk.mjs:${v8Location("new")})`,
+				),
+				`JS: at onTap (${inMain("new")})\n`,
+			);
+		});
+
+		it("maps a file without a directive through its .map sibling", () => {
+			writeFile(appFile("ios", "bundle.js"), BUNDLE_JS);
+			writeFile(
+				appFile("ios", "bundle.js.map"),
+				createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS),
+			);
+
+			assert.equal(
+				remap("ios", `at onTap (file:///app/bundle.js:${v8Location("new")})`),
+				`at onTap (${inMain("new")})\n`,
+			);
+		});
+
+		it("picks up a rebuilt file and its new map", () => {
+			const bundle = appFile("ios", "bundle.js");
+			writeFile(bundle, `${BUNDLE_JS}//# sourceMappingURL=bundle.js.map\n`);
+			writeFile(
+				`${bundle}.map`,
+				createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS),
+			);
+			const frame = `at onTap (file:///app/bundle.js:${v8Location("new")})`;
+			assert.equal(remap("ios", frame), `at onTap (${inMain("new")})\n`);
+
+			// The same position now holds code from util.ts.
+			const rebuilt = BUNDLE_JS.replace(
+				'throw new Error("boom")',
+				"return missing.value   ",
+			);
+			writeFile(bundle, `${rebuilt}//# sourceMappingURL=bundle.js.map\n\n`);
+			writeFile(
+				`${bundle}.map`,
+				createMap(rebuilt, webpackSources, [
+					["function onTap", "export function onTap", 1],
+					["console", "console", 1],
+					[";return", "return", 0],
+				]),
+			);
+
+			assert.equal(remap("ios", frame), `at onTap (${inUtil("return")})\n`);
+		});
+	});
+
+	describe("frame formats", () => {
+		beforeEach(() => {
+			for (const platform of ["ios", "android"]) {
+				writeFile(
+					appFile(platform, "bundle.js"),
+					`${BUNDLE_JS}//# sourceMappingURL=bundle.js.map\n`,
+				);
+				writeFile(
+					appFile(platform, "bundle.js.map"),
+					createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS),
+				);
+			}
+		});
+
+		it("maps every frame on a line, mapped or not", () => {
+			assert.equal(
+				remap(
+					"ios",
+					`Error: boom at onTap (file:///app/bundle.js:${v8Location("new")}) at helper (file:///app/bundle.js:${v8Location("missing")}) at native (file:///app/unknown.js:1:1) at x (file:///app/bundle.js:999:1)`,
+				),
+				`Error: boom at onTap (${inMain("new")}) at helper (${inUtil("missing")}) at native (file:///app/unknown.js:1:1) at x (file:///app/bundle.js:999:1)\n`,
+			);
+		});
+
+		it("maps each line of a multi-line stack", () => {
+			assert.equal(
+				remap(
+					"ios",
+					`Error: boom\n    at onTap (file:///app/bundle.js:${v8Location("new")})\n\n    at helper (file:///app/bundle.js:${v8Location("missing")})`,
+				),
+				`Error: boom\n    at onTap (${inMain("new")})\n    at helper (${inUtil("missing")})\n`,
+			);
+		});
+
+		describe("iOS", () => {
+			it("console prefix", () => {
+				assert.equal(
+					remap(
+						"ios",
+						`CONSOLE LOG file:///app/bundle.js:${v8Location("console")}: tapped`,
+					),
+					`CONSOLE LOG ${inMain("console")}: tapped\n`,
+				);
+			});
+
+			it("bare `at` frame", () => {
+				assert.equal(
+					remap("ios", `    at file:///app/bundle.js:${v8Location("throw")}`),
+					`    at ${inMain("throw")}\n`,
+				);
+			});
+
+			it("frame with the simulator's absolute app path", () => {
+				assert.equal(
+					remap(
+						"ios",
+						`at onTap (file:///Users/me/Library/Developer/CoreSimulator/Devices/X/data/Containers/Bundle/Application/Y/logmaps.app/app/bundle.js:${v8Location("new")})`,
+					),
+					`at onTap (${inMain("new")})\n`,
+				);
+			});
+		});
+
+		describe("Android", () => {
+			const deviceFile = `file:///data/data/${APP_ID}/files/app/bundle.js`;
+
+			it("logcat JS frame", () => {
+				assert.equal(
+					remap("android", `JS: at onTap (${deviceFile}:${v8Location("new")})`),
+					`JS: at onTap (${inMain("new")})\n`,
+				);
+			});
+
+			it("runtime exception frame without a space before the parenthesis", () => {
+				assert.equal(
+					remap(
+						"android",
+						`System.err: \tat onTap(${deviceFile}:${v8Location("throw")})`,
+					),
+					`System.err: \tat onTap(${inMain("throw")})\n`,
+				);
+			});
+
+			it('`File: "…", line: N, column: M` form', () => {
+				const { line, column } = locate(BUNDLE_JS, "new");
+				assert.equal(
+					remap(
+						"android",
+						`File: "${deviceFile}", line: ${line}, column: ${column + 1}`,
+					),
+					`File: "${inMain("new")}\n`,
+				);
+			});
+
+			it("`Frame: function:'…', file:'…', line: N, column: M` form", () => {
+				const { line, column } = locate(BUNDLE_JS, "missing");
+				assert.equal(
+					remap(
+						"android",
+						`System.err: \tFrame: function:'helper', file:'${deviceFile}', line: ${line}, column: ${column + 1}`,
+					),
+					`System.err: \tFrame: function:'helper', file:'${inUtil("missing")}\n`,
+				);
+			});
+
+			it("multi-user device path", () => {
+				assert.equal(
+					remap(
+						"android",
+						`JS: at onTap (file:///data/user/0/${APP_ID}/files/app/bundle.js:${v8Location("new")})`,
+					),
+					`JS: at onTap (${inMain("new")})\n`,
+				);
+			});
+		});
+
+		describe("line and column base", () => {
+			// `new` is at 0-based column N in BUNDLE_JS, so a 1-based column N is
+			// the space before it, which belongs to the `throw` segment.
+			const { line, column } = locate(BUNDLE_JS, "new");
+
+			it("reads a V8 frame column as 1-based", () => {
+				assert.equal(
+					remap("ios", `at onTap (file:///app/bundle.js:${line}:${column})`),
+					`at onTap (${inMain("throw")})\n`,
+				);
+				assert.equal(
+					remap(
+						"ios",
+						`at onTap (file:///app/bundle.js:${line}:${column + 1})`,
+					),
+					`at onTap (${inMain("new")})\n`,
+				);
+			});
+
+			it("reads the column of `File: (…)` as 0-based", () => {
+				assert.equal(
+					remap("ios", `File: (file:///app/bundle.js:${line}:${column})`),
+					`File: (${inMain("new")})\n`,
+				);
+			});
+
+			it("prints the original line and column 1-based", () => {
+				const original = locate(MAIN_TS, "new");
+				assert.equal(
+					remap(
+						"ios",
+						`at onTap (file:///app/bundle.js:${line}:${column + 1})`,
+					),
+					`at onTap (file: ${toPlatformSep("src/main.ts")}:${original.line}:${original.column + 1})\n`,
+				);
+				assert.equal(original.line, 5);
+				assert.equal(original.column + 1, 8);
+			});
+		});
+	});
+
+	describe("failures leave the line as it was", () => {
+		it("a sourceMappingURL to a missing file", () => {
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}//# sourceMappingURL=missing.js.map\n`,
+			);
+			const line = `at onTap (file:///app/bundle.js:${v8Location("new")})`;
+			assert.equal(remap("ios", line), `${line}\n`);
+		});
+
+		it("a map that is not JSON", () => {
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}//# sourceMappingURL=bundle.js.map\n`,
+			);
+			writeFile(appFile("ios", "bundle.js.map"), "{ not json");
+			const line = `at onTap (file:///app/bundle.js:${v8Location("new")})`;
+			assert.equal(remap("ios", line), `${line}\n`);
+		});
+
+		it("a frame that is already mapped, or outside the app", () => {
+			const line =
+				"at onTap (file:///Users/me/project/src/main.ts:5:8) at x (file:///System/Library/x.js:1:2)";
+			assert.equal(remap("ios", line), `${line}\n`);
+		});
+
+		it("an http frame with no dev server", () => {
+			const line = "at onTap (http://localhost:5173/src/main.ts?t=1:1:2)";
+			assert.equal(remap("ios", line), `${line}\n`);
+			assert.isNull(
+				service.prepareOriginalFileLocations("ios", line, {
+					logLevel: "info",
+					projectDir,
+				}),
+			);
+		});
+
+		it("missing platform data", () => {
+			platformDataThrows = true;
+			const line = `at onTap (file:///app/bundle.js:${v8Location("new")})`;
+			assert.equal(remap("ios", line), `${line}\n`);
+		});
+	});
+
+	describe("Vite dev server (HMR)", () => {
+		let server: http.Server;
+		let port: number;
+		let requests: string[];
+		const routes: IDictionary<{ body: string; status?: number }> = {};
+
+		const HMR_MAIN_T1 = `export function onTap(){console.log("tapped");throw new Error("boom")}\n`;
+		// A later hot update of the same module: its code moved one line down.
+		const HMR_MAIN_T2 = `import "/src/util.ts";\n${HMR_MAIN_T1}`;
+		const DEP_JS = `function helper(){return missing.value}\n`;
+
+		const prepareAndRemap = async (platform: string, message: string) => {
+			const options = { logLevel: "info", projectDir };
+			await service.prepareOriginalFileLocations(platform, message, options);
+			return service.replaceWithOriginalFileLocations(
+				platform,
+				message,
+				options,
+			);
+		};
+
+		beforeAll(async () => {
+			server = http.createServer((req, res) => {
+				requests.push(req.url);
+				const route = routes[req.url];
+				res.statusCode = route ? route.status || 200 : 404;
+				res.setHeader("content-type", "text/javascript");
+				res.end(route ? route.body : "not found");
+			});
+			await new Promise<void>((resolve) =>
+				server.listen(0, "127.0.0.1", () => resolve()),
+			);
+			port = (server.address() as AddressInfo).port;
+		});
+
+		afterAll(async () => {
+			await new Promise((resolve) => server.close(resolve));
+		});
+
+		beforeEach(() => {
+			requests = [];
+			const mainSources = [
+				{ source: "util.ts", code: UTIL_TS },
+				{ source: "main.ts", code: MAIN_TS },
+			];
+			routes["/src/main.ts?t=1"] = {
+				body: `${HMR_MAIN_T1}//# sourceMappingURL=${base64DataUrl(
+					createMap(HMR_MAIN_T1, mainSources, [
+						["export function onTap", "export function onTap", 1],
+						["console", "console", 1],
+						["throw", "throw", 1],
+						["new", "new", 1],
+					]),
+				)}\n`,
+			};
+			routes["/src/main.ts?t=2"] = {
+				body: `${HMR_MAIN_T2}//# sourceMappingURL=${base64DataUrl(
+					createMap(HMR_MAIN_T2, mainSources, [
+						["import", "import", 1],
+						["export function onTap", "export function onTap", 1],
+						["console", "console", 1],
+						["throw", "throw", 1],
+						["new", "new", 1],
+					]),
+				)}\n`,
+			};
+			routes["/node_modules/.vite/deps/dep.js?v=abc"] = {
+				body: `${DEP_JS}//# sourceMappingURL=dep.js.map\n`,
+			};
+			routes["/node_modules/.vite/deps/dep.js.map"] = {
+				body: createMap(
+					DEP_JS,
+					[{ source: "../../dep/util.ts", code: UTIL_TS }],
+					[
+						["function helper", "export function helper", 0],
+						["return", "return", 0],
+						["missing", "missing", 0],
+					],
+				),
+			};
+			routes["/src/broken.ts"] = { body: "oops", status: 500 };
+			service.setDevServer(port, { https: false, root: projectDir });
+		});
+
+		const hmrFrame = (
+			host: string,
+			file: string,
+			code: string,
+			token: string,
+		) => {
+			const { line, column } = locate(code, token);
+			return `at onTap (http://${host}:${port}${file}:${line}:${column + 1})`;
+		};
+
+		it("maps a hot-updated module with an inline map", async () => {
+			assert.equal(
+				await prepareAndRemap(
+					"ios",
+					hmrFrame("localhost", "/src/main.ts?t=1", HMR_MAIN_T1, "new"),
+				),
+				`at onTap (${inMain("new")})\n`,
+			);
+			assert.deepEqual(requests, ["/src/main.ts?t=1"]);
+		});
+
+		it("maps a pre-bundled dependency whose map is a relative URL on the dev server", async () => {
+			const { line, column } = locate(DEP_JS, "missing");
+			assert.equal(
+				await prepareAndRemap(
+					"android",
+					`JS: at helper (http://10.0.2.2:${port}/node_modules/.vite/deps/dep.js?v=abc:${line}:${column + 1})`,
+				),
+				`JS: at helper (${originalLocation("node_modules/dep/util.ts", UTIL_TS, "missing")})\n`,
+			);
+			assert.deepEqual(requests, [
+				"/node_modules/.vite/deps/dep.js?v=abc",
+				"/node_modules/.vite/deps/dep.js.map",
+			]);
+		});
+
+		it("caches by the full URL, so each hot update gets its own map", async () => {
+			const at = (t: number) =>
+				`at onTap (http://127.0.0.1:${port}/src/main.ts?t=${t}:1:1)`;
+			assert.equal(
+				await prepareAndRemap("ios", at(1)),
+				`at onTap (${inMain("export function onTap")})\n`,
+			);
+			assert.equal(
+				await prepareAndRemap("ios", at(2)),
+				`at onTap (${inMain("import")})\n`,
+			);
+			assert.equal(
+				await prepareAndRemap("ios", at(1)),
+				`at onTap (${inMain("export function onTap")})\n`,
+			);
+			assert.deepEqual(requests, ["/src/main.ts?t=1", "/src/main.ts?t=2"]);
+		});
+
+		it("maps a device that reaches the dev server by a LAN address", async (context: any) => {
+			const lanAddress = Object.values(os.networkInterfaces())
+				.flat()
+				.find((entry) => entry && !entry.internal && entry.family === "IPv4");
+			if (!lanAddress) {
+				context.skip();
+				return;
+			}
+			assert.equal(
+				await prepareAndRemap(
+					"ios",
+					hmrFrame(
+						lanAddress.address,
+						"/src/main.ts?t=1",
+						HMR_MAIN_T1,
+						"throw",
+					),
+				),
+				`at onTap (${inMain("throw")})\n`,
+			);
+		});
+
+		it("fetches a URL once while it loads", async () => {
+			const line = hmrFrame(
+				"localhost",
+				"/src/main.ts?t=1",
+				HMR_MAIN_T1,
+				"new",
+			);
+			const options = { logLevel: "info", projectDir };
+			await Promise.all([
+				service.prepareOriginalFileLocations("ios", line, options),
+				service.prepareOriginalFileLocations("ios", line, options),
+			]);
+			assert.isNull(service.prepareOriginalFileLocations("ios", line, options));
+			assert.deepEqual(requests, ["/src/main.ts?t=1"]);
+		});
+
+		it("never fetches from another host or a port it did not start", async () => {
+			const options = { logLevel: "info", projectDir };
+			for (const line of [
+				`at onTap (http://example.com:${port}/src/main.ts?t=1:1:1)`,
+				`at onTap (http://localhost:${port + 1}/src/main.ts?t=1:1:1)`,
+			]) {
+				assert.isNull(
+					service.prepareOriginalFileLocations("ios", line, options),
+				);
+				assert.equal(
+					service.replaceWithOriginalFileLocations("ios", line, options),
+					`${line}\n`,
+				);
+			}
+			assert.deepEqual(requests, []);
+		});
+
+		it("forgets a dev server that exited", async () => {
+			service.setDevServer(port, null);
+			const line = hmrFrame(
+				"localhost",
+				"/src/main.ts?t=1",
+				HMR_MAIN_T1,
+				"new",
+			);
+			assert.isNull(
+				service.prepareOriginalFileLocations("ios", line, {
+					logLevel: "info",
+					projectDir,
+				}),
+			);
+			assert.deepEqual(requests, []);
+		});
+
+		it("leaves the line unchanged when the module fails to load", async () => {
+			const line = `at onTap (http://localhost:${port}/src/broken.ts:1:1) at x (http://localhost:${port}/src/gone.ts:1:1)`;
+			assert.equal(await prepareAndRemap("ios", line), `${line}\n`);
+			assert.deepEqual(requests, ["/src/broken.ts", "/src/gone.ts"]);
 		});
 	});
 });
