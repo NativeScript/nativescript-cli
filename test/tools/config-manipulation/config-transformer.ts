@@ -271,6 +271,21 @@ export default { id: 'org.nativescript.myapp', android } as NativeScriptConfig;`
 		});
 	});
 
+	it("finds properties with quoted names", () => {
+		for (const [content, key] of [
+			[`export default { 'id': 'x' };`, "id"],
+			[`export default { "id": 'x' };`, "id"],
+			[`export default { ['id']: 'x' };`, "id"],
+			[`export default { 'android': { "v8Flags": 'x' } };`, "android.v8Flags"],
+		]) {
+			assert.strictEqual(new ConfigTransformer(content).getValue(key), "x");
+			assert.strictEqual(
+				new ConfigTransformer(content).setValue(key, "y"),
+				content.replace("'x'", "'y'"),
+			);
+		}
+	});
+
 	describe("addToArray", () => {
 		const add = (content: string, value: any = { from: "a" }) =>
 			new ConfigTransformer(content).addToArray("hooks", [value]);
@@ -318,6 +333,16 @@ export default defineConfig({
 			]) {
 				assert.throws(() => add(content), UneditableConfigError);
 			}
+		});
+
+		it("adds to an array with a quoted name", () => {
+			const updated = add(`module.exports = { 'hooks': [{ from: 'b' }] };`);
+
+			const config: any = {};
+			new Function("module", updated)(config);
+			assert.deepStrictEqual(config.exports, {
+				hooks: [{ from: "b" }, { from: "a" }],
+			});
 		});
 
 		it("adds to an array that replaces the one of a spread object", () => {

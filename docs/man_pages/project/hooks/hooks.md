@@ -38,11 +38,11 @@ Puts the hooks of the plugins in `dependencies` in the project's `hooks` folder,
 
 #### Lock
 
-Writes a hash of the script of each plugin hook to `nativescript-lock.json`: the enabled ones and, unless `cli.autoHooks` is false, the ones of the other plugins in `dependencies`. From then on, when a plugin in the file has an enabled hook that is new, or whose script changed, the command fails instead of running it. Run `ns hooks lock --no-hooks` to accept it. Hooks that run from the `hooks` folder are not checked when they run, only by `ns hooks verify` and `ns hooks install`. Files the script loads are not covered.
+Writes a hash of the script of each plugin hook to `nativescript-lock.json`: the enabled ones and, unless `cli.autoHooks` is false, the ones of the other plugins in `dependencies`. From then on, when a plugin in the file has an enabled hook that is new, or whose script changed, the command fails instead of running it. Run `ns hooks lock --no-hooks` to accept it. Hooks that run from the `hooks` folder are not checked when they run. Files the script loads are not covered.
 
 #### Verify
 
-Checks the same hooks against `nativescript-lock.json`, and fails when one changed or isn't there.
+Checks the same scripts against `nativescript-lock.json`, and fails when one changed or isn't there. The files in the project's `hooks` folder are not checked, so one can still run a script that its plugin no longer publishes. `ns hooks install` does this check first when the project has a `nativescript-lock.json`.
 
 ### Notes
 

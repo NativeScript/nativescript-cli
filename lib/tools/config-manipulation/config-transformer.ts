@@ -265,7 +265,12 @@ export class ConfigTransformer implements IConfigTransformer {
 
 		// if we have a parent, we are reading the property from it
 		if (parent) {
-			return parent.getProperty(key);
+			// ts-morph's names keep the quotes of 'key' and ['key'].
+			return parent.getProperty(
+				(property) =>
+					!Node.isSpreadAssignment(property) &&
+					property.getName().replace(/^\[?(["'])(.*)\1\]?$/, "$2") === key,
+			);
 		}
 
 		// otherwise we just read it from the root exports object
