@@ -1,6 +1,7 @@
 import * as path from "path";
 import {
 	NativePlatformStatus,
+	PlatformTypes,
 	PACKAGE_JSON_FILE_NAME,
 	APP_GRADLE_FILE_NAME,
 	BUILD_XCCONFIG_FILE_NAME,
@@ -25,8 +26,39 @@ import * as _ from "lodash";
 import { injector } from "../common/yok";
 import { IOptions } from "../declarations";
 import { resolveNativeDependencies } from "../nativescript-config";
+import {
+	isRuntimeOption,
+	PLATFORM_KEYS,
+} from "../helpers/runtime-package-json";
 
 const prepareInfoFileName = ".nsprepareinfo";
+
+/**
+ * Config keys that cannot affect the native project. Anything not listed is
+ * assumed to, as plugins and hooks can read their own keys.
+ */
+const NON_NATIVE_CONFIG_KEYS = [
+	"main",
+	"shared",
+	"previewAppSchema",
+	"webpackConfigPath",
+	"webpackPackageName",
+	"bundlerConfigPath",
+	"bundler",
+	"cli",
+	"hooks",
+	// Only used with a host project, which has no prepare info.
+	"embed",
+	// Hashed with the package.json dependencies it is resolved against.
+	"nativeDependencies",
+	// Only end up in the app's package.json, which every prepare writes and
+	// every full sync transfers.
+	"runtimeOptions",
+	"logScriptLoading",
+	"cssParser",
+	"discardUncaughtJsExceptions",
+	"markingMode",
+];
 
 class ProjectChangesInfo implements IProjectChangesInfo {
 	public appResourcesChanged: boolean;
@@ -50,7 +82,11 @@ class ProjectChangesInfo implements IProjectChangesInfo {
 	}
 
 	public get changesRequirePrepare(): boolean {
-		return this.appResourcesChanged || this.signingChanged;
+		// The bundle ids of extensions and watch apps, and the native sources added
+		// to the project, come from the config.
+		return (
+			this.appResourcesChanged || this.signingChanged || this.nsConfigChanged
+		);
 	}
 }
 
@@ -147,21 +183,22 @@ export class ProjectChangesService implements IProjectChangesService {
 						);
 				});
 
-			if (!this._changesInfo.nativeChanged) {
-				this._prepareInfo.projectFileHash =
-					this.getProjectFileStrippedHash(projectData);
-				this._changesInfo.nativeChanged = this.isProjectFileChanged(
-					projectData,
-					platformData,
-				);
-			}
+			const projectFileHash = this.getProjectFileStrippedHash(projectData);
+			this._changesInfo.nativeChanged =
+				this._changesInfo.nativeChanged ||
+				projectFileHash !== this._prepareInfo.projectFileHash;
+			this._prepareInfo.projectFileHash = projectFileHash;
 
 			// If this causes too much rebuilds of the plugins or uncecessary builds for Android, move overrideCocoapods to prepareInfo.
-			this._changesInfo.nsConfigChanged = this.filesChanged([
-				path.join(projectData.projectDir, CONFIG_FILE_NAME_JS),
-				path.join(projectData.projectDir, CONFIG_FILE_NAME_TS),
-				path.join(projectData.projectDir, CONFIG_NS_FILE_NAME),
-			]);
+			const nsConfigHash = this.getNsConfigHash(projectData, platformData);
+			this._changesInfo.nsConfigChanged =
+				nsConfigHash !== this._prepareInfo.nsConfigHash ||
+				this.filesChanged([
+					path.join(projectData.projectDir, CONFIG_FILE_NAME_JS),
+					path.join(projectData.projectDir, CONFIG_FILE_NAME_TS),
+					path.join(projectData.projectDir, CONFIG_NS_FILE_NAME),
+				]);
+			this._prepareInfo.nsConfigHash = nsConfigHash;
 			this._changesInfo.nativeChanged =
 				this._changesInfo.nativeChanged || this._changesInfo.nsConfigChanged;
 
@@ -332,6 +369,7 @@ export class ProjectChangesService implements IProjectChangesService {
 			release: prepareData.release,
 			changesRequireBuild: true,
 			projectFileHash: this.getProjectFileStrippedHash(projectData),
+			nsConfigHash: this.getNsConfigHash(projectData, platformData),
 			changesRequireBuildTime: null,
 		};
 
@@ -381,14 +419,42 @@ export class ProjectChangesService implements IProjectChangesService {
 		return getHash(JSON.stringify(projectFileStrippedContents));
 	}
 
-	private isProjectFileChanged(
+	/**
+	 * A config callback can return something else for the same file, depending
+	 * on the command line or the environment.
+	 */
+	private getNsConfigHash(
 		projectData: IProjectData,
 		platformData: IPlatformData,
-	): boolean {
-		const projectFileStrippedContentsHash =
-			this.getProjectFileStrippedHash(projectData);
-		const prepareInfo = this.getPrepareInfo(platformData);
-		return projectFileStrippedContentsHash !== prepareInfo.projectFileHash;
+	): string {
+		const platform = platformData.platformNameLowerCase;
+		// The other Apple platforms build from the iOS native project, which
+		// takes its bundle id from the `ios` section.
+		const sections: string[] =
+			platform === PlatformTypes.android
+				? [platform]
+				: [PlatformTypes.ios, platform];
+		const affectsNativeProject = (_value: any, key: string) =>
+			!NON_NATIVE_CONFIG_KEYS.includes(key) && !isRuntimeOption(key);
+
+		const config: Record<string, any> = _.pickBy(
+			projectData.nsConfig,
+			(value, key) =>
+				PLATFORM_KEYS.has(key)
+					? sections.includes(key)
+					: affectsNativeProject(value, key),
+		);
+		for (const section of sections) {
+			config[section] = _.pickBy(config[section], affectsNativeProject);
+		}
+
+		return getHash(
+			JSON.stringify(config, (_key, value) =>
+				_.isPlainObject(value)
+					? _.fromPairs(_.sortBy(_.toPairs(value), 0))
+					: value,
+			),
+		);
 	}
 
 	private filesChanged(files: string[]): boolean {

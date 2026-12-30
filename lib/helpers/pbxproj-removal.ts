@@ -5,6 +5,16 @@ const GROUP_SECTIONS = ["PBXGroup", "PBXVariantGroup"];
 const unquote = (value: unknown): string =>
 	String(value ?? "").replace(/^"|"$/g, "");
 
+/** @param projectRoot The directory of the .xcodeproj. */
+function resolvePath(projectRoot: string, value: unknown): string {
+	return path.resolve(
+		projectRoot,
+		unquote(value)
+			.replace(/\\"/g, "")
+			.replace(/^\$\((SRCROOT|PROJECT_DIR)\)\/?/, ""),
+	);
+}
+
 function isInside(directory: string, filePath: string): boolean {
 	const relativePath = path.relative(directory, filePath);
 	return (
@@ -68,6 +78,55 @@ export function removePbxObjects(project: any, uuids: Iterable<string>): void {
 }
 
 /**
+ * Removes a group added with `addPbxGroup`, the files in it, and their folders
+ * from the header search paths.
+ */
+export function removePbxGroupWithFiles(
+	project: any,
+	name: string,
+	groupPath: string,
+): void {
+	const projectRoot = path.dirname(path.dirname(project.filepath));
+	const groupUuid = project
+		.getPbxGroupTracker(projectRoot)
+		.findEntryGuid(name, groupPath);
+	if (!groupUuid) {
+		return;
+	}
+
+	const objects: Record<string, any> = project.hash.project.objects;
+	const removed: string[] = [];
+	const collect = (uuid: string) => {
+		removed.push(uuid);
+		for (const section of GROUP_SECTIONS) {
+			for (const child of objects[section]?.[uuid]?.children ?? []) {
+				collect(child.value);
+			}
+		}
+	};
+	collect(groupUuid);
+
+	const folders = new Set(
+		removed
+			.map((uuid) => objects.PBXFileReference?.[uuid]?.path)
+			.filter(Boolean)
+			.map((file) => path.dirname(resolvePath(projectRoot, file))),
+	);
+	for (const [, { buildSettings }] of entriesOf(objects.XCBuildConfiguration)) {
+		const searchPaths = buildSettings?.HEADER_SEARCH_PATHS;
+		if (Array.isArray(searchPaths)) {
+			buildSettings.HEADER_SEARCH_PATHS = searchPaths.filter(
+				(value) => !folders.has(resolvePath(projectRoot, value)),
+			);
+		}
+	}
+
+	// The tracker keeps its entries: the library saves it before the project, so
+	// without them a failed save couldn't be retried. It ignores missing groups.
+	removePbxObjects(project, removed);
+}
+
+/**
  * Removes a plugin's files from an Xcode project, with the groups and build
  * settings that refer to them.
  *
@@ -88,13 +147,7 @@ export function removePluginFromPbxProject(
 ): void {
 	const { pluginName, pluginPlatformsDir, projectRoot } = options;
 	const objects: Record<string, any> = project.hash.project.objects;
-	const toAbsolutePath = (value: unknown) =>
-		path.resolve(
-			projectRoot,
-			unquote(value)
-				.replace(/\\"/g, "")
-				.replace(/^\$\((SRCROOT|PROJECT_DIR)\)\/?/, ""),
-		);
+	const toAbsolutePath = (value: unknown) => resolvePath(projectRoot, value);
 
 	const removed = new Set<string>();
 	const directories = [pluginPlatformsDir];
@@ -107,7 +160,10 @@ export function removePluginFromPbxProject(
 		removed.add(uuid);
 		if (path.extname(filePath) === ".a") {
 			directories.push(
-				path.join(options.generatedModulemapsDir, path.basename(filePath, ".a")),
+				path.join(
+					options.generatedModulemapsDir,
+					path.basename(filePath, ".a"),
+				),
 			);
 		}
 	}

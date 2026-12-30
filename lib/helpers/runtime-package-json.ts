@@ -22,7 +22,7 @@ const CLI_ONLY_KEYS = new Set([
 	"runtimeOptions",
 ]);
 
-const PLATFORM_KEYS = new Set(["ios", "android", "visionos", "tvos"]);
+export const PLATFORM_KEYS = new Set(["ios", "android", "visionos", "tvos"]);
 
 const CLI_ONLY_PLATFORM_KEYS = new Set([
 	"id",
@@ -70,6 +70,11 @@ const RUNTIME_OPTION_PLACES: Record<
 	warnRuntimeGeneratedClasses: { android: "section" },
 	moduleFetchConcurrency: { android: "section" },
 };
+
+/** Whether only the runtimes read a config key, wherever the config sets it. */
+export function isRuntimeOption(key: string): boolean {
+	return Object.prototype.hasOwnProperty.call(RUNTIME_OPTION_PLACES, key);
+}
 
 /** Runtime options configs set at the top level before `runtimeOptions`. */
 const LEGACY_TOP_LEVEL_OPTIONS = new Set([
