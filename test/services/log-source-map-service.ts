@@ -1032,10 +1032,44 @@ describe("log-source-map-service resolution", () => {
 			assert.deepEqual(requests, []);
 		});
 
+		it("refetches a module without a version stamp, and a failed load, after a while", async () => {
+			const entry = "/src/entry.ts";
+			routes[entry] = routes["/src/main.ts?t=1"];
+			const line = `at onTap (http://localhost:${port}${entry}:1:1) at x (http://localhost:${port}/src/broken.ts:1:1) at y (http://localhost:${port}/src/main.ts?t=1:1:1)`;
+			const options = { logLevel: "info", projectDir };
+			const realNow = Date.now;
+			try {
+				await service.prepareOriginalFileLocations("ios", line, options);
+				assert.isNull(
+					service.prepareOriginalFileLocations("ios", line, options),
+				);
+
+				const later = realNow() + 60000;
+				Date.now = () => later;
+				await service.prepareOriginalFileLocations("ios", line, options);
+			} finally {
+				Date.now = realNow;
+			}
+
+			assert.deepEqual(
+				[...requests].sort(),
+				[
+					"/src/broken.ts",
+					"/src/broken.ts",
+					entry,
+					entry,
+					"/src/main.ts?t=1",
+				].sort(),
+			);
+		});
+
 		it("leaves the line unchanged when the module fails to load", async () => {
 			const line = `at onTap (http://localhost:${port}/src/broken.ts:1:1) at x (http://localhost:${port}/src/gone.ts:1:1)`;
 			assert.equal(await prepareAndRemap("ios", line), `${line}\n`);
-			assert.deepEqual(requests, ["/src/broken.ts", "/src/gone.ts"]);
+			assert.deepEqual([...requests].sort(), [
+				"/src/broken.ts",
+				"/src/gone.ts",
+			]);
 		});
 	});
 });

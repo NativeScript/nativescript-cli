@@ -49,6 +49,12 @@ const FETCH_TIMEOUT_MS = 3000;
 const PREPARE_BUDGET_MS = 5000;
 const MAX_FETCH_BYTES = 256 * 1024 * 1024;
 const MISSING_FILE_RECHECK_MS = 2000;
+// Vite serves a module's current code whatever its `?t=` stamp. A URL with a
+// hot-update stamp or a pre-bundle's `?v=` hash names one version, so its first
+// fetch is kept; a module without one changes under the same URL once the app
+// restarts after an edit.
+const UNSTAMPED_MODULE_TTL_MS = 10000;
+const FAILED_REMOTE_LOAD_TTL_MS = 5000;
 const LOCAL_ADDRESSES_TTL_MS = 30000;
 const ALWAYS_LOCAL_HOSTS = new Set([
 	"localhost",
@@ -71,10 +77,10 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	);
 	// Keyed by the URL fetched from the dev server, query included: every hot
 	// update is a new URL with its own module text and map.
-	private remoteMaps = new WeightedLru<string, TraceMap | null>(
-		1000,
-		256 * 1024 * 1024,
-	);
+	private remoteMaps = new WeightedLru<
+		string,
+		{ map: TraceMap | null; loadedAt: number }
+	>(1000, 256 * 1024 * 1024);
 	private remoteLoads = new Map<string, Promise<void>>();
 	private devServers = new Map<number, Mobile.ILogSourceMapDevServer>();
 	private deviceFiles = new Map<
@@ -148,7 +154,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			for (const line of messageData.split("\n")) {
 				for (const frame of findFrameLocations(line)) {
 					const url = this.toDevServerUrl(frame.url);
-					if (url && !this.remoteMaps.has(url)) {
+					if (url && !this.isRemoteMapFresh(url)) {
 						loads.push(this.loadRemoteMap(url));
 					}
 				}
@@ -267,7 +273,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		}
 
 		const devServerUrl = this.toDevServerUrl(url);
-		return (devServerUrl && this.remoteMaps.get(devServerUrl)) || null;
+		return (devServerUrl && this.remoteMaps.get(devServerUrl)?.map) || null;
 	}
 
 	/**
@@ -386,18 +392,34 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			load = this.fetchRemoteMap(url)
 				.then(
 					(loaded) =>
-						this.remoteMaps.set(url, loaded?.map ?? null, loaded?.weight ?? 1),
+						this.remoteMaps.set(
+							url,
+							{ map: loaded?.map ?? null, loadedAt: Date.now() },
+							loaded?.weight ?? 1,
+						),
 					(err) => {
 						this.$logger.trace(
 							`Unable to load the source map of ${url}: ${err}`,
 						);
-						this.remoteMaps.set(url, null, 1);
+						this.remoteMaps.set(url, { map: null, loadedAt: Date.now() }, 1);
 					},
 				)
 				.finally(() => this.remoteLoads.delete(url));
 			this.remoteLoads.set(url, load);
 		}
 		return load;
+	}
+
+	private isRemoteMapFresh(url: string): boolean {
+		const entry = this.remoteMaps.get(url);
+		if (!entry) {
+			return false;
+		}
+		const age = Date.now() - entry.loadedAt;
+		if (!entry.map) {
+			return age < FAILED_REMOTE_LOAD_TTL_MS;
+		}
+		return /[?&][tv]=[^&]+/.test(url) || age < UNSTAMPED_MODULE_TTL_MS;
 	}
 
 	private async fetchRemoteMap(
