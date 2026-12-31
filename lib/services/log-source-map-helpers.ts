@@ -20,7 +20,13 @@ export interface ILogFrameLocation {
 // is what separates it from the text around it in every runtime's format. A
 // bracketed IPv6 host is taken whole, as its groups can read as `:<n>:<m>`.
 const LOCATION_RE =
-	/((?:file|https?):\/\/(?:\[[^\]\s]*\])?[^\s()'"<>]+?)(?::(\d+):(\d+)(?!\d)|(['"]?), line: (\d+), column: (\d+))/g;
+	/((?:file|https?):\/\/(?:\[[\w.:%~-]*\])?[^\s()'"<>]+?)(?::(\d+):(\d+)(?!\d)|(['"]?), line: (\d+), column: (\d+))/y;
+const URL_START_RE = /(?:file|https?):\/\//g;
+// Where a URL ends. A location that a later scheme in the same URL would match
+// is one the first scheme already reaches, so a URL without a location is
+// skipped whole; trying every scheme in it is quadratic on a long line. The
+// IPv6 host class above has none of these characters, so it ends there too.
+const URL_END_RE = /[\s()'"<>]/g;
 
 // `File: (<url>:<line>:<column>)` carries `v8::Message::GetStartColumn()`,
 // which is 0-based; every other location carries a 1-based
@@ -33,9 +39,21 @@ export function findFrameLocations(line: string): ILogFrameLocation[] {
 		return result;
 	}
 
-	LOCATION_RE.lastIndex = 0;
-	let match: RegExpExecArray;
-	while ((match = LOCATION_RE.exec(line))) {
+	let from = 0;
+	for (;;) {
+		URL_START_RE.lastIndex = from;
+		const start = URL_START_RE.exec(line);
+		if (!start) {
+			break;
+		}
+		LOCATION_RE.lastIndex = start.index;
+		const match = LOCATION_RE.exec(line);
+		if (!match) {
+			URL_END_RE.lastIndex = start.index;
+			from = URL_END_RE.exec(line)?.index ?? line.length;
+			continue;
+		}
+		from = match.index + match[0].length;
 		const [whole, url, colonLine, colonColumn, , fieldLine, fieldColumn] =
 			match;
 		const lineNumber = Number(colonLine ?? fieldLine);

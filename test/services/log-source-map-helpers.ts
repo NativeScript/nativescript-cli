@@ -91,6 +91,37 @@ describe("log-source-map-helpers", () => {
 				assert.deepEqual(findFrameLocations(line), [], line);
 			}
 		});
+
+		it("reads a URL that holds another URL whole", () => {
+			const [frame] = findFrameLocations(
+				"at x (http://localhost:5173/a.js?from=file:///b.js:1:2)",
+			);
+			assert.equal(frame.url, "http://localhost:5173/a.js?from=file:///b.js");
+		});
+
+		it("scans a long line of URL prefixes without a location in linear time", () => {
+			for (const piece of [
+				"file:///x/",
+				"http://[",
+				"https://[::1:",
+				"file:///a:1:",
+			]) {
+				const line = piece.repeat(Math.ceil((160 * 1024) / piece.length));
+				const started = process.hrtime.bigint();
+				const frames = findFrameLocations(line);
+				const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+				assert.deepEqual(frames, [], piece);
+				assert.isBelow(elapsedMs, 100, piece);
+			}
+		});
+
+		it("finds a location after a long run of URL prefixes", () => {
+			const line = `${"file:///x/".repeat(1000)} at a (file:///app/bundle.js:1:2)`;
+			assert.deepEqual(
+				findFrameLocations(line).map((frame) => frame.url),
+				["file:///app/bundle.js"],
+			);
+		});
 	});
 
 	describe("getUrlPort", () => {
