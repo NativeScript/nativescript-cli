@@ -128,6 +128,11 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		server: Mobile.ILogSourceMapDevServer | null,
 	): void {
 		this.remoteMaps.deleteWhere((url) => getPort(url) === port);
+		for (const url of [...this.remoteLoads.keys()]) {
+			if (getPort(url) === port) {
+				this.remoteLoads.delete(url);
+			}
+		}
 		this.displaySources.clear();
 		if (server) {
 			this.devServers.set(port, server);
@@ -390,22 +395,20 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	private loadRemoteMap(url: string): Promise<void> {
 		let load = this.remoteLoads.get(url);
 		if (!load) {
-			load = this.fetchRemoteMap(url)
-				.then(
-					(loaded) =>
-						this.remoteMaps.set(
-							url,
-							{ map: loaded?.map ?? null, loadedAt: Date.now() },
-							loaded?.weight ?? 1,
-						),
-					(err) => {
-						this.$logger.trace(
-							`Unable to load the source map of ${url}: ${err}`,
-						);
-						this.remoteMaps.set(url, { map: null, loadedAt: Date.now() }, 1);
-					},
-				)
-				.finally(() => this.remoteLoads.delete(url));
+			// A load dropped by `setDevServer` belongs to a server that is gone.
+			const store = (map: TraceMap | null, weight: number) => {
+				if (this.remoteLoads.get(url) === load) {
+					this.remoteLoads.delete(url);
+					this.remoteMaps.set(url, { map, loadedAt: Date.now() }, weight);
+				}
+			};
+			load = this.fetchRemoteMap(url).then(
+				(loaded) => store(loaded?.map ?? null, loaded?.weight ?? 1),
+				(err) => {
+					this.$logger.trace(`Unable to load the source map of ${url}: ${err}`);
+					store(null, 1);
+				},
+			);
 			this.remoteLoads.set(url, load);
 		}
 		return load;

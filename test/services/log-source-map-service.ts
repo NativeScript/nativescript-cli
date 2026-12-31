@@ -850,7 +850,12 @@ describe("log-source-map-service resolution", () => {
 		let server: http.Server;
 		let port: number;
 		let requests: string[];
-		const routes: IDictionary<{ body: string; status?: number }> = {};
+		const routes: IDictionary<{
+			body: string;
+			status?: number;
+			/** Holds the response back until it settles. */
+			wait?: Promise<void>;
+		}> = {};
 
 		const HMR_MAIN_T1 = `export function onTap(){console.log("tapped");throw new Error("boom")}\n`;
 		// A later hot update of the same module: its code moved one line down.
@@ -871,9 +876,11 @@ describe("log-source-map-service resolution", () => {
 			server = http.createServer((req, res) => {
 				requests.push(req.url);
 				const route = routes[req.url];
-				res.statusCode = route ? route.status || 200 : 404;
-				res.setHeader("content-type", "text/javascript");
-				res.end(route ? route.body : "not found");
+				void Promise.resolve(route?.wait).then(() => {
+					res.statusCode = route ? route.status || 200 : 404;
+					res.setHeader("content-type", "text/javascript");
+					res.end(route ? route.body : "not found");
+				});
 			});
 			await new Promise<void>((resolve) =>
 				server.listen(0, "127.0.0.1", () => resolve()),
@@ -1054,6 +1061,42 @@ describe("log-source-map-service resolution", () => {
 				}),
 			);
 			assert.deepEqual(requests, []);
+		});
+
+		it("drops a load still in flight when its dev server is replaced", async () => {
+			const waitForRequests = async (count: number) => {
+				for (let i = 0; i < 200 && requests.length < count; i++) {
+					await new Promise((resolve) => setTimeout(resolve, 5));
+				}
+			};
+			let releaseStale: () => void;
+			let releaseFresh: () => void;
+			routes["/src/replaced.ts"] = {
+				...routes["/src/main.ts?t=1"],
+				wait: new Promise<void>((resolve) => (releaseStale = resolve)),
+			};
+			const line = `at onTap (http://localhost:${port}/src/replaced.ts:1:1)`;
+			const options = { logLevel: "info", projectDir };
+			const stale = service.prepareOriginalFileLocations("ios", line, options);
+			await waitForRequests(1);
+
+			routes["/src/replaced.ts"] = {
+				...routes["/src/main.ts?t=2"],
+				wait: new Promise<void>((resolve) => (releaseFresh = resolve)),
+			};
+			service.setDevServer(port, { https: false, root: projectDir });
+			const fresh = service.prepareOriginalFileLocations("ios", line, options);
+			await waitForRequests(2);
+			releaseFresh();
+			await fresh;
+			releaseStale();
+			await stale;
+
+			assert.deepEqual(requests, ["/src/replaced.ts", "/src/replaced.ts"]);
+			assert.equal(
+				service.replaceWithOriginalFileLocations("ios", line, options),
+				`at onTap (${inMain("import")})\n`,
+			);
 		});
 
 		it("refetches a module without a version stamp, and a failed load, after a while", async () => {
