@@ -44,12 +44,15 @@ export abstract class DeviceLogProviderBase
 		deviceIdentifier: string,
 		emit: (remapped: string) => void,
 	): void {
+		// The device's options object changes in place, e.g. when an app stops,
+		// while this line may still wait behind a fetch.
+		const options = loggingOptions && { ...loggingOptions };
 		let pending: Promise<void> | null = null;
 		try {
 			pending = this.$logSourceMapService.prepareOriginalFileLocations?.(
 				platform,
 				data,
-				loggingOptions,
+				options,
 			);
 		} catch (err) {
 			this.$logger.trace("Unable to prepare source maps for a log", err);
@@ -61,7 +64,7 @@ export abstract class DeviceLogProviderBase
 				remapped = this.$logSourceMapService.replaceWithOriginalFileLocations(
 					platform,
 					data,
-					loggingOptions,
+					options,
 				);
 			} catch (err) {
 				this.$logger.trace("Unable to remap a device log", err);

@@ -1788,4 +1788,41 @@ describe("deviceLogProvider with a source map that has to be fetched", () => {
 			"another deviceat onTap (file: src/main.ts:5:8)after the stack",
 		);
 	});
+
+	it("remaps a queued line with the project it was logged for", async () => {
+		const testInjector = createTestInjector();
+		testInjector.register("logFilter", {
+			loggingLevel: "INFO",
+			filterData: (_platform: string, data: string) => data,
+		});
+		let finishFetch: () => void;
+		const fetched = new Promise<void>((resolve) => (finishFetch = resolve));
+		testInjector.register("logSourceMapService", {
+			prepareOriginalFileLocations: () => fetched,
+			replaceWithOriginalFileLocations: (
+				_platform: string,
+				data: string,
+				loggingOptions: Mobile.IDeviceLogOptions,
+			): string =>
+				loggingOptions?.projectDir === "projectDir"
+					? data.replace(/http:\/\/[^\s)]+/, "file: src/main.ts:5:8")
+					: data,
+		});
+		const logger = testInjector.resolve<CommonLoggerStub>("logger");
+		const provider =
+			testInjector.resolve<Mobile.IDeviceLogProvider>("deviceLogProvider");
+		provider.setProjectDirForDevice("first", "projectDir");
+		platform = "ios";
+
+		provider.logData(
+			"at onTap (http://localhost:5173/src/main.ts?t=1:1:2)",
+			"ios",
+			"first",
+		);
+		provider.setProjectDirForDevice("first", null);
+		finishFetch();
+		await flush();
+
+		assert.equal(logger.output, "at onTap (file: src/main.ts:5:8)");
+	});
 });
