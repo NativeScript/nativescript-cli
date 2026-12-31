@@ -1,4 +1,5 @@
 import { assert } from "chai";
+import * as path from "path";
 import { Yok } from "../../../lib/common/yok";
 import { IInjector } from "../../../lib/common/definitions/yok";
 import { provide } from "../../../lib/common/di";
@@ -9,6 +10,7 @@ import {
 	chooseDevServerOrigin,
 	DevServerOriginServiceImpl,
 	formatDevServerOrigin,
+	getDevServerCertPath,
 	guessLanAddress,
 	isDevServerHttps,
 	IDevServerOriginInputs,
@@ -187,6 +189,25 @@ describe("isDevServerHttps", () => {
 		assert.isFalse(isDevServerHttps({ NS_HTTPS: "yes" }));
 		assert.isFalse(isDevServerHttps({ NS_HTTPS: "0" }));
 		assert.isFalse(isDevServerHttps({}));
+	});
+});
+
+describe("getDevServerCertPath", () => {
+	it("resolves NS_HTTPS_CERT against the project, as the dev server reads it", () => {
+		const projectDir = path.resolve("/project");
+		assert.equal(
+			getDevServerCertPath({ NS_HTTPS_CERT: "certs/dev.pem" }, projectDir),
+			path.join(projectDir, "certs", "dev.pem"),
+		);
+		assert.equal(
+			getDevServerCertPath(
+				{ NS_HTTPS_CERT: path.resolve("/etc/dev.pem") },
+				projectDir,
+			),
+			path.resolve("/etc/dev.pem"),
+		);
+		assert.isNull(getDevServerCertPath({ NS_HTTPS_CERT: "" }, projectDir));
+		assert.isNull(getDevServerCertPath({}, projectDir));
 	});
 });
 

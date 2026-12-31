@@ -1,8 +1,10 @@
 import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
+import * as net from "net";
 import * as os from "os";
 import * as path from "path";
+import * as tls from "tls";
 import { fileURLToPath, pathToFileURL } from "url";
 import * as _ from "lodash";
 import * as semver from "semver";
@@ -37,6 +39,20 @@ interface ILocalMapEntry {
 	/** Null when `mapPath` was missing. */
 	mapStamp: string | null;
 	map: TraceMap | null;
+}
+
+interface IDevServer extends Mobile.ILogSourceMapDevServer {
+	/** What an https server's certificate is verified against; null without one. */
+	ca: Buffer | null;
+}
+
+/** A dev server request for a URL from a device log. */
+interface IDevServerTarget {
+	/** The same resource on loopback. */
+	url: string;
+	/** The URL as the device logged it. */
+	deviceUrl: string;
+	tlsOptions: https.RequestOptions | null;
 }
 
 interface IRemapContext {
@@ -87,7 +103,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		{ map: TraceMap | null; loadedAt: number }
 	>(1000, 256 * 1024 * 1024);
 	private remoteLoads = new Map<string, Promise<void>>();
-	private devServers = new Map<number, Mobile.ILogSourceMapDevServer>();
+	private devServers = new Map<number, IDevServer>();
 	private deviceFiles = new Map<
 		string,
 		{ localPath: string | null; checkedAt: number }
@@ -141,7 +157,10 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		}
 		this.displaySources.clear();
 		if (server) {
-			this.devServers.set(port, server);
+			this.devServers.set(port, {
+				...server,
+				ca: server.https ? this.readDevServerCa(port, server.certPath) : null,
+			});
 		} else {
 			this.devServers.delete(port);
 		}
@@ -165,9 +184,9 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			const loads: Promise<void>[] = [];
 			for (const line of messageData.split("\n")) {
 				for (const frame of findFrameLocations(line)) {
-					const url = this.toDevServerUrl(frame.url);
-					if (url && !this.isRemoteMapFresh(url)) {
-						loads.push(this.loadRemoteMap(url));
+					const target = this.getDevServerTarget(frame.url);
+					if (target && !this.isRemoteMapFresh(target.url)) {
+						loads.push(this.loadRemoteMap(target));
 					}
 				}
 			}
@@ -393,7 +412,8 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		return entry.map;
 	}
 
-	private loadRemoteMap(url: string): Promise<void> {
+	private loadRemoteMap(target: IDevServerTarget): Promise<void> {
+		const { url } = target;
 		let load = this.remoteLoads.get(url);
 		if (!load) {
 			// A load dropped by `setDevServer` belongs to a server that is gone.
@@ -403,7 +423,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 					this.remoteMaps.set(url, { map, loadedAt: Date.now() }, weight);
 				}
 			};
-			load = this.fetchRemoteMap(url).then(
+			load = this.fetchRemoteMap(target).then(
 				(loaded) => store(loaded?.map ?? null, loaded?.weight ?? 1),
 				(err) => {
 					this.$logger.trace(`Unable to load the source map of ${url}: ${err}`);
@@ -428,9 +448,10 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	}
 
 	private async fetchRemoteMap(
-		url: string,
+		target: IDevServerTarget,
 	): Promise<{ map: TraceMap; weight: number } | null> {
-		const code = await fetchText(url);
+		const { url } = target;
+		const code = await fetchText(url, target.tlsOptions);
 		const directive = getSourceMappingUrl(code);
 		if (!directive) {
 			return null;
@@ -442,16 +463,19 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			text = decodeDataUrl(directive);
 			mapUrl = url;
 		} else {
-			const resolved = new URL(directive, url).href;
+			// Against the device's URL, so the map's server is verified under the
+			// host name the device used.
+			const resolved = new URL(directive, target.deviceUrl).href;
 			if (resolved.startsWith("file:")) {
 				text = await fs.promises.readFile(fileURLToPath(resolved), "utf8");
 				mapUrl = resolved;
 			} else {
-				mapUrl = this.toDevServerUrl(resolved);
-				if (!mapUrl) {
+				const mapTarget = this.getDevServerTarget(resolved);
+				if (!mapTarget) {
 					return null;
 				}
-				text = await fetchText(mapUrl);
+				mapUrl = mapTarget.url;
+				text = await fetchText(mapUrl, mapTarget.tlsOptions);
 			}
 		}
 
@@ -466,6 +490,14 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	 * in the log.
 	 */
 	private toDevServerUrl(url: string): string | null {
+		return this.getDevServerTarget(url)?.url ?? null;
+	}
+
+	/**
+	 * How to fetch `url` from a dev server this CLI started; null when it is
+	 * not on one, or is on an https server whose certificate is unknown.
+	 */
+	private getDevServerTarget(url: string): IDevServerTarget | null {
 		if (!this.devServers.size) {
 			return null;
 		}
@@ -482,12 +514,42 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 
 		const port = getUrlPort(parsed);
 		const server = this.devServers.get(port);
-		if (!server || !this.isThisMachine(parsed.hostname)) {
+		if (
+			!server ||
+			(server.https && !server.ca) ||
+			!this.isThisMachine(parsed.hostname)
+		) {
 			return null;
 		}
 
 		const scheme = server.https ? "https" : "http";
-		return `${scheme}://127.0.0.1:${port}${parsed.pathname}${parsed.search}`;
+		return {
+			url: `${scheme}://127.0.0.1:${port}${parsed.pathname}${parsed.search}`,
+			deviceUrl: url,
+			tlsOptions: server.https
+				? getTlsOptions(server.ca, parsed.hostname)
+				: null,
+		};
+	}
+
+	private readDevServerCa(
+		port: number,
+		certPath: string | null,
+	): Buffer | null {
+		if (!certPath) {
+			this.$logger.trace(
+				`The https dev server on port ${port} has no NS_HTTPS_CERT to verify it with; its log locations stay unmapped.`,
+			);
+			return null;
+		}
+		try {
+			return fs.readFileSync(certPath);
+		} catch (err) {
+			this.$logger.trace(
+				`Unable to read the certificate of the https dev server on port ${port}; its log locations stay unmapped: ${err}`,
+			);
+			return null;
+		}
 	}
 
 	private isThisMachine(hostname: string): boolean {
@@ -721,7 +783,26 @@ function createTraceMap(text: string, mapUrl: string): TraceMap {
 	return new FlattenMap(json, mapUrl);
 }
 
-function fetchText(url: string): Promise<string> {
+/**
+ * Verifies the dev server's certificate against `ca`, under the host name the
+ * device connected to, while the request itself goes to loopback.
+ */
+function getTlsOptions(ca: Buffer, hostname: string): https.RequestOptions {
+	const host = hostname.replace(/^\[|\]$/g, "");
+	// SNI cannot carry an IP address, and Node warns when `servername` is one.
+	return net.isIP(host)
+		? {
+				ca,
+				checkServerIdentity: (_name, cert) =>
+					tls.checkServerIdentity(host, cert),
+			}
+		: { ca, servername: host };
+}
+
+function fetchText(
+	url: string,
+	tlsOptions: https.RequestOptions | null,
+): Promise<string> {
 	return new Promise<string>((resolve, reject) => {
 		const target = new URL(url);
 		const onResponse = (response: http.IncomingMessage) => {
@@ -746,13 +827,7 @@ function fetchText(url: string): Promise<string> {
 		const options = { timeout: FETCH_TIMEOUT_MS, agent: false as const };
 		const request =
 			target.protocol === "https:"
-				? // Only ever a loopback request to a dev server this CLI started,
-					// whose certificate is usually self-signed.
-					https.get(
-						target,
-						{ ...options, rejectUnauthorized: false },
-						onResponse,
-					)
+				? https.get(target, { ...options, ...tlsOptions }, onResponse)
 				: http.get(target, options, onResponse);
 		request.on("timeout", () => request.destroy(new Error("Timed out")));
 		request.on("error", reject);

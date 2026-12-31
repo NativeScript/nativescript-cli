@@ -365,6 +365,8 @@ declare global {
 			https: boolean;
 			/** The dev server's root directory, which its URL paths are relative to. */
 			root: string;
+			/** The certificate an https server presents, as an absolute path. */
+			certPath?: string | null;
 		}
 
 		interface ILogSourceMapService {

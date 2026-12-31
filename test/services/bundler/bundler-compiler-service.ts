@@ -483,7 +483,12 @@ describe("BundlerCompilerService", () => {
 	});
 
 	describe("startViteDevServer", () => {
-		const env = ["NS_COMMAND_SHORTCUTS", "NS_KEY_SHORTCUTS"];
+		const env = [
+			"NS_COMMAND_SHORTCUTS",
+			"NS_KEY_SHORTCUTS",
+			"NS_HTTPS",
+			"NS_HTTPS_CERT",
+		];
 		let savedEnv: { [key: string]: string };
 		let originalStdin: PropertyDescriptor;
 		let spawned: { [key: string]: any }[];
@@ -598,6 +603,41 @@ describe("BundlerCompilerService", () => {
 
 			child.emit("exit", 0);
 			assert.deepEqual(devServers[1], [5173, null]);
+		});
+
+		it("registers an https dev server with the certificate it serves", async () => {
+			process.env.NS_HTTPS = "1";
+			process.env.NS_HTTPS_CERT = "certs/dev.pem";
+			testInjector = createTestInjector();
+			const devServers: unknown[] = [];
+			testInjector.register("logSourceMapService", {
+				setDevServer: (_port: number, server: unknown) =>
+					devServers.push(server),
+			});
+			testInjector.resolve("childProcess").spawn = () => fakeChildProcess(321);
+			const service = <any>testInjector.resolve(BundlerCompilerService);
+			service.getBundler = () => "vite";
+			service.buildEnvData = () => ({});
+			service.buildEnvCommandLineParams = async (): Promise<string[]> => [];
+			service.getBundlerExecutablePath = () => "/project/vite.js";
+			service.waitForPort = async () => true;
+			useStdin(false);
+
+			await service.startViteDevServer(
+				{ platformNameLowerCase: "ios" },
+				{
+					projectDir: "/project",
+					bundlerConfigPath: "/project/vite.config.ts",
+				},
+				{ watch: true, hmr: true },
+			);
+			assert.deepEqual(devServers, [
+				{
+					https: true,
+					root: "/project",
+					certPath: path.resolve("/project", "certs/dev.pem"),
+				},
+			]);
 		});
 
 		it("evaluates the dev server's config for the platform it serves", async () => {

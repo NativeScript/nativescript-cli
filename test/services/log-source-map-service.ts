@@ -1,7 +1,9 @@
 import { Yok } from "../../lib/common/yok";
 import { assert } from "chai";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as http from "http";
+import * as https from "https";
 import { AddressInfo } from "net";
 import * as os from "os";
 import * as path from "path";
@@ -390,6 +392,81 @@ const inMain = (token: string) =>
 	originalLocation("src/main.ts", MAIN_TS, token);
 const inUtil = (token: string) =>
 	originalLocation("src/util.ts", UTIL_TS, token);
+
+function der(tag: number, ...parts: Buffer[]): Buffer {
+	const body = Buffer.concat(parts);
+	const length =
+		body.length < 0x80
+			? [body.length]
+			: [0x82, body.length >> 8, body.length & 0xff];
+	return Buffer.concat([Buffer.from([tag, ...length]), body]);
+}
+
+function derOid(value: string): Buffer {
+	const [first, second, ...rest] = value.split(".").map(Number);
+	const bytes = [first * 40 + second];
+	for (const arc of rest) {
+		const encoded = [arc & 0x7f];
+		for (let remaining = arc >> 7; remaining; remaining >>= 7) {
+			encoded.unshift((remaining & 0x7f) | 0x80);
+		}
+		bytes.push(...encoded);
+	}
+	return der(0x06, Buffer.from(bytes));
+}
+
+function derUtcTime(time: number): Buffer {
+	const digits = new Date(time).toISOString().replace(/[-:T]/g, "");
+	return der(0x17, Buffer.from(`${digits.slice(2, 14)}Z`));
+}
+
+/** A self-signed P-256 certificate for `dnsNames` and IPv4 `ipAddresses`. */
+function createSelfSignedCert(
+	commonName: string,
+	dnsNames: string[],
+	ipAddresses: string[],
+): { key: string; cert: string } {
+	const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", {
+		namedCurve: "P-256",
+	});
+	const sequence = (...parts: Buffer[]) => der(0x30, ...parts);
+	const ecdsaWithSha256 = sequence(derOid("1.2.840.10045.4.3.2"));
+	const name = sequence(
+		der(0x31, sequence(derOid("2.5.4.3"), der(0x0c, Buffer.from(commonName)))),
+	);
+	const subjectAltName = sequence(
+		...dnsNames.map((dnsName) => der(0x82, Buffer.from(dnsName))),
+		...ipAddresses.map((ip) =>
+			der(0x87, Buffer.from(ip.split(".").map(Number))),
+		),
+	);
+	const now = Date.now();
+	const tbsCertificate = sequence(
+		der(0xa0, der(0x02, Buffer.from([2]))),
+		der(0x02, Buffer.concat([Buffer.from([1]), crypto.randomBytes(8)])),
+		ecdsaWithSha256,
+		name,
+		sequence(derUtcTime(now - 3600000), derUtcTime(now + 86400000)),
+		name,
+		publicKey.export({ type: "spki", format: "der" }),
+		der(
+			0xa3,
+			sequence(sequence(derOid("2.5.29.17"), der(0x04, subjectAltName))),
+		),
+	);
+	const signature = crypto.sign("sha256", tbsCertificate, privateKey);
+	const cert = sequence(
+		tbsCertificate,
+		ecdsaWithSha256,
+		der(0x03, Buffer.from([0]), signature),
+	);
+	return {
+		key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+		cert: `-----BEGIN CERTIFICATE-----\n${cert
+			.toString("base64")
+			.replace(/.{64}/g, "$&\n")}\n-----END CERTIFICATE-----\n`,
+	};
+}
 
 const APP_ID = "org.nativescript.logmaps";
 
@@ -1262,6 +1339,155 @@ describe("log-source-map-service resolution", () => {
 				"/src/broken.ts",
 				"/src/gone.ts",
 			]);
+		});
+	});
+
+	describe("Vite dev server over https", () => {
+		// Neither 127.0.0.1, where requests go, nor any other name a device
+		// might use.
+		const serverCert = createSelfSignedCert(
+			"ns-log-maps-server",
+			["localhost"],
+			["10.0.2.2"],
+		);
+		const otherCert = createSelfSignedCert(
+			"ns-log-maps-other",
+			["localhost"],
+			["10.0.2.2"],
+		);
+		const MAIN_JS = `export function onTap(){console.log("tapped");throw new Error("boom")}\n`;
+		let server: https.Server;
+		let port: number;
+		let requests: string[];
+
+		const certFile = (cert: string) => {
+			const certPath = path.join(projectDir, "cert.pem");
+			writeFile(certPath, cert);
+			return certPath;
+		};
+		const frame = (host: string, stamp = 1) => {
+			const { line, column } = locate(MAIN_JS, "throw");
+			return `at onTap (https://${host}:${port}/src/main.ts?t=${stamp}:${line}:${column + 1})`;
+		};
+		const prepareAndRemap = async (line: string) => {
+			const options = { logLevel: "info", projectDir };
+			await service.prepareOriginalFileLocations("ios", line, options);
+			return service.replaceWithOriginalFileLocations("ios", line, options);
+		};
+		const traceOutput = () =>
+			testInjector.resolve<LoggerStub>("logger").traceOutput;
+
+		beforeAll(async () => {
+			const routes: IDictionary<string> = {
+				"/src/main.ts?t=1": `${MAIN_JS}//# sourceMappingURL=main.ts.map\n`,
+				"/src/main.ts?t=2": `${MAIN_JS}//# sourceMappingURL=main.ts.map\n`,
+				"/src/main.ts.map": createMap(
+					MAIN_JS,
+					[{ source: "main.ts", code: MAIN_TS }],
+					[
+						["export function onTap", "export function onTap", 0],
+						["throw", "throw", 0],
+					],
+				),
+			};
+			server = https.createServer(
+				{ key: serverCert.key, cert: serverCert.cert },
+				(req, res) => {
+					requests.push(req.url);
+					res.statusCode = routes[req.url] ? 200 : 404;
+					res.end(routes[req.url] ?? "not found");
+				},
+			);
+			await new Promise<void>((resolve) =>
+				server.listen(0, "127.0.0.1", () => resolve()),
+			);
+			port = (server.address() as AddressInfo).port;
+		});
+
+		afterAll(async () => {
+			await new Promise((resolve) => server.close(resolve));
+		});
+
+		beforeEach(() => {
+			requests = [];
+		});
+
+		it("maps a frame once the server's certificate verifies under the device's host", async () => {
+			service.setDevServer(port, {
+				https: true,
+				root: projectDir,
+				certPath: certFile(serverCert.cert),
+			});
+			for (const [stamp, host] of ["localhost", "10.0.2.2"].entries()) {
+				assert.equal(
+					await prepareAndRemap(frame(host, stamp + 1)),
+					`at onTap (${originalLocation("src/main.ts", MAIN_TS, "throw")})\n`,
+					host,
+				);
+			}
+			assert.deepEqual(requests, [
+				"/src/main.ts?t=1",
+				"/src/main.ts.map",
+				"/src/main.ts?t=2",
+				"/src/main.ts.map",
+			]);
+		});
+
+		it("fetches nothing without a certificate to verify the server with", async () => {
+			for (const certPath of [
+				undefined,
+				path.join(projectDir, "missing.pem"),
+			]) {
+				service.setDevServer(port, { https: true, root: projectDir, certPath });
+				const line = frame("localhost");
+				assert.isNull(
+					service.prepareOriginalFileLocations("ios", line, {
+						logLevel: "info",
+						projectDir,
+					}),
+				);
+				assert.equal(
+					service.replaceWithOriginalFileLocations("ios", line, {
+						logLevel: "info",
+						projectDir,
+					}),
+					`${line}\n`,
+				);
+			}
+			assert.deepEqual(requests, []);
+			assert.lengthOf(traceOutput().match(/dev server on port/g), 2);
+		});
+
+		it("leaves the frame unmapped when the certificate does not verify", async () => {
+			service.setDevServer(port, {
+				https: true,
+				root: projectDir,
+				certPath: certFile(otherCert.cert),
+			});
+			const line = frame("localhost");
+			assert.equal(await prepareAndRemap(line), `${line}\n`);
+			assert.match(
+				traceOutput(),
+				/^Unable to load the source map.*self[- ]signed certificate/m,
+			);
+			assert.deepEqual(requests, []);
+		});
+
+		it("leaves the frame unmapped when the device's host is not in the certificate", async () => {
+			service.setDevServer(port, {
+				https: true,
+				root: projectDir,
+				certPath: certFile(serverCert.cert),
+			});
+			for (const [stamp, host] of ["127.0.0.1", "app.localhost"].entries()) {
+				const line = frame(host, stamp + 1);
+				assert.equal(await prepareAndRemap(line), `${line}\n`, host);
+			}
+			assert.lengthOf(
+				traceOutput().match(/^Unable to load the source map.*altnames.*$/gm),
+				2,
+			);
+			assert.deepEqual(requests, []);
 		});
 	});
 });

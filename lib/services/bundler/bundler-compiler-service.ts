@@ -35,7 +35,10 @@ import {
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
 import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
-import { isDevServerHttps } from "./dev-server-origin-service";
+import {
+	getDevServerCertPath,
+	isDevServerHttps,
+} from "./dev-server-origin-service";
 import { getViteDistRelativeDir } from "./vite-dist-dir";
 import { injector } from "../../common/yok";
 import { inject } from "../../common/di";
@@ -1257,9 +1260,13 @@ export class BundlerCompilerService
 			options,
 		);
 		this.viteServeProcesses[key] = childProcess;
+		const https = isDevServerHttps(process.env);
 		this.logSourceMapService?.setDevServer(port, {
-			https: isDevServerHttps(process.env),
+			https,
 			root: projectData.projectDir,
+			...(https && {
+				certPath: getDevServerCertPath(process.env, projectData.projectDir),
+			}),
 		});
 		hooks.onSpawn?.(childProcess);
 
