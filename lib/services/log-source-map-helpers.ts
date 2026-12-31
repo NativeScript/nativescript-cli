@@ -158,9 +158,9 @@ export class WeightedLru<K, V> {
 		}
 	}
 
-	public deleteWhere(predicate: (key: K) => boolean): void {
-		for (const key of [...this.entries.keys()]) {
-			if (predicate(key)) {
+	public deleteWhere(predicate: (key: K, value: V) => boolean): void {
+		for (const [key, entry] of [...this.entries]) {
+			if (predicate(key, entry.value)) {
 				this.delete(key);
 			}
 		}

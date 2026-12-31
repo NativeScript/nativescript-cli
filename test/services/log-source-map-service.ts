@@ -620,6 +620,131 @@ describe("log-source-map-service resolution", () => {
 			assert.equal(remap("ios", frame), `at onTap (${inUtil("return")})\n`);
 		});
 
+		const stagingMap = () =>
+			createMap(
+				BUNDLE_JS,
+				[
+					{ source: "../../../src/util.ts", code: UTIL_TS },
+					{ source: "../../../src/main.ts", code: MAIN_TS },
+				],
+				BUNDLE_TOKENS,
+			);
+		const androidChunkFrame = `JS: at onTap (file:///data/data/${APP_ID}/files/app/assets/chunk.mjs:${v8Location("new")})`;
+
+		it("falls back to the Vite staging copy once the platform copy is gone", () => {
+			const platformCopy = appFile("android", "assets/chunk.mjs");
+			writeFile(
+				platformCopy,
+				`${BUNDLE_JS}//# sourceMappingURL=chunk.mjs.map\n`,
+			);
+			writeFile(
+				`${platformCopy}.map`,
+				createMap(BUNDLE_JS, webpackSources, BUNDLE_TOKENS),
+			);
+			const stagingCopy = viteFile("android", "assets/chunk.mjs");
+			writeFile(
+				stagingCopy,
+				`${BUNDLE_JS}//# sourceMappingURL=chunk.mjs.map\n`,
+			);
+			writeFile(`${stagingCopy}.map`, stagingMap());
+			assert.equal(
+				remap("android", androidChunkFrame),
+				`JS: at onTap (${inMain("new")})\n`,
+			);
+
+			fs.rmSync(platformCopy);
+			fs.rmSync(`${platformCopy}.map`);
+
+			assert.equal(
+				remap("android", androidChunkFrame),
+				`JS: at onTap (${inMain("new")})\n`,
+			);
+		});
+
+		it("switches to a transferred platform copy from the staging copy it used before", async () => {
+			const stagingCopy = viteFile("android", "assets/chunk.mjs");
+			writeFile(
+				stagingCopy,
+				`${BUNDLE_JS}//# sourceMappingURL=chunk.mjs.map\n`,
+			);
+			writeFile(`${stagingCopy}.map`, stagingMap());
+			assert.equal(
+				remap("android", androidChunkFrame),
+				`JS: at onTap (${inMain("new")})\n`,
+			);
+
+			const platformCopy = appFile("android", "assets/chunk.mjs");
+			writeFile(
+				platformCopy,
+				`${BUNDLE_JS}//# sourceMappingURL=chunk.mjs.map\n`,
+			);
+			writeFile(
+				`${platformCopy}.map`,
+				createMap(
+					BUNDLE_JS,
+					[
+						{ source: "webpack://logmaps/./src/util.ts", code: UTIL_TS },
+						{ source: "webpack://logmaps/./src/other.ts", code: MAIN_TS },
+					],
+					BUNDLE_TOKENS,
+				),
+			);
+			await service.setSourceMapConsumerForFile(platformCopy);
+
+			assert.equal(
+				remap("android", androidChunkFrame),
+				`JS: at onTap (${originalLocation("src/other.ts", MAIN_TS, "new")})\n`,
+			);
+		});
+
+		describe("a map linked from another directory", () => {
+			const chunk = () => appFile("ios", "js/chunk.js");
+			const linkedMap = () => appFile("ios", "maps/chunk.js.map");
+			const frame = `at onTap (file:///app/js/chunk.js:${v8Location("new")})`;
+			const mapWithMainAs = (mainSource: string) =>
+				createMap(
+					BUNDLE_JS,
+					[
+						{ source: "webpack://logmaps/./src/util.ts", code: UTIL_TS },
+						{ source: `webpack://logmaps/./${mainSource}`, code: MAIN_TS },
+					],
+					BUNDLE_TOKENS,
+				);
+
+			beforeEach(() => {
+				writeFile(
+					chunk(),
+					`${BUNDLE_JS}//# sourceMappingURL=../maps/chunk.js.map\n`,
+				);
+				writeFile(linkedMap(), mapWithMainAs("src/main.ts"));
+				assert.equal(remap("ios", frame), `at onTap (${inMain("new")})\n`);
+			});
+
+			it("is reread when only the map changed", () => {
+				writeFile(linkedMap(), mapWithMainAs("src/other.ts"));
+
+				assert.equal(
+					remap("ios", frame),
+					`at onTap (${originalLocation("src/other.ts", MAIN_TS, "new")})\n`,
+				);
+			});
+
+			it("is reread when the map is invalidated", async () => {
+				const pinned = new Date(1700000000000);
+				fs.utimesSync(linkedMap(), pinned, pinned);
+				assert.equal(remap("ios", frame), `at onTap (${inMain("new")})\n`);
+
+				writeFile(linkedMap(), mapWithMainAs("src/mian.ts"));
+				fs.utimesSync(linkedMap(), pinned, pinned);
+				await service.setSourceMapConsumerForFile(linkedMap());
+
+				assert.equal(
+					remap("ios", frame),
+					`at onTap (${originalLocation("src/mian.ts", MAIN_TS, "new")})\n`,
+				);
+			});
+		});
+
 		it("shows a source on a dev server on its scheme's default port relative to the project", () => {
 			writeFile(
 				appFile("ios", "bundle.js"),

@@ -30,8 +30,11 @@ import {
 } from "./log-source-map-helpers";
 
 interface ILocalMapEntry {
-	mtimeMs: number;
-	size: number;
+	stamp: string;
+	/** The separate file the map is, or would be, read from. */
+	mapPath: string | null;
+	/** Null when `mapPath` was missing. */
+	mapStamp: string | null;
 	map: TraceMap | null;
 }
 
@@ -115,12 +118,14 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	}
 
 	public async setSourceMapConsumerForFile(filePath: string): Promise<void> {
-		this.localMaps.delete(path.resolve(filePath));
-		for (const [url, entry] of this.deviceFiles) {
-			if (!entry.localPath) {
-				this.deviceFiles.delete(url);
-			}
-		}
+		const resolved = path.resolve(filePath);
+		this.localMaps.deleteWhere(
+			(localPath, entry) =>
+				localPath === resolved || entry.mapPath === resolved,
+		);
+		// A transferred file can appear in a root searched before the one a
+		// device URL resolved to.
+		this.deviceFiles.clear();
 	}
 
 	public setDevServer(
@@ -294,8 +299,9 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 		const cached = this.deviceFiles.get(key);
 		if (
 			cached &&
-			(cached.localPath ||
-				Date.now() - cached.checkedAt < MISSING_FILE_RECHECK_MS)
+			(cached.localPath
+				? isFile(cached.localPath)
+				: Date.now() - cached.checkedAt < MISSING_FILE_RECHECK_MS)
 		) {
 			return cached.localPath;
 		}
@@ -331,23 +337,50 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 	}
 
 	private getLocalMap(localPath: string): TraceMap | null {
-		const stats = fs.statSync(localPath);
+		const stamp = getFileStamp(localPath);
+		if (!stamp) {
+			return null;
+		}
 		const cached = this.localMaps.get(localPath);
 		if (
 			cached &&
-			cached.mtimeMs === stats.mtimeMs &&
-			cached.size === stats.size
+			cached.stamp === stamp &&
+			(!cached.mapPath || getFileStamp(cached.mapPath) === cached.mapStamp)
 		) {
 			return cached.map;
 		}
 
-		let map: TraceMap = null;
+		const entry: ILocalMapEntry = {
+			stamp,
+			mapPath: null,
+			mapStamp: null,
+			map: null,
+		};
 		let weight = 1;
 		try {
-			const loaded = this.readLocalMap(localPath);
-			if (loaded) {
-				map = createTraceMap(loaded.text, loaded.mapUrl);
-				weight = loaded.text.length;
+			const code = fs.readFileSync(localPath, "utf8");
+			const directive = getSourceMappingUrl(code);
+			let text: string = null;
+			let mapUrl: string;
+			if (directive?.startsWith("data:")) {
+				text = decodeDataUrl(directive);
+				mapUrl = pathToFileURL(localPath).href;
+			} else {
+				mapUrl = directive
+					? new URL(directive, pathToFileURL(localPath)).href
+					: pathToFileURL(`${localPath}.map`).href;
+				if (mapUrl.startsWith("file:")) {
+					entry.mapPath = fileURLToPath(mapUrl);
+					// Stamped before the read, so a write in between is seen next time.
+					entry.mapStamp = getFileStamp(entry.mapPath);
+					if (entry.mapStamp) {
+						text = fs.readFileSync(entry.mapPath, "utf8");
+					}
+				}
+			}
+			if (text !== null) {
+				entry.map = createTraceMap(text, mapUrl);
+				weight = text.length;
 			}
 		} catch (err) {
 			this.$logger.trace(
@@ -355,41 +388,8 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			);
 		}
 
-		this.localMaps.set(
-			localPath,
-			{ mtimeMs: stats.mtimeMs, size: stats.size, map },
-			weight,
-		);
-		return map;
-	}
-
-	private readLocalMap(
-		localPath: string,
-	): { text: string; mapUrl: string } | null {
-		const code = fs.readFileSync(localPath, "utf8");
-		const directive = getSourceMappingUrl(code);
-		if (!directive) {
-			const sibling = `${localPath}.map`;
-			return isFile(sibling)
-				? {
-						text: fs.readFileSync(sibling, "utf8"),
-						mapUrl: pathToFileURL(sibling).href,
-					}
-				: null;
-		}
-
-		if (directive.startsWith("data:")) {
-			return {
-				text: decodeDataUrl(directive),
-				mapUrl: pathToFileURL(localPath).href,
-			};
-		}
-
-		const mapUrl = new URL(directive, pathToFileURL(localPath)).href;
-		if (!mapUrl.startsWith("file:")) {
-			return null;
-		}
-		return { text: fs.readFileSync(fileURLToPath(mapUrl), "utf8"), mapUrl };
+		this.localMaps.set(localPath, entry, weight);
+		return entry.map;
 	}
 
 	private loadRemoteMap(url: string): Promise<void> {
@@ -689,6 +689,16 @@ function isFile(filePath: string): boolean {
 		return fs.statSync(filePath).isFile();
 	} catch (err) {
 		return false;
+	}
+}
+
+/** What tells one version of a file from another, or null without a file. */
+function getFileStamp(filePath: string): string | null {
+	try {
+		const stats = fs.statSync(filePath);
+		return stats.isFile() ? `${stats.mtimeMs}:${stats.size}` : null;
+	} catch (err) {
+		return null;
 	}
 }
 
