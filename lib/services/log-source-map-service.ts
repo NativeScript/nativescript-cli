@@ -24,6 +24,7 @@ import {
 	decodeDataUrl,
 	findFrameLocations,
 	getSourceMappingUrl,
+	getUrlPort,
 	ILogFrameLocation,
 	WeightedLru,
 } from "./log-source-map-helpers";
@@ -475,9 +476,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			return null;
 		}
 
-		const port = Number(
-			parsed.port || (parsed.protocol === "https:" ? 443 : 80),
-		);
+		const port = getUrlPort(parsed);
 		const server = this.devServers.get(port);
 		if (!server || !this.isThisMachine(parsed.hostname)) {
 			return null;
@@ -576,7 +575,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			const urlPath = decodeURIComponent(url.pathname);
 			absolutePath = urlPath.startsWith("/@fs/")
 				? urlPath.slice("/@fs".length)
-				: path.join(this.devServers.get(Number(url.port)).root, urlPath);
+				: path.join(this.devServers.get(getUrlPort(url)).root, urlPath);
 		} else if (path.isAbsolute(source)) {
 			absolutePath = source;
 		} else {
@@ -692,7 +691,7 @@ function isFile(filePath: string): boolean {
 
 function getPort(url: string): number {
 	try {
-		return Number(new URL(url).port);
+		return getUrlPort(new URL(url));
 	} catch (err) {
 		return NaN;
 	}

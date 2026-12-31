@@ -3,6 +3,7 @@ import {
 	decodeDataUrl,
 	findFrameLocations,
 	getSourceMappingUrl,
+	getUrlPort,
 	WeightedLru,
 } from "../../lib/services/log-source-map-helpers";
 
@@ -87,6 +88,16 @@ describe("log-source-map-helpers", () => {
 			]) {
 				assert.deepEqual(findFrameLocations(line), [], line);
 			}
+		});
+	});
+
+	describe("getUrlPort", () => {
+		it("reads an explicit port and defaults to the scheme's", () => {
+			assert.equal(getUrlPort(new URL("http://127.0.0.1:5173/a.js")), 5173);
+			assert.equal(getUrlPort(new URL("http://127.0.0.1:80/a.js")), 80);
+			assert.equal(getUrlPort(new URL("https://127.0.0.1:443/a.js")), 443);
+			assert.equal(getUrlPort(new URL("https://127.0.0.1:80/a.js")), 80);
+			assert.equal(getUrlPort(new URL("http://127.0.0.1:443/a.js")), 443);
 		});
 	});
 

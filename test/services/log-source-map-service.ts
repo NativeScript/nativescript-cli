@@ -619,6 +619,30 @@ describe("log-source-map-service resolution", () => {
 
 			assert.equal(remap("ios", frame), `at onTap (${inUtil("return")})\n`);
 		});
+
+		it("shows a source on a dev server on its scheme's default port relative to the project", () => {
+			writeFile(
+				appFile("ios", "bundle.js"),
+				`${BUNDLE_JS}//# sourceMappingURL=bundle.js.map\n`,
+			);
+			writeFile(
+				appFile("ios", "bundle.js.map"),
+				createMap(
+					BUNDLE_JS,
+					[
+						{ source: "http://localhost/src/util.ts", code: UTIL_TS },
+						{ source: "http://localhost/src/main.ts", code: MAIN_TS },
+					],
+					BUNDLE_TOKENS,
+				),
+			);
+			service.setDevServer(80, { https: false, root: projectDir });
+
+			assert.equal(
+				remap("ios", `at onTap (file:///app/bundle.js:${v8Location("new")})`),
+				`at onTap (${inMain("new")})\n`,
+			);
+		});
 	});
 
 	describe("frame formats", () => {

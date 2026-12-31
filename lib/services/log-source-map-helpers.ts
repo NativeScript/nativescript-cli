@@ -56,6 +56,13 @@ export function findFrameLocations(line: string): ILogFrameLocation[] {
 	return result;
 }
 
+/**
+ * The port a URL connects to, its scheme's default included.
+ */
+export function getUrlPort(url: URL): number {
+	return Number(url.port || (url.protocol === "https:" ? 443 : 80));
+}
+
 const SOURCE_MAPPING_URL = "sourceMappingURL=";
 
 /**
