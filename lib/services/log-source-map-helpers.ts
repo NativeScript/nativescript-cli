@@ -1,3 +1,5 @@
+import * as path from "path";
+
 /**
  * A generated-code location found in a device log line.
  */
@@ -61,6 +63,23 @@ export function findFrameLocations(line: string): ILogFrameLocation[] {
  */
 export function getUrlPort(url: URL): number {
 	return Number(url.port || (url.protocol === "https:" ? 443 : 80));
+}
+
+/**
+ * The file a Vite dev server serves as `/@fs/<path>`, from that URL path,
+ * decoded.
+ */
+export function getViteFsFilePath(
+	urlPath: string,
+	pathApi: path.PlatformPath = path,
+): string {
+	const filePath = urlPath.slice("/@fs".length);
+	if (pathApi.sep !== "\\") {
+		return filePath;
+	}
+	return pathApi.normalize(
+		/^\/[A-Za-z]:/.test(filePath) ? filePath.slice(1) : filePath,
+	);
 }
 
 const SOURCE_MAPPING_URL = "sourceMappingURL=";

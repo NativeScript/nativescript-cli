@@ -25,6 +25,7 @@ import {
 	findFrameLocations,
 	getSourceMappingUrl,
 	getUrlPort,
+	getViteFsFilePath,
 	ILogFrameLocation,
 	WeightedLru,
 } from "./log-source-map-helpers";
@@ -577,7 +578,7 @@ export class LogSourceMapService implements Mobile.ILogSourceMapService {
 			const url = new URL(devServerUrl);
 			const urlPath = decodeURIComponent(url.pathname);
 			absolutePath = urlPath.startsWith("/@fs/")
-				? urlPath.slice("/@fs".length)
+				? getViteFsFilePath(urlPath)
 				: path.join(this.devServers.get(getUrlPort(url)).root, urlPath);
 		} else if (path.isAbsolute(source)) {
 			absolutePath = source;

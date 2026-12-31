@@ -1,9 +1,11 @@
 import { assert } from "chai";
+import * as path from "path";
 import {
 	decodeDataUrl,
 	findFrameLocations,
 	getSourceMappingUrl,
 	getUrlPort,
+	getViteFsFilePath,
 	WeightedLru,
 } from "../../lib/services/log-source-map-helpers";
 
@@ -98,6 +100,26 @@ describe("log-source-map-helpers", () => {
 			assert.equal(getUrlPort(new URL("https://127.0.0.1:443/a.js")), 443);
 			assert.equal(getUrlPort(new URL("https://127.0.0.1:80/a.js")), 80);
 			assert.equal(getUrlPort(new URL("http://127.0.0.1:443/a.js")), 443);
+		});
+	});
+
+	describe("getViteFsFilePath", () => {
+		it("makes a Windows path of a drive-letter path", () => {
+			assert.equal(
+				getViteFsFilePath("/@fs/C:/work/linked/src/main.ts", path.win32),
+				"C:\\work\\linked\\src\\main.ts",
+			);
+		});
+
+		it("keeps a POSIX path as it is", () => {
+			assert.equal(
+				getViteFsFilePath("/@fs/work/linked/src/main.ts", path.posix),
+				"/work/linked/src/main.ts",
+			);
+			assert.equal(
+				getViteFsFilePath("/@fs/C:/work/main.ts", path.posix),
+				"/C:/work/main.ts",
+			);
 		});
 	});
 
