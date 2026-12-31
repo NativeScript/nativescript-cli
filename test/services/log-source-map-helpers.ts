@@ -50,6 +50,16 @@ describe("log-source-map-helpers", () => {
 			assert.equal(frame.column, 3);
 		});
 
+		it("reads an IPv6 host with all-digit groups", () => {
+			const line = "at x (https://[fd12:3456:7890::1]:5173/src/a.ts:3:4)";
+			const frames = findFrameLocations(line);
+			assert.lengthOf(frames, 1);
+			assert.equal(frames[0].url, "https://[fd12:3456:7890::1]:5173/src/a.ts");
+			assert.equal(frames[0].line, 3);
+			assert.equal(frames[0].column, 3);
+			assert.equal(line.slice(frames[0].end), ")");
+		});
+
 		it("reads the `line: N, column: M` form, quoted either way", () => {
 			for (const line of [
 				"file:'file:///data/data/id/files/app/bundle.js', line: 10, column: 7",

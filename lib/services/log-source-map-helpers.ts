@@ -15,9 +15,10 @@ export interface ILogFrameLocation {
 
 // `<url>:<line>:<column>`, or the `<url>', line: <n>, column: <m>` form of old
 // Android runtimes. The URL stops at whitespace, parentheses and quotes, which
-// is what separates it from the text around it in every runtime's format.
+// is what separates it from the text around it in every runtime's format. A
+// bracketed IPv6 host is taken whole, as its groups can read as `:<n>:<m>`.
 const LOCATION_RE =
-	/((?:file|https?):\/\/[^\s()'"<>]+?)(?::(\d+):(\d+)(?!\d)|(['"]?), line: (\d+), column: (\d+))/g;
+	/((?:file|https?):\/\/(?:\[[^\]\s]*\])?[^\s()'"<>]+?)(?::(\d+):(\d+)(?!\d)|(['"]?), line: (\d+), column: (\d+))/g;
 
 // `File: (<url>:<line>:<column>)` carries `v8::Message::GetStartColumn()`,
 // which is 0-based; every other location carries a 1-based
