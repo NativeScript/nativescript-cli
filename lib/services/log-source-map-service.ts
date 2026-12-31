@@ -789,14 +789,16 @@ function createTraceMap(text: string, mapUrl: string): TraceMap {
  */
 function getTlsOptions(ca: Buffer, hostname: string): https.RequestOptions {
 	const host = hostname.replace(/^\[|\]$/g, "");
+	// A CA-issued certificate verifies on its own, without its CA.
+	const trust = { ca, allowPartialTrustChain: true };
 	// SNI cannot carry an IP address, and Node warns when `servername` is one.
 	return net.isIP(host)
 		? {
-				ca,
+				...trust,
 				checkServerIdentity: (_name, cert) =>
 					tls.checkServerIdentity(host, cert),
 			}
-		: { ca, servername: host };
+		: { ...trust, servername: host };
 }
 
 function fetchText(

@@ -420,41 +420,76 @@ function derUtcTime(time: number): Buffer {
 	return der(0x17, Buffer.from(`${digits.slice(2, 14)}Z`));
 }
 
-/** A self-signed P-256 certificate for `dnsNames` and IPv4 `ipAddresses`. */
-function createSelfSignedCert(
+interface ITestCert {
+	key: string;
+	cert: string;
+	name: Buffer;
+	privateKey: crypto.KeyObject;
+}
+
+/**
+ * A P-256 certificate for `dnsNames` and IPv4 `ipAddresses`, signed by
+ * `issuer`, or self-signed without one.
+ */
+function createCert(
 	commonName: string,
-	dnsNames: string[],
-	ipAddresses: string[],
-): { key: string; cert: string } {
+	options: {
+		dnsNames?: string[];
+		ipAddresses?: string[];
+		issuer?: ITestCert;
+		isCa?: boolean;
+	},
+): ITestCert {
 	const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", {
 		namedCurve: "P-256",
 	});
 	const sequence = (...parts: Buffer[]) => der(0x30, ...parts);
+	const extension = (oid: string, value: Buffer, critical = false) =>
+		sequence(
+			derOid(oid),
+			...(critical ? [der(0x01, Buffer.from([0xff]))] : []),
+			der(0x04, value),
+		);
 	const ecdsaWithSha256 = sequence(derOid("1.2.840.10045.4.3.2"));
 	const name = sequence(
 		der(0x31, sequence(derOid("2.5.4.3"), der(0x0c, Buffer.from(commonName)))),
 	);
-	const subjectAltName = sequence(
-		...dnsNames.map((dnsName) => der(0x82, Buffer.from(dnsName))),
-		...ipAddresses.map((ip) =>
-			der(0x87, Buffer.from(ip.split(".").map(Number))),
-		),
-	);
+	const extensions: Buffer[] = [];
+	if (options.isCa) {
+		extensions.push(
+			extension("2.5.29.19", sequence(der(0x01, Buffer.from([0xff]))), true),
+		);
+	}
+	const { dnsNames = [], ipAddresses = [] } = options;
+	if (dnsNames.length || ipAddresses.length) {
+		extensions.push(
+			extension(
+				"2.5.29.17",
+				sequence(
+					...dnsNames.map((dnsName) => der(0x82, Buffer.from(dnsName))),
+					...ipAddresses.map((ip) =>
+						der(0x87, Buffer.from(ip.split(".").map(Number))),
+					),
+				),
+			),
+		);
+	}
 	const now = Date.now();
 	const tbsCertificate = sequence(
 		der(0xa0, der(0x02, Buffer.from([2]))),
 		der(0x02, Buffer.concat([Buffer.from([1]), crypto.randomBytes(8)])),
 		ecdsaWithSha256,
-		name,
+		options.issuer?.name ?? name,
 		sequence(derUtcTime(now - 3600000), derUtcTime(now + 86400000)),
 		name,
 		publicKey.export({ type: "spki", format: "der" }),
-		der(
-			0xa3,
-			sequence(sequence(derOid("2.5.29.17"), der(0x04, subjectAltName))),
-		),
+		der(0xa3, sequence(...extensions)),
 	);
-	const signature = crypto.sign("sha256", tbsCertificate, privateKey);
+	const signature = crypto.sign(
+		"sha256",
+		tbsCertificate,
+		options.issuer?.privateKey ?? privateKey,
+	);
 	const cert = sequence(
 		tbsCertificate,
 		ecdsaWithSha256,
@@ -465,6 +500,8 @@ function createSelfSignedCert(
 		cert: `-----BEGIN CERTIFICATE-----\n${cert
 			.toString("base64")
 			.replace(/.{64}/g, "$&\n")}\n-----END CERTIFICATE-----\n`,
+		name,
+		privateKey,
 	};
 }
 
@@ -1345,16 +1382,14 @@ describe("log-source-map-service resolution", () => {
 	describe("Vite dev server over https", () => {
 		// Neither 127.0.0.1, where requests go, nor any other name a device
 		// might use.
-		const serverCert = createSelfSignedCert(
-			"ns-log-maps-server",
-			["localhost"],
-			["10.0.2.2"],
-		);
-		const otherCert = createSelfSignedCert(
-			"ns-log-maps-other",
-			["localhost"],
-			["10.0.2.2"],
-		);
+		const serverCert = createCert("ns-log-maps-server", {
+			dnsNames: ["localhost"],
+			ipAddresses: ["10.0.2.2"],
+		});
+		const otherCert = createCert("ns-log-maps-other", {
+			dnsNames: ["localhost"],
+			ipAddresses: ["10.0.2.2"],
+		});
 		const MAIN_JS = `export function onTap(){console.log("tapped");throw new Error("boom")}\n`;
 		let server: https.Server;
 		let port: number;
@@ -1488,6 +1523,58 @@ describe("log-source-map-service resolution", () => {
 				2,
 			);
 			assert.deepEqual(requests, []);
+		});
+
+		describe("with a certificate issued by a CA", () => {
+			const issuer = createCert("ns-log-maps-ca", { isCa: true });
+			const otherIssuer = createCert("ns-log-maps-other-ca", { isCa: true });
+			const leaf = createCert("ns-log-maps-leaf", {
+				dnsNames: ["localhost"],
+				issuer,
+			});
+			const otherLeaf = createCert("ns-log-maps-leaf", {
+				dnsNames: ["localhost"],
+				issuer: otherIssuer,
+			});
+
+			beforeAll(() => {
+				server.setSecureContext({ key: leaf.key, cert: leaf.cert });
+			});
+
+			afterAll(() => {
+				server.setSecureContext({
+					key: serverCert.key,
+					cert: serverCert.cert,
+				});
+			});
+
+			it("maps a frame with only the server's own certificate to verify it", async () => {
+				service.setDevServer(port, {
+					https: true,
+					root: projectDir,
+					certPath: certFile(leaf.cert),
+				});
+				assert.equal(
+					await prepareAndRemap(frame("localhost")),
+					`at onTap (${originalLocation("src/main.ts", MAIN_TS, "throw")})\n`,
+				);
+				assert.deepEqual(requests, ["/src/main.ts?t=1", "/src/main.ts.map"]);
+			});
+
+			it("leaves the frame unmapped with a certificate another CA issued", async () => {
+				service.setDevServer(port, {
+					https: true,
+					root: projectDir,
+					certPath: certFile(otherLeaf.cert),
+				});
+				const line = frame("localhost");
+				assert.equal(await prepareAndRemap(line), `${line}\n`);
+				assert.match(
+					traceOutput(),
+					/^Unable to load the source map.*unable to get local issuer certificate/m,
+				);
+				assert.deepEqual(requests, []);
+			});
 		});
 	});
 });
