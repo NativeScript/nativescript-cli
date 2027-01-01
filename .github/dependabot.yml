@@ -4,33 +4,22 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
 
+  # Security updates only: routine version bumps are done by hand. The limit
+  # does not apply to security updates.
   - package-ecosystem: npm
-    directory: /
+    directories:
+      - /
+      - /packages/doctor
+      - /packages/nativescript-envinfo
     schedule:
       interval: monthly
-      time: "23:00"
-    open-pull-requests-limit: 10
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /packages/doctor
-    schedule:
-      interval: monthly
-      time: "23:00"
-    open-pull-requests-limit: 10
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /packages/nativescript-envinfo
-    schedule:
-      interval: monthly
-      time: "23:00"
-    open-pull-requests-limit: 10
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
+      time: '23:00'
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ['*']
