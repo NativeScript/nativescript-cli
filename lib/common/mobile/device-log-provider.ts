@@ -60,17 +60,27 @@ export class DeviceLogProvider extends DeviceLogProviderBase {
 		platform: string,
 		deviceIdentifier: string,
 	): void {
-		data = this.$logSourceMapService.replaceWithOriginalFileLocations(
+		this.remapAndEmit(
 			platform,
 			data,
 			this.getDeviceLogOptionsForDevice(deviceIdentifier),
+			deviceIdentifier,
+			(remapped) => {
+				if (remapped) {
+					this.$timelineProfilerService.processLogData(
+						remapped,
+						deviceIdentifier,
+					);
+					this.logDataCore(remapped, deviceIdentifier);
+					this.emit(
+						DEVICE_LOG_EVENT_NAME,
+						lineText,
+						deviceIdentifier,
+						platform,
+					);
+				}
+			},
 		);
-
-		if (data) {
-			this.$timelineProfilerService.processLogData(data, deviceIdentifier);
-			this.logDataCore(data, deviceIdentifier);
-			this.emit(DEVICE_LOG_EVENT_NAME, lineText, deviceIdentifier, platform);
-		}
 	}
 
 	public setLogLevel(logLevel: string, deviceIdentifier?: string): void {

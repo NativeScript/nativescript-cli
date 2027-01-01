@@ -11,7 +11,6 @@ import {
 	BUNDLER_APP_RESTART_REQUESTED,
 	PackageManagers,
 	CONFIG_FILE_NAME_DISPLAY,
-	VITE_DIST_FOLDER_NAME,
 } from "../../constants";
 import {
 	IPackageManager,
@@ -36,6 +35,11 @@ import {
 import { ICleanupService } from "../../definitions/cleanup-service";
 import { ViteHmrPortService } from "../../contracts/vite-hmr-port-service";
 import { DevServerOriginService } from "../../contracts/internal/dev-server-origin-service";
+import {
+	getDevServerCertPath,
+	isDevServerHttps,
+} from "./dev-server-origin-service";
+import { getViteDistRelativeDir } from "./vite-dist-dir";
 import { injector } from "../../common/yok";
 import { inject } from "../../common/di";
 import {
@@ -159,6 +163,10 @@ export class BundlerCompilerService
 	implements IBundlerCompilerService
 {
 	private devServerOriginService = inject(DevServerOriginService);
+	private logSourceMapService = inject<Mobile.ILogSourceMapService>(
+		"logSourceMapService",
+		{ optional: true },
+	);
 	private bundlerProcesses: IDictionary<child_process.ChildProcess> = {};
 	// Vite-only: the long-lived `vite serve` dev server the device fetches
 	// modules and HMR updates from. Keyed by platform, managed by this CLI
@@ -192,17 +200,8 @@ export class BundlerCompilerService
 		super();
 	}
 
-	/**
-	 * Project-relative directory Vite stages its output in before the CLI
-	 * copies it into the platform app. Each platform gets its own directory
-	 * so concurrent iOS and Android sessions (separate terminals or one
-	 * `ns run`) never overwrite each other's bundle or vendor manifest.
-	 * `NS_VITE_DIST_DIR` overrides it verbatim.
-	 */
 	private getViteDistRelativeDir(platform: string): string {
-		return (
-			process.env.NS_VITE_DIST_DIR || `${VITE_DIST_FOLDER_NAME}/${platform}`
-		);
+		return getViteDistRelativeDir(platform);
 	}
 
 	private getViteDistOutputPath(projectDir: string, platform: string): string {
@@ -1261,6 +1260,14 @@ export class BundlerCompilerService
 			options,
 		);
 		this.viteServeProcesses[key] = childProcess;
+		const https = isDevServerHttps(process.env);
+		this.logSourceMapService?.setDevServer(port, {
+			https,
+			root: projectData.projectDir,
+			...(https && {
+				certPath: getDevServerCertPath(process.env, projectData.projectDir),
+			}),
+		});
 		hooks.onSpawn?.(childProcess);
 
 		childProcess.on("message", (message: unknown) => {
@@ -1277,6 +1284,7 @@ export class BundlerCompilerService
 			if (this.viteServeProcesses[key] === childProcess) {
 				delete this.viteServeProcesses[key];
 				this.cancelAppRestart(key);
+				this.logSourceMapService?.setDevServer(port, null);
 			}
 			if (code) {
 				this.$logger.warn(

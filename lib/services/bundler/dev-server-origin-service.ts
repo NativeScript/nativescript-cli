@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import * as net from "net";
 import * as os from "os";
+import * as path from "path";
 import { IDictionary } from "../../common/declarations";
 import { isTruthyEnvFlag } from "../../common/helpers";
 import { inject } from "../../common/di";
@@ -52,6 +53,18 @@ export function chooseDevServerOrigin(inputs: IDevServerOriginInputs): string {
 /** Mirrors how `@nativescript/vite` decides to serve https. */
 export function isDevServerHttps(env: NodeJS.ProcessEnv): boolean {
 	return env.NS_HTTPS === "1" || env.NS_HTTPS === "true";
+}
+
+/**
+ * The certificate file an https dev server reads from `NS_HTTPS_CERT`, which
+ * `@nativescript/vite` resolves against the dev server's working directory,
+ * the project; null when it is not set.
+ */
+export function getDevServerCertPath(
+	env: NodeJS.ProcessEnv,
+	projectDir: string,
+): string | null {
+	return env.NS_HTTPS_CERT ? path.resolve(projectDir, env.NS_HTTPS_CERT) : null;
 }
 
 function chooseDevServerHost(inputs: IDevServerOriginInputs): string {
