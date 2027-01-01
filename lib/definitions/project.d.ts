@@ -157,6 +157,11 @@ interface INsConfigIOS extends INsConfigPlaform {
 
 interface INSConfigVisionOS extends INsConfigIOS {}
 
+interface INsConfigTizen extends INsConfigPlaform {
+	/** A certificate profile of Tizen Studio. Default: the active one. */
+	certificateProfile?: string;
+}
+
 interface INsConfigLinux extends INsConfigPlaform {
 	/**
 	 * Release builds ship the app folder as one read-only archive, app.nsbundle (default true).
@@ -279,6 +284,7 @@ interface INsConfig {
 	windows?: INsConfigWindows;
 	linux?: INsConfigLinux;
 	harmonyos?: INsConfigPlaform;
+	tizen?: INsConfigTizen;
 	ignoredNativeDependencies?: string[];
 	hooks?: INsConfigHooks[];
 	projectName?: string;

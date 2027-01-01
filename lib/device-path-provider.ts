@@ -6,6 +6,10 @@ import { IErrors } from "./common/declarations";
 import { IPlatformsDataService } from "./definitions/platform";
 import { injector } from "./common/yok";
 import { HARMONYOS_FILES_DIR } from "./common/mobile/harmonyos/harmonyos-device-file-system";
+import {
+	TIZEN_APP_DIR,
+	TIZEN_FILES_DIR,
+} from "./common/mobile/tizen/tizen-device-file-system";
 import { isIOSMacDevice } from "./common/mobile/ios/mac/ios-mac-constants";
 import type { IOSMacDevice } from "./common/mobile/ios/mac/ios-mac-device";
 
@@ -63,6 +67,8 @@ export class DevicePathProvider implements IDevicePathProvider {
 			projectRoot = options.getDirname
 				? HARMONYOS_FILES_DIR
 				: `${HARMONYOS_FILES_DIR}/${APP_FOLDER_NAME}`;
+		} else if (this.$mobileHelper.isTizenPlatform(device.deviceInfo.platform)) {
+			projectRoot = options.getDirname ? TIZEN_FILES_DIR : TIZEN_APP_DIR;
 		} else if (
 			this.$mobileHelper.isWindowsPlatform(device.deviceInfo.platform) ||
 			this.$mobileHelper.isLinuxPlatform(device.deviceInfo.platform) ||

@@ -50,7 +50,14 @@ type RunCommandContext = CommandContext<typeof runCommandOptions>;
  * stay the source of truth for the platform spelling.
  */
 type RunPlatform =
-	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "Xbox" | "HarmonyOS";
+	| "iOS"
+	| "Android"
+	| "visionOS"
+	| "Windows"
+	| "Linux"
+	| "Xbox"
+	| "HarmonyOS"
+	| "Tizen";
 
 const runPlatformName = (
 	context: RunCommandContext,
@@ -443,4 +450,44 @@ export const harmonyOSRunCommand = defineCommand({
 		runRunCommand(context, runPlatformName(context, "HarmonyOS")),
 	shortcuts: (context: RunCommandContext) =>
 		runCommandShortcuts(context, runPlatformName(context, "HarmonyOS")),
+});
+
+export const tizenRunCommand = defineCommand({
+	name: "run|tizen",
+	description: "Runs your project on a connected Samsung TV.",
+	options: runCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	async canExecute(context: RunCommandContext): Promise<boolean> {
+		const $platformValidationService = inject<IPlatformValidationService>(
+			"platformValidationService",
+		);
+		const $projectData = inject(ProjectData);
+		const platform = runPlatformName(context, "Tizen");
+
+		await canExecuteRunCommand(context, platform);
+
+		if (
+			!$platformValidationService.isPlatformSupportedForOS(
+				platform,
+				$projectData,
+			)
+		) {
+			context.fail(
+				`Applications for platform ${platform} can not be built on this OS`,
+				{ help: false },
+			);
+		}
+
+		return $platformValidationService.validateOptions(
+			context.options.provision,
+			context.options.teamId,
+			$projectData,
+			platform.toLowerCase(),
+		);
+	},
+	run: (context: RunCommandContext) =>
+		runRunCommand(context, runPlatformName(context, "Tizen")),
+	shortcuts: (context: RunCommandContext) =>
+		runCommandShortcuts(context, runPlatformName(context, "Tizen")),
 });

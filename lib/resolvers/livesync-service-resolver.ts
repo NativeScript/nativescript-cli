@@ -22,6 +22,8 @@ export class LiveSyncServiceResolver implements ILiveSyncServiceResolver {
 			return this.$injector.resolve("xboxLiveSyncService");
 		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
 			return this.$injector.resolve("harmonyOSLiveSyncService");
+		} else if (this.$mobileHelper.isTizenPlatform(platform)) {
+			return this.$injector.resolve("tizenLiveSyncService");
 		}
 
 		this.$errors.fail(

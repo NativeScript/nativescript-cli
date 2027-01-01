@@ -664,6 +664,11 @@ export class ProjectDataService implements IProjectDataService {
 						constants.SCOPED_HARMONYOS_QUICKJS_RUNTIME_NAME,
 						constants.SCOPED_HARMONYOS_JSVM_RUNTIME_NAME,
 					].includes(d.name);
+				} else if (platform === constants.PlatformTypes.tizen) {
+					return [
+						constants.SCOPED_TIZEN_RUNTIME_NAME,
+						constants.SCOPED_TIZEN_QUICKJS_RUNTIME_NAME,
+					].includes(d.name);
 				}
 			});
 
@@ -745,6 +750,11 @@ export class ProjectDataService implements IProjectDataService {
 		} else if (platform === constants.PlatformTypes.harmonyos) {
 			return {
 				name: constants.SCOPED_HARMONYOS_RUNTIME_NAME,
+				version: null,
+			};
+		} else if (platform === constants.PlatformTypes.tizen) {
+			return {
+				name: constants.SCOPED_TIZEN_RUNTIME_NAME,
 				version: null,
 			};
 		}

@@ -5,7 +5,7 @@ import { IChildProcess, ISpawnResult } from "../common/declarations";
 
 /**
  * Native code of the app (`App_Resources/Linux`) or a plugin (`platforms/linux`), also
- * used for HarmonyOS:
+ * used for HarmonyOS and the prebuilt libraries of Tizen:
  *
  *   src/            C / C++ sources (and headers), compiled into lib<name>.so
  *   include/        public headers; when present only these are exposed to JS
@@ -30,10 +30,13 @@ export interface LinuxNativeUnit {
 }
 
 export interface LinuxNativeBuildOptions {
+	/** folder in lib/, empty when the libraries are in lib/ itself */
 	arch: string;
 	release: boolean;
 	/** output folder: gets lib/ and metadata/ */
 	stage: string;
+	/** instead of metadata/ in the output folder */
+	metadataDir?: string;
 	/** per unit build cache */
 	workDir: string;
 	/** folder with metadata-generator and lib/clang */
@@ -42,7 +45,7 @@ export interface LinuxNativeBuildOptions {
 	typingsDir: string;
 	/** `module:symbol` patterns excluded from the metadata */
 	blacklist?: string;
-	toolchain?: NativeToolchain;
+	toolchain?: Partial<NativeToolchain>;
 }
 
 export interface NativeToolchain {
@@ -416,7 +419,8 @@ export class LinuxNativeCodeBuilder {
 			fs.copyFileSync(path.join(work, library), path.join(stageLib, library));
 		}
 		if (fs.existsSync(path.join(work, metadata))) {
-			const stageMetadata = path.join(options.stage, "metadata");
+			const stageMetadata =
+				options.metadataDir ?? path.join(options.stage, "metadata");
 			fs.mkdirSync(stageMetadata, { recursive: true });
 			fs.copyFileSync(
 				path.join(work, metadata),

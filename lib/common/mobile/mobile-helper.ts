@@ -25,6 +25,7 @@ export class MobileHelper implements Mobile.IMobileHelper {
 			this.$devicePlatformsConstants.Linux,
 			this.$devicePlatformsConstants.Xbox,
 			this.$devicePlatformsConstants.HarmonyOS,
+			this.$devicePlatformsConstants.Tizen,
 		];
 	}
 
@@ -84,6 +85,14 @@ export class MobileHelper implements Mobile.IMobileHelper {
 		);
 	}
 
+	public isTizenPlatform(platform: string): boolean {
+		return !!(
+			platform &&
+			this.$devicePlatformsConstants.Tizen.toLowerCase() ===
+				platform.toLowerCase()
+		);
+	}
+
 	public isApplePlatform(platform: string): boolean {
 		return this.isiOSPlatform(platform) || this.isvisionOSPlatform(platform);
 	}
@@ -103,6 +112,8 @@ export class MobileHelper implements Mobile.IMobileHelper {
 			return "Xbox";
 		} else if (this.isHarmonyOSPlatform(platform)) {
 			return "HarmonyOS";
+		} else if (this.isTizenPlatform(platform)) {
+			return "Tizen";
 		}
 
 		return undefined;

@@ -35,7 +35,14 @@ import { ProjectData } from "../contracts/project-data";
  * stay the source of truth for the platform spelling.
  */
 type BuildPlatform =
-	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "Xbox" | "HarmonyOS";
+	| "iOS"
+	| "Android"
+	| "visionOS"
+	| "Windows"
+	| "Linux"
+	| "Xbox"
+	| "HarmonyOS"
+	| "Tizen";
 
 const buildCommandOptions = [
 	AndroidBundleOptions,
@@ -206,3 +213,5 @@ export const harmonyOSBuildCommand = defineBuildCommand(
 	"build|harmonyos",
 	"HarmonyOS",
 );
+
+export const tizenBuildCommand = defineBuildCommand("build|tizen", "Tizen");

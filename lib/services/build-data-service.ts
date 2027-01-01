@@ -20,7 +20,8 @@ export class BuildDataService implements IBuildDataService {
 		} else if (
 			this.$mobileHelper.isLinuxPlatform(platform) ||
 			this.$mobileHelper.isXboxPlatform(platform) ||
-			this.$mobileHelper.isHarmonyOSPlatform(platform)
+			this.$mobileHelper.isHarmonyOSPlatform(platform) ||
+			this.$mobileHelper.isTizenPlatform(platform)
 		) {
 			return new LinuxBuildData(projectDir, platform, data);
 		}

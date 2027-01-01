@@ -117,6 +117,8 @@ describe("debugController", () => {
 
 		testInjector.register("harmonyOSDeviceDebugService", PlatformDebugService);
 
+		testInjector.register("tizenDeviceDebugService", PlatformDebugService);
+
 		testInjector.register("mobileHelper", {
 			isAndroidPlatform: (platform: string) => {
 				return platform.toLowerCase() === "android";
@@ -132,6 +134,9 @@ describe("debugController", () => {
 			},
 			isHarmonyOSPlatform: (platform: string) => {
 				return platform.toLowerCase() === "harmonyos";
+			},
+			isTizenPlatform: (platform: string) => {
+				return platform.toLowerCase() === "tizen";
 			},
 		});
 
