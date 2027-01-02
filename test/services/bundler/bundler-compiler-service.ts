@@ -733,6 +733,56 @@ describe("BundlerCompilerService", () => {
 			});
 		});
 
+		it("deletes the files of a vite build watcher's sync-files message without a restart, and only after the initial build", async () => {
+			const childProcess = fakeChildProcess(78);
+			const removals: any[][] = [];
+			const syncEvents: any[] = [];
+			testInjector.resolve("options").hostProjectModuleName = "app";
+			const service = <any>bundlerCompilerService;
+			service.getBundler = () => "vite";
+			service.startBundleProcess = async () => childProcess;
+			service.copyViteBundleToNative = (): string[] => [];
+			service.removeViteFilesFromNative = (...args: any[]) =>
+				removals.push(args);
+			bundlerCompilerService.on(BUNDLER_COMPILATION_COMPLETE, (data) =>
+				syncEvents.push(data),
+			);
+			const syncFiles = {
+				type: "nativescript:sync-files",
+				files: <string[]>[],
+				removedFiles: ["lazy-1.mjs"],
+			};
+
+			const compilation = bundlerCompilerService.compileWithWatch(
+				<any>{
+					platformNameLowerCase: "ios",
+					appDestinationDirectoryPath: "/platform/app",
+				},
+				<any>{ projectDir: "/project", bundler: "vite" },
+				<any>{ hmr: false },
+			);
+			await flush();
+			childProcess.emit("message", syncFiles);
+			assert.deepStrictEqual(removals, []);
+
+			childProcess.emit("message", {
+				emittedFiles: ["bundle.mjs"],
+				buildType: "initial",
+			});
+			await compilation;
+			removals.length = 0;
+
+			childProcess.emit("message", syncFiles);
+
+			assert.deepStrictEqual(removals, [["/platform/app/app", ["lazy-1.mjs"]]]);
+			assert.lengthOf(syncEvents, 1);
+			assert.isTrue(syncEvents[0].syncOnly);
+			assert.deepStrictEqual(syncEvents[0].files, []);
+			assert.deepStrictEqual(syncEvents[0].removedFiles, [
+				"/platform/app/app/lazy-1.mjs",
+			]);
+		});
+
 		describe("Vite watch build status", () => {
 			const initialStatus =
 				"The Vite build failed, so the app was not built or launched. Fix the errors and save; the run continues on the next clean build. Changes to .d.ts or tsconfig files may need a restart.";

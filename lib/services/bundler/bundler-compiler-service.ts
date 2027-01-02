@@ -313,6 +313,14 @@ export class BundlerCompilerService
 						return;
 					}
 
+					if (isVite && isBundlerSyncFilesMessage(message)) {
+						// The initial build's copy and install carry what is in the output directory by then.
+						if (!isFirstBundlerWatchCompilation) {
+							this.applySyncFilesMessage(message, platformData, projectData);
+						}
+						return;
+					}
+
 					// Handle Vite messages
 					if (
 						isVite &&
