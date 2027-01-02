@@ -365,6 +365,7 @@ export class ProjectData implements IProjectData {
 				linux: "",
 				xbox: "",
 				harmonyos: "",
+				tizen: "",
 			};
 		}
 
@@ -376,6 +377,7 @@ export class ProjectData implements IProjectData {
 			linux: config.id,
 			xbox: config.id,
 			harmonyos: config.id,
+			tizen: config.id,
 		};
 
 		if (config.ios && config.ios.id) {
@@ -398,6 +400,9 @@ export class ProjectData implements IProjectData {
 		}
 		if (config.harmonyos && config.harmonyos.id) {
 			identifier.harmonyos = config.harmonyos.id;
+		}
+		if (config.tizen && config.tizen.id) {
+			identifier.tizen = config.tizen.id;
 		}
 
 		return identifier;

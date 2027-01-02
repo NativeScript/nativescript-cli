@@ -119,6 +119,7 @@ function createTestInjector() {
 	testInjector.register("linuxProjectService", {});
 	testInjector.register("xboxProjectService", {});
 	testInjector.register("harmonyOSProjectService", {});
+	testInjector.register("tizenProjectService", {});
 	testInjector.register("devicesService", {});
 	testInjector.register("projectDataService", ProjectDataService);
 	testInjector.register("prompter", {});

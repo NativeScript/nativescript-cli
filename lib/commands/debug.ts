@@ -38,7 +38,7 @@ import { ProjectData } from "../contracts/project-data";
 
 /** Which `$devicePlatformsConstants` entry a command debugs. */
 type DebugPlatform =
-	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "HarmonyOS";
+	"iOS" | "Android" | "visionOS" | "Windows" | "Linux" | "HarmonyOS" | "Tizen";
 
 const debugCommandOptions = [
 	AndroidBundleOptions,
@@ -358,4 +358,14 @@ export const harmonyOSDebugCommand = defineCommand({
 	providers: [provideProject()],
 	canExecute: (context) => canExecuteDebugCommand(context, "HarmonyOS"),
 	run: (context) => runDebugCommand(context, "HarmonyOS"),
+});
+
+export const tizenDebugCommand = defineCommand({
+	name: "debug|tizen",
+	description: "Debugs your project on a connected Samsung TV.",
+	options: debugCommandOptions,
+	params: "any",
+	providers: [provideProject()],
+	canExecute: (context) => canExecuteDebugCommand(context, "Tizen"),
+	run: (context) => runDebugCommand(context, "Tizen"),
 });

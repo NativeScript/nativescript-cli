@@ -29,6 +29,7 @@ import { IOSDeviceTunnelService } from "../contracts/internal/ios-device-tunnel-
 import { DevServerOriginService } from "../contracts/internal/dev-server-origin-service";
 import { injector } from "../common/yok";
 import { HarmonyOSDevice } from "../common/mobile/harmonyos/harmonyos-device";
+import { TizenDevice } from "../common/mobile/tizen/tizen-device";
 import { isIOSMacDevice } from "../common/mobile/ios/mac/ios-mac-constants";
 import { inject } from "../common/di";
 
@@ -1018,6 +1019,12 @@ export class RunController extends EventEmitter implements IRunController {
 		} else if (this.$mobileHelper.isHarmonyOSPlatform(platform)) {
 			if (!preferLan && !process.env.NS_HMR_HOST?.trim()) {
 				adbReverse = await (device as HarmonyOSDevice).forwardToHost(
+					await this.$viteHmrPortService.getPort(platform),
+				);
+			}
+		} else if (this.$mobileHelper.isTizenPlatform(platform)) {
+			if (!preferLan && !process.env.NS_HMR_HOST?.trim()) {
+				adbReverse = await (device as TizenDevice).forwardToHost(
 					await this.$viteHmrPortService.getPort(platform),
 				);
 			}

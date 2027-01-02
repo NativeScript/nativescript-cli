@@ -767,6 +767,7 @@ export class BundlerCompilerService
 				USER_PROJECT_PLATFORMS_WINDOWS: this.$options.hostProjectPath,
 				USER_PROJECT_PLATFORMS_LINUX: this.$options.hostProjectPath,
 				USER_PROJECT_PLATFORMS_HARMONYOS: this.$options.hostProjectPath,
+				USER_PROJECT_PLATFORMS_TIZEN: this.$options.hostProjectPath,
 			});
 		}
 

@@ -15,6 +15,7 @@ export class PlatformsDataService implements IPlatformsDataService {
 		$linuxProjectService: IPlatformProjectService,
 		$xboxProjectService: IPlatformProjectService,
 		$harmonyOSProjectService: IPlatformProjectService,
+		$tizenProjectService: IPlatformProjectService,
 	) {
 		this.platformsDataService = {
 			ios: $iOSProjectService,
@@ -24,6 +25,7 @@ export class PlatformsDataService implements IPlatformsDataService {
 			linux: $linuxProjectService,
 			xbox: $xboxProjectService,
 			harmonyos: $harmonyOSProjectService,
+			tizen: $tizenProjectService,
 		};
 	}
 

@@ -226,6 +226,10 @@ injector.require(
 	"./mobile/harmonyos/harmonyos-device-discovery",
 );
 injector.require(
+	"tizenDeviceDiscovery",
+	"./mobile/tizen/tizen-device-discovery",
+);
+injector.require(
 	"androidEmulatorDiscovery",
 	"./mobile/mobile-core/android-emulator-discovery",
 );

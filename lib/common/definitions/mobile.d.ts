@@ -1163,6 +1163,7 @@ declare global {
 			isLinuxPlatform(platform: string): boolean;
 			isXboxPlatform(platform: string): boolean;
 			isHarmonyOSPlatform(platform: string): boolean;
+			isTizenPlatform(platform: string): boolean;
 			isApplePlatform(platform: string): boolean;
 			normalizePlatformName(platform: string): string;
 			validatePlatformName(platform: string): string;
@@ -1211,6 +1212,7 @@ declare global {
 			Linux: string;
 			Xbox: string;
 			HarmonyOS: string;
+			Tizen: string;
 
 			isiOS(value: string): boolean;
 			isAndroid(value: string): boolean;
@@ -1219,6 +1221,7 @@ declare global {
 			isLinux(value: string): boolean;
 			isXbox(value: string): boolean;
 			isHarmonyOS(value: string): boolean;
+			isTizen(value: string): boolean;
 		}
 
 		interface IDeviceApplication {

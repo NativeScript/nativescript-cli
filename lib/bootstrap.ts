@@ -83,6 +83,10 @@ injector.require(
 	"harmonyOSProjectService",
 	"./services/harmonyos-project-service",
 );
+injector.require(
+	"tizenProjectService",
+	"./services/tizen-project-service",
+);
 injector.require("iOSProvisionService", "./services/ios-provision-service");
 injector.require("xcconfigService", "./services/xcconfig-service");
 injector.require("iOSSigningService", "./services/ios/ios-signing-service");
@@ -191,6 +195,10 @@ injector.require(
 	"harmonyOSDeviceDebugService",
 	"./services/harmonyos-device-debug-service",
 );
+injector.require(
+	"tizenDeviceDebugService",
+	"./services/tizen-device-debug-service",
+);
 
 injector.require(
 	"timelineProfilerService",
@@ -285,6 +293,10 @@ registerBuiltInCommand<typeof import("./commands/run").harmonyOSRunCommand>(
 	"run|harmonyos",
 	() => require("./commands/run").harmonyOSRunCommand,
 );
+registerBuiltInCommand<typeof import("./commands/run").tizenRunCommand>(
+	"run|tizen",
+	() => require("./commands/run").tizenRunCommand,
+);
 registerBuiltInCommand<typeof import("./commands/open").iosOpenCommand>(
 	"open|ios",
 	() => require("./commands/open").iosOpenCommand,
@@ -339,6 +351,10 @@ registerBuiltInCommand<typeof import("./commands/debug").harmonyOSDebugCommand>(
 	"debug|harmonyos",
 	() => require("./commands/debug").harmonyOSDebugCommand,
 );
+registerBuiltInCommand<typeof import("./commands/debug").tizenDebugCommand>(
+	"debug|tizen",
+	() => require("./commands/debug").tizenDebugCommand,
+);
 registerBuiltInCommand<typeof fontsCommandDefinition>(
 	"fonts",
 	() => require("./commands/fonts").fontsCommandDefinition,
@@ -378,6 +394,10 @@ registerBuiltInCommand<typeof import("./commands/build").xboxBuildCommand>(
 registerBuiltInCommand<typeof import("./commands/build").harmonyOSBuildCommand>(
 	"build|harmonyos",
 	() => require("./commands/build").harmonyOSBuildCommand,
+);
+registerBuiltInCommand<typeof import("./commands/build").tizenBuildCommand>(
+	"build|tizen",
+	() => require("./commands/build").tizenBuildCommand,
 );
 registerBuiltInCommand<
 	typeof import("./commands/deploy").deployCommandDefinition
@@ -640,6 +660,10 @@ injector.require(
 injector.require(
 	"harmonyOSLiveSyncService",
 	"./services/livesync/harmonyos-livesync-service",
+);
+injector.require(
+	"tizenLiveSyncService",
+	"./services/livesync/tizen-livesync-service",
 );
 injector.require("usbLiveSyncService", "./services/livesync/livesync-service"); // The name is used in https://github.com/NativeScript/nativescript-dev-typescript
 injector.requirePublic("sysInfo", "./sys-info");

@@ -58,6 +58,9 @@ export const SCOPED_HARMONYOS_QUICKJS_RUNTIME_NAME =
 	"@nativescript/harmonyos-quickjs";
 export const SCOPED_HARMONYOS_JSVM_RUNTIME_NAME =
 	"@nativescript/harmonyos-jsvm";
+export const SCOPED_TIZEN_RUNTIME_NAME = "@nativescript/tizen";
+export const SCOPED_TIZEN_QUICKJS_RUNTIME_NAME =
+	"@nativescript/tizen-quickjs";
 export const PACKAGE_JSON_FILE_NAME = "package.json";
 export const PACKAGE_LOCK_JSON_FILE_NAME = "package-lock.json";
 export const ANDROID_DEVICE_APP_ROOT_TEMPLATE = `/data/data/%s/files`;
@@ -410,6 +413,7 @@ export const enum PlatformTypes {
 	linux = "linux",
 	xbox = "xbox",
 	harmonyos = "harmonyos",
+	tizen = "tizen",
 }
 
 export type SupportedPlatform =
@@ -419,7 +423,8 @@ export type SupportedPlatform =
 	| PlatformTypes.windows
 	| PlatformTypes.linux
 	| PlatformTypes.xbox
-	| PlatformTypes.harmonyos;
+	| PlatformTypes.harmonyos
+	| PlatformTypes.tizen;
 
 export const PODFILE_NAME = "Podfile";
 

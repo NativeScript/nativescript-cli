@@ -47,6 +47,7 @@ export class DevicesService
 		private $linuxDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $xboxDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $harmonyOSDeviceDiscovery: Mobile.IDeviceDiscovery,
+		private $tizenDeviceDiscovery: Mobile.IDeviceDiscovery,
 		private $staticConfig: Config.IStaticConfig,
 		private $messages: IMessages,
 		private $mobileHelper: Mobile.IMobileHelper,
@@ -74,6 +75,7 @@ export class DevicesService
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
 			this.$harmonyOSDeviceDiscovery,
+			this.$tizenDeviceDiscovery,
 		];
 	}
 
@@ -348,6 +350,7 @@ export class DevicesService
 			this.$linuxDeviceDiscovery,
 			this.$xboxDeviceDiscovery,
 			this.$harmonyOSDeviceDiscovery,
+			this.$tizenDeviceDiscovery,
 		].forEach(this.attachToDeviceDiscoveryEvents.bind(this));
 	}
 
@@ -1165,7 +1168,7 @@ export class DevicesService
 	): Promise<void> {
 		const { deviceId } = deviceInitOpts;
 		const platform = deviceInitOpts.platform || this._platform;
-		// Windows, Linux and Xbox have no emulator the CLI starts, only the
+		// Windows, Linux, Xbox and Tizen have no emulator the CLI starts, only the
 		// local machine or the connected devices to discover.
 		if (this.$mobileHelper.isWindowsPlatform(platform)) {
 			await this.$windowsDeviceDiscovery.startLookingForDevices(
@@ -1181,6 +1184,12 @@ export class DevicesService
 		}
 		if (this.$mobileHelper.isXboxPlatform(platform)) {
 			await this.$xboxDeviceDiscovery.startLookingForDevices(
+				this.getDeviceLookingOptions(deviceInitOpts),
+			);
+			return;
+		}
+		if (this.$mobileHelper.isTizenPlatform(platform)) {
+			await this.$tizenDeviceDiscovery.startLookingForDevices(
 				this.getDeviceLookingOptions(deviceInitOpts),
 			);
 			return;
